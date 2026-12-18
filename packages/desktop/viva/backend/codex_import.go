@@ -8,10 +8,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"time"
 )
@@ -75,17 +73,21 @@ func codexTranscript(conv M, quoteIntro bool) (transferTranscript, error) {
 
 // Codex 分别从消息项和界面事件恢复模型上下文与可见历史。临时文件只含对话正文。
 func writeRollout(w io.Writer, id, origin, cwd string, lines []codexText) error {
+	return encodeRollout(w, M{"id": id, "session_id": id, "timestamp": now(), "cwd": cwd, "originator": origin,
+		"source": "cli", "cli_version": version, "history_mode": "legacy"}, lines)
+}
+
+func encodeRollout(w io.Writer, meta M, lines []codexText) error {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
-	stamp := now()
+	stamp := str(meta["timestamp"])
 	var err error
 	emit := func(kind string, data M) {
 		if err == nil {
 			err = enc.Encode(M{"timestamp": stamp, "type": kind, "payload": data})
 		}
 	}
-	emit("session_meta", M{"id": id, "session_id": id, "timestamp": stamp, "cwd": cwd, "originator": origin,
-		"source": "cli", "cli_version": version, "history_mode": "legacy"})
+	emit("session_meta", meta)
 	var turn string
 	for _, line := range lines {
 		if line.role == "user" && turn != "" {
@@ -222,10 +224,7 @@ func (s *service) transferSource(opts M) (transferTranscript, error) {
 func transferDirectory(opts M) (string, error) {
 	cwd := str(opts["cwd"])
 	// 归档中的工作区来自外部文本，预览时不要访问网络共享或设备路径。
-	if !filepath.IsAbs(cwd) || runtime.GOOS == "windows" && len(filepath.VolumeName(cwd)) != 2 {
-		return "", errors.New("请选择有效的本机项目目录")
-	}
-	if st, err := os.Stat(cwd); err != nil || !st.IsDir() {
+	if !filepath.IsAbs(cwd) || !localTransferDirectory(cwd) {
 		return "", errors.New("请选择有效的本机项目目录")
 	}
 	return cwd, nil
@@ -237,7 +236,7 @@ func (s *service) transferInfo(opts M) (M, error) {
 		return nil, err
 	}
 	conv, lines := source.conv, source.lines
-	info := M{"codex": codexExecutable() != "", "intro": source.intro}
+	info := M{"codex": codexAvailable(), "intro": source.intro}
 	cwd, _ := transferDirectory(M{"cwd": conv["workspaceCwd"]})
 	info["cwd"], info["count"], info["masked"] = cwd, len(lines), source.masked
 	turns, merged, users := 0, 0, 0
@@ -260,26 +259,7 @@ func (s *service) transferInfo(opts M) (M, error) {
 	return info, nil
 }
 
-func codexExecutable() string {
-	if runtime.GOOS != "darwin" {
-		return ""
-	}
-	for _, app := range []string{"ChatGPT.app", "Codex.app"} {
-		for _, file := range []string{"codex-cli/CodexCLI.app/Contents/MacOS/codex", "codex"} {
-			path := filepath.Join("/Applications", app, "Contents/Resources", file)
-			if st, e := os.Stat(path); e == nil && st.Mode().IsRegular() && st.Mode()&0111 != 0 {
-				return path
-			}
-		}
-	}
-	return ""
-}
-
-// 仅从已安装的桌面应用启动本地协议进程。禁止联网，不发送新回合，也不直接写客户端的会话库。
 func (s *service) importCodex(ctx context.Context, opts M) (M, error) {
-	if runtime.GOOS != "darwin" {
-		return nil, errors.New("Codex 直接导入需要 macOS 断网沙箱，请改用复制续聊稿")
-	}
 	if !s.importMu.TryLock() {
 		return nil, errors.New("正在导入另一条会话")
 	}
@@ -288,72 +268,9 @@ func (s *service) importCodex(ctx context.Context, opts M) (M, error) {
 	if err != nil {
 		return nil, err
 	}
-	conv, lines, origin := source.conv, source.lines, source.origin
 	cwd, err := transferDirectory(opts)
 	if err != nil {
 		return nil, err
 	}
-	cli := codexExecutable()
-	if cli == "" {
-		return nil, errors.New("未找到本机 Codex 桌面应用，可改用复制续聊稿")
-	}
-	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)", cli,
-		"app-server", "--stdio", "--disable", "plugins", "-c", "analytics.enabled=false", "-c", "check_for_update_on_startup=false", "-c", "mcp_servers={}")
-	cmd.Dir = cwd
-	in, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	if err = cmd.Start(); err != nil {
-		return nil, err
-	}
-	// 子进程持有管道时也能响应超时和应用退出。
-	closePipes := func() {
-		in.Close()
-		out.Close()
-	}
-	stop := context.AfterFunc(ctx, closePipes)
-	defer func() {
-		stop()
-		closePipes()
-		cmd.Wait()
-	}()
-	c := codexRPC{in: json.NewEncoder(in), out: json.NewDecoder(out)}
-	if _, err = c.call("initialize", M{"clientInfo": M{"name": "memodock", "version": version}, "capabilities": M{"experimentalApi": true}}); err != nil {
-		return nil, err
-	}
-	if err = c.in.Encode(M{"method": "initialized"}); err != nil {
-		return nil, err
-	}
-	id, err := c.lookup(origin, cwd)
-	if err != nil {
-		return nil, err
-	}
-	existing := id != ""
-	if !existing {
-		id, err = c.fork(cwd, origin, lines)
-		if err != nil {
-			return nil, err
-		}
-	}
-	read, err := c.call("thread/read", M{"threadId": id, "includeTurns": true})
-	thread := obj(read["thread"])
-	if err != nil || !threadUUID.MatchString(id) || thread["id"] != id || thread["cwd"] != cwd || thread["originator"] != origin || !matchesHistory(thread, lines, existing) {
-		return nil, errors.New("Codex 历史回读不完整，请先查看目标项目，不要重复导入")
-	}
-	if !existing {
-		label, _ := maskSecrets(str(conv["title"]))
-		label = collectTitle(label, filepath.Base(cwd))
-		if len(label) >= 36 && threadUUID.MatchString(label[:36]) {
-			label = filepath.Base(cwd)
-		}
-		_, err = c.call("thread/name/set", M{"threadId": id, "name": "接力 · " + platformName(str(conv["platform"])) + " · " + storeClip(label, 46)})
-	}
-	return M{"id": id, "count": len(lines), "masked": source.masked, "existing": existing, "named": err == nil}, nil
+	return importLocalCodex(ctx, cwd, source)
 }

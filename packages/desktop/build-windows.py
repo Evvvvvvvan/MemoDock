@@ -48,6 +48,13 @@ def build_exe(work, binary):
     subprocess.run(["go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
                     "-ldflags=-H=windowsgui -s -w -extldflags=-Wl,--subsystem,windows", "-o", binary, "."],
                    cwd=VIVA, env=env, check=True)
+    # 验收程序使用同一套编译器和SQLite库，单独交给Windows运行器，不能放进发行包。
+    if tests := os.environ.get("MEMODOCK_WINDOWS_TEST_DIR"):
+        directory = Path(tests).resolve()
+        directory.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["go", "test", "-c", "-mod=readonly", "-trimpath", "-buildvcs=false",
+                        "-o", str(directory) + os.sep, ".", "./backend", "./internal/filelock"],
+                       cwd=VIVA, env=env, check=True)
     kind = subprocess.check_output(["file", "-b", binary], text=True)
     imports = subprocess.check_output(["objdump", "-p", binary], text=True)
     if "PE32+" not in kind or "x86-64" not in kind or "GUI" not in kind or "sqlite3.dll" in imports.lower():
@@ -66,12 +73,14 @@ def copy_assets(resources):
             raise SystemExit(f"缺少有效图标 {icon.name}，请先运行 python3 packages/desktop/build-mac.py build")
         shutil.copyfile(icon, icons / icon.name)
     shutil.copyfile(ROOT / "assets/icon.png", resources / "icon.png")
+    shutil.copyfile(ROOT / "assets/math/katex.min.js", resources / "assets/katex.min.js")
 
 
 def copy_licenses(work, licenses):
     licenses.mkdir()
     goroot = Path(subprocess.check_output(["go", "env", "GOROOT"], cwd=VIVA, text=True).strip())
     shutil.copyfile(goroot / "LICENSE", licenses / "Go-LICENSE")
+    shutil.copyfile(ROOT / "assets/math/LICENSE", licenses / "KaTeX-LICENSE")
     for module, name in (("github.com/vivaui/viva", "Viva"), ("github.com/ebitengine/purego", "purego"),
                          ("golang.org/x/sys", "x-sys")):
         directory = Path(subprocess.check_output(["go", "list", "-m", "-f", "{{.Dir}}", module],

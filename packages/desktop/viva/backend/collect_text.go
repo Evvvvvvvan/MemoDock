@@ -379,7 +379,7 @@ func (c *collectChat) codex(data []byte) bool {
 			continuous = false
 		}
 		p := obj(row["payload"])
-		if line == 0 && row["type"] == "session_meta" && p["forked_from_id"] != nil {
+		if line == 0 && row["type"] == "session_meta" && (p["forked_from_id"] != nil || p["memodock_import"] == true) {
 			// 接力副本只采集在 Codex 中继续的内容，保留新线程 ID，跳过继承的来源元数据。
 			if suffix, ok := strings.CutPrefix(str(p["originator"]), importOrigin); ok {
 				_, count, _ := strings.Cut(suffix, "-")

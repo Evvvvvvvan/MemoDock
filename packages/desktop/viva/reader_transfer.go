@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -79,7 +78,7 @@ func (m *model) transferPanel(d *continueDraft) {
 				case id == "codex" && !info.Codex:
 					label = tr("未检测到应用")
 					if runtime.GOOS == "windows" {
-						label = tr("仅限 macOS")
+						label = tr("未找到本地会话目录")
 					}
 				case id == "codex" && d.thread != "":
 					label = tr("会话已就绪")
@@ -175,12 +174,18 @@ func (d *continueDraft) instructions() string {
 	case "codex":
 		if !d.info.Codex {
 			if runtime.GOOS == "windows" {
-				return tr("Codex 直导目前仅支持 macOS。可以复制续聊稿到 Codex。")
+				return tr("请先用 Codex 在本地磁盘创建会话，再重新打开此页。也可以复制续聊稿。")
 			}
 			return tr("在应用程序目录中没有找到 Codex。也可以使用续聊稿。")
 		}
 		if d.thread != "" {
+			if runtime.GOOS == "windows" {
+				return d.receipt + tr("。如未显示，请在目标项目的 PowerShell 中执行复制的恢复命令。")
+			}
 			return d.receipt + tr("。打开后可以接着提问。")
+		}
+		if runtime.GOOS == "windows" {
+			return tr("在本机 Codex 会话目录中保存并核对新记录。相同正文复用已有记录，不启动客户端或发送消息。")
 		}
 		return tr("在所选项目中新建本地会话。相同内容会复用已有会话，不自动发消息。")
 	case "deepseek_harness":
@@ -233,9 +238,15 @@ func (m *model) transferActions(d *continueDraft) {
 	}
 	if d.target == "codex" {
 		if d.thread != "" {
+			if runtime.GOOS == "windows" && ui.Button(tr("复制命令")).Small().Outline().Clicked() {
+				m.copyReaderText("codex resume " + d.thread)
+			}
 			if ui.Button(tr("打开 Codex 会话")).Small().Primary().Clicked() {
-				if err := exec.Command("/usr/bin/open", "-b", "com.openai.codex", "codex://threads/"+d.thread).Run(); err != nil {
+				if err := openCodexThread(d.thread); err != nil {
 					d.problem = tr("打开失败，请在 Codex 的项目列表中查找接力会话")
+					if runtime.GOOS == "windows" {
+						d.problem = tr("无法打开 Codex 链接，请复制恢复命令并在目标项目中运行。")
+					}
 				}
 			}
 		} else if ui.Button(tr("导入 Codex…")).Small().Primary().Disabled(!d.info.Codex).Clicked() {
@@ -313,7 +324,7 @@ func (m *model) startTransfer(d *continueDraft) {
 			err = json.Unmarshal(raw, &result)
 		}
 		if err != nil {
-			d.problem = err.Error()
+			d.problem = tr(err.Error())
 			return
 		}
 		if method == "importCodex" {
@@ -321,7 +332,7 @@ func (m *model) startTransfer(d *continueDraft) {
 			if result.Existing {
 				d.receipt = fmt.Sprintf(tr("已找到原有会话 · %d 条文字"), result.Count)
 			}
-			if !result.Named {
+			if !result.Named && runtime.GOOS != "windows" {
 				d.receipt += tr(" · 标题未设置")
 			}
 			return

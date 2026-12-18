@@ -89,7 +89,7 @@ test('桌面私有桥在独立 Node 中运行，配对、召回线程和 Stdio �
   const config = await (await fetch(url + '/api/mcp-config?transport=stdio', { headers })).json();
   assert.equal(config.command, process.execPath);
   assert.equal(config.runtimeKind, 'node');
-  assert.deepEqual(config.args, [path.join(resources, 'index.cjs')]);
+  assert.deepEqual(config.args, [fs.realpathSync(path.join(resources, 'index.cjs'))]);
   assert.equal(config.exists, true);
   assert.deepEqual(config.env, { MEMODOCK_DATA_DIR: runtime.dataDir });
   const query = 'handofftracker';

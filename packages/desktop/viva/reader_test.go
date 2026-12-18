@@ -339,18 +339,19 @@ func TestNativeReaderKeyboard(t *testing.T) {
 	}
 }
 
+func mathTestAssets() string {
+	if assets := os.Getenv("MEMODOCK_TEST_ASSETS"); assets != "" {
+		return assets
+	}
+	return "../assets/math"
+}
+
 func TestOfflineMathLayout(t *testing.T) {
 	raw := `$\frac{x^2}{\sqrt{y}}$ 与 $\badcommand{z}$`
 	matches := readerEquations(raw)
 	formulas := []string{matches[0].source, matches[1].source}
-	results := layoutExpressions("../assets/math", formulas)
+	results := layoutExpressions(mathTestAssets(), formulas)
 	rendered := renderReaderMath(raw, matches, results)
-	if runtime.GOOS == "windows" {
-		if rendered != raw {
-			t.Fatal("没有JavaScriptCore时应原样保留公式")
-		}
-		return
-	}
 	if !strings.Contains(rendered, "x²") || !strings.Contains(rendered, "√y") || !strings.Contains(rendered, matches[1].source) {
 		t.Fatalf("公式或原文未能显示 %q", rendered)
 	}

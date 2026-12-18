@@ -1,0 +1,207 @@
+package backend
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func windowsCodexFixture(t *testing.T) (*service, M, string) {
+	t.Helper()
+	root := t.TempDir()
+	setFixtureHome(t, root)
+	home := filepath.Join(root, "Codex Home")
+	t.Setenv("CODEX_HOME", home)
+	cwd := filepath.Join(root, "测试 项目")
+	for _, dir := range []string{filepath.Join(home, "sessions"), cwd} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := newService(t.Context(), newStoreFixture(t), "")
+	row, err := s.Upsert(M{"platform": "antigravity", "externalId": "fixture", "workspaceCwd": cwd,
+		"messages": []M{
+			{"role": "user", "content": "离线导入第一问"},
+			{"role": "assistant", "content": "第一段回复", "thinking": "不要迁移"},
+			{"role": "user", "content": "第二问 password=test-not-a-real-secret"},
+			{"role": "assistant", "content": "第二段回复"},
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conv, err := s.Conversation(str(row["id"]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := M{"id": row["id"], "syncedAt": conv["syncedAt"], "cwd": cwd}
+	info, err := s.transferInfo(opts)
+	if err != nil || !truth(info["codex"]) || info["cwd"] != cwd || info["masked"] != 1 {
+		t.Fatal("隔离目录或导入预览异常", err)
+	}
+	return s, opts, home
+}
+
+func TestWindowsCodexImportFiles(t *testing.T) {
+	s, opts, home := windowsCodexFixture(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := s.importCodex(ctx, opts); !errors.Is(err, context.Canceled) {
+		t.Fatal("取消后仍尝试写会话", err)
+	}
+	ctx = t.Context()
+	var wg sync.WaitGroup
+	var results [2]M
+	var problems [2]error
+	for i := range results {
+		wg.Go(func() {
+			other := newService(ctx, s.Store, "")
+			results[i], problems[i] = other.importCodex(ctx, opts)
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(problems[:]...); err != nil || results[0]["existing"] == results[1]["existing"] || results[0]["id"] != results[1]["id"] {
+		t.Fatal("并发导入未复用同一份记录", err)
+	}
+	files, err := filepath.Glob(filepath.Join(home, "sessions", "*", "*", "*", "*"))
+	if err != nil || len(files) != 1 {
+		t.Fatal("应只保留正式会话文件", err)
+	}
+	path := files[0]
+	raw, err := os.ReadFile(path)
+	if err != nil || bytes.Contains(raw, []byte("不要迁移")) || bytes.Contains(raw, []byte("test-not-a-real-secret")) {
+		t.Fatal("文件包含排除项", err)
+	}
+	c := collectChat{agent: "codex"}
+	c.codex(raw)
+	if len(c.messages) != 0 {
+		t.Fatal("重复采集了导入的历史")
+	}
+	next := M{"type": "response_item", "payload": M{"type": "message", "role": "user", "content": []M{{"type": "input_text", "text": "继续查证"}}}}
+	full := append(raw, []byte(jsonText(next)+"\n")...)
+	c = collectChat{agent: "codex"}
+	c.codex(full)
+	if len(c.messages) != 1 || c.messages[0]["content"] != "继续查证" {
+		t.Fatal("漏采了继续的消息")
+	}
+	if err := os.WriteFile(path, full, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := s.importCodex(ctx, opts); err != nil || !truth(result["existing"]) {
+		t.Fatal("已有会话应可继续使用", err)
+	}
+	if content, err := os.ReadFile(path); err != nil || !bytes.Equal(content, full) {
+		t.Fatal("已有对话被覆盖", err)
+	}
+	bad := bytes.Replace(full, []byte("第一段回复"), []byte("不匹配"), 1)
+	if err := os.WriteFile(path, bad, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.importCodex(ctx, opts); !errors.Is(err, errCodexHistory) {
+		t.Fatal("内容冲突时未中止", err)
+	}
+	if content, err := os.ReadFile(path); err != nil || !bytes.Equal(content, bad) {
+		t.Fatal("已有文件被覆盖", err)
+	}
+}
+
+func TestWindowsCodexImportLinks(t *testing.T) {
+	s, opts, home := windowsCodexFixture(t)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(home, link); err != nil {
+		t.Skip("当前Windows账号不可创建符号链接", err)
+	}
+	t.Setenv("CODEX_HOME", link)
+	if _, err := s.importCodex(t.Context(), opts); err == nil || codexAvailable() {
+		t.Fatal("不应写入符号链接目录")
+	}
+	if files, err := os.ReadDir(filepath.Join(home, "sessions")); err != nil || len(files) != 0 {
+		t.Fatal("符号链接目标目录被写入", err)
+	}
+}
+
+// 只接受显式提供的测试程序。子进程使用空白目录和独立环境，协议仅初始化、列举和回读。
+func TestWindowsCodexImportLive(t *testing.T) {
+	exe := os.Getenv("MEMODOCK_TEST_CODEX_EXE")
+	if exe == "" {
+		t.Skip("未指定真实Codex测试程序")
+	}
+	if !filepath.IsAbs(exe) || len(filepath.VolumeName(exe)) != 2 || !strings.EqualFold(filepath.Ext(exe), ".exe") {
+		t.Fatal("请指定本地官方Codex程序的绝对路径")
+	}
+	s, opts, home := windowsCodexFixture(t)
+	cwd := str(opts["cwd"])
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, "app-server", "--listen", "stdio://", "-c", "analytics.enabled=false",
+		"-c", "check_for_update_on_startup=false", "-c", "mcp_servers={}", "-c", "features.plugins=false")
+	root := filepath.Dir(home)
+	system := os.Getenv("SystemRoot")
+	cmd.Dir = cwd
+	cmd.Env = []string{"CODEX_HOME=" + home, "USERPROFILE=" + root, "HOME=" + root, "APPDATA=" + root, "LOCALAPPDATA=" + root,
+		"TEMP=" + root, "TMP=" + root, "SystemRoot=" + system, "WINDIR=" + system, "PATH=" + filepath.Join(system, "System32")}
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stop := context.AfterFunc(ctx, func() { in.Close(); out.Close() })
+	defer func() {
+		stop()
+		in.Close()
+		out.Close()
+		cancel()
+		cmd.Wait()
+	}()
+	client := codexRPC{in: json.NewEncoder(in), out: json.NewDecoder(out)}
+	if _, err := client.call("initialize", M{"clientInfo": M{"name": "memodock-test", "version": version}, "capabilities": M{"experimentalApi": true}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.in.Encode(M{"method": "initialized"}); err != nil {
+		t.Fatal(err)
+	}
+	list := func(onlyDB bool) []M {
+		t.Helper()
+		page, err := client.call("thread/list", M{"cwd": cwd, "limit": 10, "useStateDbOnly": onlyDB})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return maps(page["data"])
+	}
+	if len(list(false)) != 0 {
+		t.Fatal("测试目录非空")
+	}
+	first, err := s.importCodex(ctx, opts)
+	if err != nil || truth(first["existing"]) {
+		t.Fatal("新建失败", err)
+	}
+	again, err := s.importCodex(ctx, opts)
+	if err != nil || !truth(again["existing"]) || first["id"] != again["id"] {
+		t.Fatal("复用失败", err)
+	}
+	for _, onlyDB := range []bool{false, true} {
+		found := list(onlyDB)
+		if len(found) != 1 || found[0]["id"] != first["id"] {
+			t.Fatalf("Codex thread/list 未唯一返回目标会话，useStateDbOnly=%t，数量=%d", onlyDB, len(found))
+		}
+	}
+	read, err := client.call("thread/read", M{"threadId": first["id"], "includeTurns": true})
+	thread := obj(read["thread"])
+	source, e := s.transferSource(opts)
+	if err != nil || e != nil || thread["id"] != first["id"] || !matchesHistory(thread, source.lines, false) {
+		t.Fatal("Codex thread/read 历史不匹配", err, e)
+	}
+}

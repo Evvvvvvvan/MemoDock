@@ -1,0 +1,12 @@
+package main
+
+import "golang.org/x/sys/windows"
+
+// 仅在用户点击后，把本地会话编号交给已注册的 Codex 协议处理程序。
+func openCodexThread(id string) error {
+	uri, err := windows.UTF16PtrFromString("codex://threads/" + id)
+	if err != nil {
+		return err
+	}
+	return windows.ShellExecute(0, nil, uri, nil, nil, windows.SW_SHOWNORMAL)
+}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -164,5 +165,13 @@ func panel(kind int, title string) string {
 	return path
 }
 
-// Windows没有系统JavaScriptCore，保留原始公式文本。
-func mathLayout(string, []byte) []byte { return nil }
+// Windows没有系统JavaScriptCore，系统缺少Chakra或排版失败时保留原始公式文本。
+func mathLayout(assets string, data []byte) []byte {
+	// 便携包的资源可被替换，只运行随包发布的KaTeX 0.16.47。
+	const katexSHA256 = "a29d2961d3146de5949d78ac7c1a9d93ae54955bad22a6db4fbe836e88e8bf48"
+	script, err := os.ReadFile(filepath.Join(assets, "katex.min.js"))
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(script)) != katexSHA256 {
+		return nil
+	}
+	return renderWindowsMath(script, data)
+}

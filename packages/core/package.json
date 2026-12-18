@@ -1,0 +1,25 @@
+{
+  "name": "@memodock/core",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./mcp-config": {
+      "import": "./dist/mcp-config.js",
+      "types": "./dist/mcp-config.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "fflate": "^0.8.2",
+    "zod": "^3.24.2"
+  }
+}

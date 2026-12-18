@@ -1,0 +1,25 @@
+.reader-pane .evidence-bar {
+  padding: 5px 16px;
+  background: var(--accent-soft);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.evidence-bar .btn {
+  flex-shrink: 0;
+  color: var(--accent-text);
+}
+
+.msg-block.evidence-highlight {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 6px;
+  border-radius: var(--radius-md);
+}
+
+.reader-stream .msg-header {
+  flex-wrap: wrap;
+}
+
+.msg-header .msg-copy-btn {
+  flex-shrink: 0;
+}

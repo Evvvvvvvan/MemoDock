@@ -1,0 +1,2609 @@
+import fs from 'node:fs';
+import { execFileSync, fork, type ChildProcess } from 'node:child_process';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import zlib from 'node:zlib';
+import { MemoDockStore } from './db.js';
+import {
+  AgentSyncItem,
+  AgentSyncSummary,
+  LocalAgentId,
+  LocalAgentStatus,
+  MessageInput,
+  PLATFORM_META,
+  PlatformId,
+  UpsertConversationInput,
+} from './types.js';
+
+export interface CollectorRoots {
+  antigravityBrainDir?: string;
+  codexSessionsDir?: string;
+  claudeProjectsDir?: string;
+  geminiCliDir?: string;
+  cursorStorageDir?: string;
+  opencodeStorageDir?: string;
+  deepseekHarnessDir?: string;
+  workbuddyDir?: string;
+  zcodeDbPath?: string;
+  qwenWorkDir?: string;
+  qwenWorkDirs?: string[];
+  grokBotDir?: string;
+}
+
+export const ALL_LOCAL_AGENTS: readonly LocalAgentId[] = [
+  'antigravity',
+  'codex',
+  'claude_code',
+  'gemini_cli',
+  'cursor',
+  'opencode',
+  'deepseek_harness',
+  'workbuddy',
+  'zcode',
+  'qwen_work',
+  'grok_bot',
+];
+
+export function isLocalAgentId(value: string): value is LocalAgentId {
+  return (ALL_LOCAL_AGENTS as readonly string[]).includes(value);
+}
+
+function defaultCursorStorageDir(home: string): string {
+  if (process.platform === 'darwin') {
+    return path.join(home, 'Library', 'Application Support', 'Cursor', 'User', 'workspaceStorage');
+  }
+  if (process.platform === 'win32') {
+    return path.join(
+      process.env.APPDATA || path.join(home, 'AppData', 'Roaming'),
+      'Cursor',
+      'User',
+      'workspaceStorage'
+    );
+  }
+  return path.join(
+    process.env.XDG_CONFIG_HOME || path.join(home, '.config'),
+    'Cursor',
+    'User',
+    'workspaceStorage'
+  );
+}
+
+interface ResolvedCollectorRoots {
+  antigravityBrainDir: string;
+  codexSessionsDir: string;
+  claudeProjectsDir: string;
+  geminiCliDir: string;
+  cursorStorageDir: string;
+  opencodeStorageDir: string;
+  deepseekHarnessDir: string;
+  workbuddyDir: string;
+  zcodeDbPath: string;
+  qwenWorkDirs: string[];
+  grokBotDir: string;
+}
+
+function resolveRoots(override?: CollectorRoots): ResolvedCollectorRoots {
+  const home = os.homedir();
+  const qwenDirs = override?.qwenWorkDirs
+    ? override.qwenWorkDirs
+    : override?.qwenWorkDir
+      ? [override.qwenWorkDir]
+      : [path.join(home, '.qwenworkcn'), path.join(home, '.qwen')];
+
+  return {
+    antigravityBrainDir: override?.antigravityBrainDir || path.join(home, '.gemini', 'antigravity', 'brain'),
+    codexSessionsDir: override?.codexSessionsDir || path.join(home, '.codex', 'sessions'),
+    claudeProjectsDir: override?.claudeProjectsDir || path.join(home, '.claude', 'projects'),
+    geminiCliDir: override?.geminiCliDir || path.join(home, '.gemini', 'tmp'),
+    cursorStorageDir: override?.cursorStorageDir || defaultCursorStorageDir(home),
+    opencodeStorageDir: override?.opencodeStorageDir || path.join(home, '.local', 'share', 'opencode', 'storage'),
+    deepseekHarnessDir: override?.deepseekHarnessDir || path.join(home, '.dsh', 'sessions'),
+    workbuddyDir: override?.workbuddyDir || path.join(home, '.workbuddy', 'projects'),
+    zcodeDbPath: override?.zcodeDbPath || path.join(home, '.zcode', 'cli', 'db', 'db.sqlite'),
+    qwenWorkDirs: qwenDirs,
+    grokBotDir: override?.grokBotDir || path.join(home, '.grokbot', 'exports'),
+  };
+}
+
+function walkFiles(dir: string, matcher: (fullPath: string) => boolean, maxDepth = 5): string[] {
+  const out: string[] = [];
+  if (!fs.existsSync(dir)) return out;
+
+  function recurse(current: string, depth: number) {
+    if (depth > maxDepth) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules' || entry.name === '.git') continue;
+        recurse(full, depth + 1);
+      } else if (entry.isFile() && matcher(full)) {
+        out.push(full);
+      }
+    }
+  }
+
+  recurse(dir, 0);
+  return out;
+}
+
+function toIsoTime(val: unknown): string | undefined {
+  if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+    const ms = val > 1e12 ? val : val * 1000;
+    const d = new Date(ms);
+    if (!Number.isNaN(d.getTime())) return d.toISOString();
+  }
+  if (typeof val === 'string' && val.trim()) {
+    const d = new Date(val);
+    if (!Number.isNaN(d.getTime())) return d.toISOString();
+  }
+  return undefined;
+}
+
+function cleanTitle(raw: string, fallback: string): string {
+  const stripped = raw
+    .replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/gi, '')
+    .replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/gi, '')
+    .replace(/<SYSTEM_MESSAGE>[\s\S]*?<\/SYSTEM_MESSAGE>/gi, '')
+    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gi, '')
+    .replace(/<USER_REQUEST>|<\/USER_REQUEST>/gi, '')
+    .replace(/\uFFFC/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!stripped) return fallback;
+  return stripped.length > 90 ? `${stripped.slice(0, 90)}…` : stripped;
+}
+
+function cleanAntigravityUserText(raw: string): string {
+  const cleaned = raw
+    .replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/gi, '')
+    .replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/gi, '')
+    .replace(/<SYSTEM_MESSAGE>[\s\S]*?<\/SYSTEM_MESSAGE>/gi, '')
+    .replace(/<EPHEMERAL_MESSAGE>[\s\S]*?<\/EPHEMERAL_MESSAGE>/gi, '')
+    .replace(/<HOOK_OUTPUT>[\s\S]*?<\/HOOK_OUTPUT>/gi, '')
+    .replace(/<USER_REQUEST>|<\/USER_REQUEST>/gi, '')
+    .replace(/\uFFFC/g, '')
+    .trim();
+  return cleaned;
+}
+
+function extractTextFromUnknown(val: unknown): string {
+  if (typeof val === 'string') return val;
+  if (Array.isArray(val)) {
+    const parts: string[] = [];
+    for (const item of val) {
+      if (typeof item === 'string') {
+        if (item.trim()) parts.push(item);
+      } else if (item && typeof item === 'object') {
+        const obj = item as Record<string, unknown>;
+        if (typeof obj.text === 'string' && obj.text.trim()) {
+          parts.push(obj.text);
+        } else if (typeof obj.content === 'string' && obj.content.trim()) {
+          parts.push(obj.content);
+        }
+      }
+    }
+    return parts.join('\n');
+  }
+  return '';
+}
+
+function isCodexSystemInjection(text: string): boolean {
+  const t = text.trim();
+  if (!t) return true;
+  return (
+    t.startsWith('<environment_context>') ||
+    t.startsWith('<permissions instructions>') ||
+    t.startsWith('# AGENTS.md instructions') ||
+    t.startsWith('<INSTRUCTIONS>') ||
+    t.startsWith('<user_action>') ||
+    t.startsWith('<external_codex_apps_open_page>') ||
+    t.startsWith('<in-app-browser-context') ||
+    t.startsWith('<turn_aborted>') ||
+    t.startsWith('<subagent_notification>') ||
+    t.startsWith('<collaboration_mode>') ||
+    t.startsWith('<skills_instructions>') ||
+    t.startsWith('<user_instructions>') ||
+    t.startsWith('<system-reminder>') ||
+    t.startsWith('<task-notification>') ||
+    t.startsWith('# Files mentioned by the user:') ||
+    t.startsWith('<image ') ||
+    t === '</image>' ||
+    t === '<image>'
+  );
+}
+
+function codexUserRequest(text: string): string {
+  const value = text.trim();
+  if (!value.startsWith('# Files mentioned by the user:')) return value;
+  // 带截图的请求和附件清单可能在同一个文本块里，只保留用户的请求部分。
+  return /^## My request:[ \t]*\r?\n([\s\S]*)$/m.exec(value)?.[1].trim() || '';
+}
+
+function formatCodexQuestionReply(raw: string): string {
+  const inner = raw
+    .replace(/^<send_user_message_question_reply>/i, '')
+    .replace(/<\/send_user_message_question_reply>$/i, '')
+    .trim();
+  if (!inner) return '';
+  try {
+    const parsed = JSON.parse(inner);
+    if (Array.isArray(parsed)) {
+      const lines: string[] = [];
+      for (const item of parsed) {
+        if (!item || typeof item !== 'object') continue;
+        const q = typeof item.question === 'string' ? item.question.trim() : '';
+        const ans = Array.isArray(item.answers)
+          ? item.answers.map(String).join(', ')
+          : typeof item.answer === 'string'
+            ? item.answer
+            : typeof item.response === 'string'
+              ? item.response
+              : '';
+        if (q && ans) lines.push(`Q: ${q}\nA: ${ans}`);
+        else if (ans) lines.push(ans);
+      }
+      return lines.join('\n\n').trim();
+    }
+  } catch {
+    // ignore malformed reply JSON
+  }
+  return '';
+}
+
+function cleanClaudeUserText(raw: string): string {
+  const stripped = raw
+    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gi, '')
+    .replace(/<local-command-caveat>[\s\S]*?<\/local-command-caveat>/gi, '')
+    .replace(/<task-notification>[\s\S]*?<\/task-notification>/gi, '')
+    .trim();
+  if (!stripped) return '';
+  if (
+    stripped.startsWith('<local-command') ||
+    stripped.startsWith('<command-name>') ||
+    stripped.startsWith('<command-message>') ||
+    stripped.startsWith('<command-args>') ||
+    stripped.startsWith('<command-stdout>')
+  ) {
+    return '';
+  }
+  return stripped;
+}
+
+function hasAntigravityTruncation(obj: Record<string, unknown>): boolean {
+  if (Array.isArray(obj.truncated_fields) && obj.truncated_fields.length > 0) return true;
+  if (typeof obj.content === 'string' && obj.content.includes('<truncated ')) return true;
+  if (typeof obj.thinking === 'string' && obj.thinking.includes('<truncated ')) return true;
+  return false;
+}
+
+export function parseAntigravityTranscript(filePath: string): UpsertConversationInput | null {
+  const stat = fs.statSync(filePath);
+  const compactRaw = fs.readFileSync(filePath, 'utf-8');
+  const compactLines = compactRaw.split('\n');
+
+  // Prefer sibling transcript_full.jsonl (or backfill truncated lines from it) so long messages are never truncated
+  const fullPath = path.join(path.dirname(filePath), 'transcript_full.jsonl');
+  let lines = compactLines;
+  let fullByLineIdx: Map<number, Record<string, unknown>> | null = null;
+  let fullByStepIdx: Map<string, Record<string, unknown>> | null = null;
+  let effectiveMtimeMs = stat.mtimeMs;
+
+  if (filePath !== fullPath && fs.existsSync(fullPath)) {
+    try {
+      const fullStat = fs.statSync(fullPath);
+      if (fullStat.isFile() && fullStat.size > 0) {
+        effectiveMtimeMs = Math.max(effectiveMtimeMs, fullStat.mtimeMs);
+        const fullLines = fs.readFileSync(fullPath, 'utf-8').split('\n');
+        const compactNonEmpty = compactLines.filter((l) => l.trim().length > 0).length;
+        const fullNonEmpty = fullLines.filter((l) => l.trim().length > 0).length;
+        if (fullNonEmpty >= compactNonEmpty) {
+          lines = fullLines;
+        } else {
+          fullByLineIdx = new Map();
+          fullByStepIdx = new Map();
+          for (let idx = 0; idx < fullLines.length; idx++) {
+            const fl = fullLines[idx];
+            if (!fl.trim()) continue;
+            try {
+              const fObj = JSON.parse(fl) as Record<string, unknown>;
+              fullByLineIdx.set(idx, fObj);
+              if (fObj.step_index !== undefined && fObj.step_index !== null) {
+                fullByStepIdx.set(String(fObj.step_index), fObj);
+              }
+            } catch {
+              // skip corrupt line
+            }
+          }
+        }
+      }
+    } catch {
+      // fall back to transcript.jsonl cleanly
+    }
+  }
+
+  let parseHadBadLines = false;
+  const messages: MessageInput[] = [];
+  let model = '';
+  let workspaceCwd = '';
+  let firstTime = '';
+  let lastTime = '';
+
+  // Extract conversation ID from .../<convId>/.system_generated/logs/transcript.jsonl
+  const parts = filePath.split(path.sep);
+  const sysIdx = parts.lastIndexOf('.system_generated');
+  const convId = sysIdx > 0 ? parts[sysIdx - 1] : path.basename(path.dirname(filePath));
+
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+    const line = lines[lineIdx];
+    if (!line.trim()) continue;
+    let obj: Record<string, unknown>;
+    try {
+      obj = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      parseHadBadLines = true;
+      continue;
+    }
+
+    // Backfill truncated fields when partial transcript_full.jsonl is used
+    if ((fullByStepIdx || fullByLineIdx) && hasAntigravityTruncation(obj)) {
+      const fullMatch =
+        (obj.step_index !== undefined && obj.step_index !== null
+          ? fullByStepIdx?.get(String(obj.step_index))
+          : undefined) || fullByLineIdx?.get(lineIdx);
+      if (fullMatch) {
+        if (fullMatch.content !== undefined) obj.content = fullMatch.content;
+        if (fullMatch.thinking !== undefined) obj.thinking = fullMatch.thinking;
+      }
+    }
+
+    const t = String(obj.type || '');
+    const src = String(obj.source || '');
+    const ts = typeof obj.created_at === 'string' ? obj.created_at : undefined;
+    if (ts) {
+      if (!firstTime) firstTime = ts;
+      lastTime = ts;
+    }
+
+    // 仅识别系统提供的独立目录字段，避免把对话里引用的其他项目当作当前工作区。
+    if (!workspaceCwd && t === 'SYSTEM_MESSAGE' && typeof obj.content === 'string') {
+      const hookRoot = src === 'SYSTEM_SDK'
+        ? /^项目根路径[：:][ \t]*`(\/[^`\r\n]+)`[ \t]*$/m.exec(obj.content)?.[1]
+        : undefined;
+      const workspace = /^(?:active workspace|Workspace Path|workspace root)[ \t]*(?:is|:)[ \t]*(?:[`"](\/[^"`\r\n]+)[`"]|(\/[^\s`"<>]+))[ \t]*$/im.exec(obj.content);
+      workspaceCwd = hookRoot || workspace?.[1] || workspace?.[2] || '';
+    }
+
+    if (t === 'USER_INPUT' && src === 'USER_EXPLICIT') {
+      const rawText = extractTextFromUnknown(obj.content);
+      const text = cleanAntigravityUserText(rawText);
+      if (!text) continue;
+      messages.push({
+        externalId: `step-${obj.step_index ?? messages.length}`,
+        role: 'user',
+        content: text,
+        createdAt: ts,
+      });
+    } else if (t === 'PLANNER_RESPONSE' && src === 'MODEL') {
+      if (typeof obj.model === 'string' && obj.model) model = obj.model;
+      const content = extractTextFromUnknown(obj.content).trim();
+      const thinking = extractTextFromUnknown(obj.thinking).trim();
+      if (!content) continue;
+      messages.push({
+        externalId: `step-${obj.step_index ?? messages.length}`,
+        role: 'assistant',
+        content,
+        thinking,
+        createdAt: ts,
+      });
+    }
+  }
+
+  // Filter out internal subagent / swarm transcripts that contain no explicit user prompts
+  const firstUser = messages.find((m) => m.role === 'user')?.content;
+  if (messages.length === 0 || !firstUser) return null;
+
+  return {
+    externalId: convId,
+    platform: 'antigravity',
+    title: cleanTitle(firstUser, `Antigravity会话 ${convId.slice(0, 8)}`),
+    model,
+    workspaceCwd,
+    createdAt: firstTime || stat.birthtime.toISOString(),
+    updatedAt: lastTime || stat.mtime.toISOString(),
+    parseHadBadLines,
+    sourcePath: filePath,
+    sourceMtimeMs: effectiveMtimeMs,
+    sourceKind: 'agent_collector',
+    messages,
+  };
+}
+
+export function parseCodexSession(filePath: string): UpsertConversationInput | null {
+  const raw = fs.readFileSync(filePath, 'utf-8');
+  const lines = raw.split('\n');
+  let parseHadBadLines = false;
+  const messages: MessageInput[] = [];
+  const fallbackEventMessages: MessageInput[] = [];
+  let pendingReasoning: string[] = [];
+  let sessionId = path.basename(filePath, '.jsonl');
+  let cwd = '';
+  let model = '';
+  let firstTime = '';
+  let lastTime = '';
+
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    let obj: Record<string, unknown>;
+    try {
+      obj = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      parseHadBadLines = true;
+      continue;
+    }
+    const ts = typeof obj.timestamp === 'string' ? obj.timestamp : undefined;
+    if (ts) {
+      if (!firstTime) firstTime = ts;
+      lastTime = ts;
+    }
+    const t = String(obj.type || '');
+    const payload = (obj.payload && typeof obj.payload === 'object'
+      ? obj.payload
+      : {}) as Record<string, unknown>;
+
+    if (t === 'session_meta') {
+      if (typeof payload.session_id === 'string' && payload.session_id) sessionId = payload.session_id;
+      else if (typeof payload.id === 'string' && payload.id) sessionId = payload.id;
+      if (typeof payload.cwd === 'string' && payload.cwd) cwd = payload.cwd;
+      if (typeof payload.model === 'string' && payload.model && !model) model = payload.model;
+    } else if (t === 'turn_context') {
+      if (typeof payload.model === 'string' && payload.model) model = payload.model;
+      if (typeof payload.cwd === 'string' && payload.cwd && !cwd) cwd = payload.cwd;
+    } else if (t === 'response_item' && payload.type === 'reasoning') {
+      const summaryArr = Array.isArray(payload.summary) ? (payload.summary as Record<string, unknown>[]) : [];
+      for (const s of summaryArr) {
+        if (typeof s.text === 'string' && s.text.trim()) {
+          pendingReasoning.push(s.text.trim());
+        }
+      }
+    } else if (t === 'response_item' && payload.type === 'message') {
+      const role = String(payload.role || '');
+      if (role !== 'user' && role !== 'assistant') continue;
+      const contentArr = Array.isArray(payload.content)
+        ? (payload.content as Record<string, unknown>[])
+        : [];
+      const texts: string[] = [];
+      let hasImageInput = false;
+      for (const item of contentArr) {
+        const it = String(item.type || '');
+        if (it === 'input_image' || it === 'image_url') {
+          hasImageInput = true;
+          continue;
+        }
+        if ((it === 'input_text' || it === 'output_text' || it === 'text') && typeof item.text === 'string') {
+          const trimmed = role === 'user' ? codexUserRequest(item.text) : item.text.trim();
+          if (!trimmed) continue;
+          if (role === 'user') {
+            if (trimmed.startsWith('<image ') || trimmed === '<image>') {
+              hasImageInput = true;
+              continue;
+            }
+            if (trimmed.startsWith('<send_user_message_question_reply>')) {
+              const formatted = formatCodexQuestionReply(trimmed);
+              if (formatted) texts.push(formatted);
+              continue;
+            }
+            if (isCodexSystemInjection(trimmed)) continue;
+            const cleaned = trimmed
+              .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gi, '')
+              .replace(/<in-app-browser-context[^>]*>[\s\S]*?<\/in-app-browser-context>/gi, '')
+              .trim();
+            if (cleaned) texts.push(cleaned);
+          } else {
+            texts.push(trimmed);
+          }
+        }
+      }
+      if (role === 'user' && texts.length === 0 && hasImageInput) {
+        texts.push('[图片消息]');
+      }
+      const joined = texts.join('\n').trim();
+      if (!joined) continue;
+
+      if (role === 'user') {
+        pendingReasoning = [];
+        messages.push({
+          externalId: String(payload.id || `ord-${obj.ordinal ?? messages.length}`),
+          role: 'user',
+          content: joined,
+          createdAt: ts,
+        });
+      } else {
+        const thinking = pendingReasoning.join('\n\n').trim();
+        pendingReasoning = [];
+        messages.push({
+          externalId: String(payload.id || `ord-${obj.ordinal ?? messages.length}`),
+          role: 'assistant',
+          content: joined,
+          thinking,
+          createdAt: ts,
+        });
+      }
+    } else if (t === 'event_msg') {
+      const evType = String(payload.type || '');
+      if (evType === 'user_message' && typeof payload.message === 'string') {
+        const cleaned = codexUserRequest(payload.message);
+        if (cleaned && !isCodexSystemInjection(cleaned)) {
+          fallbackEventMessages.push({
+            externalId: `ev-u-${fallbackEventMessages.length}`,
+            role: 'user',
+            content: cleaned,
+            createdAt: ts,
+          });
+        }
+      } else if (evType === 'agent_message' && typeof payload.message === 'string') {
+        const cleaned = payload.message.trim();
+        if (cleaned) {
+          fallbackEventMessages.push({
+            externalId: `ev-a-${fallbackEventMessages.length}`,
+            role: 'assistant',
+            content: cleaned,
+            createdAt: ts,
+          });
+        }
+      }
+    }
+  }
+
+  const finalMessages = messages.length > 0 ? messages : fallbackEventMessages;
+  if (finalMessages.length === 0) return null;
+  const firstUser =
+    finalMessages.find((m) => m.role === 'user' && !m.content.startsWith('Q: '))?.content ||
+    finalMessages.find((m) => m.role === 'user')?.content ||
+    finalMessages[0].content;
+  const stat = fs.statSync(filePath);
+
+  return {
+    externalId: sessionId,
+    platform: 'codex',
+    title: cleanTitle(firstUser, `Codex会话 ${sessionId.slice(0, 8)}`),
+    model,
+    workspaceCwd: cwd,
+    createdAt: firstTime || stat.birthtime.toISOString(),
+    updatedAt: lastTime || stat.mtime.toISOString(),
+    parseHadBadLines,
+    sourcePath: filePath,
+    sourceMtimeMs: stat.mtimeMs,
+    messages: finalMessages,
+  };
+}
+
+export function parseClaudeCodeSession(filePath: string): UpsertConversationInput | null {
+  const raw = fs.readFileSync(filePath, 'utf-8');
+  const lines = raw.split('\n');
+  let parseHadBadLines = false;
+  const messages: MessageInput[] = [];
+  const assistantIndexByMsgId = new Map<string, number>();
+  const pendingThinkingByMsgId = new Map<string, string[]>();
+  let sessionId = path.basename(filePath, '.jsonl');
+  let customTitle = '';
+  let summaryTitle = '';
+  let cwd = '';
+  let model = '';
+  let firstTime = '';
+  let lastTime = '';
+
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    let obj: Record<string, unknown>;
+    try {
+      obj = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      parseHadBadLines = true;
+      continue;
+    }
+    if (typeof obj.sessionId === 'string' && obj.sessionId) sessionId = obj.sessionId;
+    if (typeof obj.cwd === 'string' && obj.cwd && !cwd) cwd = obj.cwd;
+    const ts = typeof obj.timestamp === 'string' ? obj.timestamp : undefined;
+    if (ts) {
+      if (!firstTime) firstTime = ts;
+      lastTime = ts;
+    }
+
+    const t = String(obj.type || '');
+    if (t === 'custom-title' && typeof obj.customTitle === 'string' && obj.customTitle.trim()) {
+      customTitle = obj.customTitle.trim();
+      continue;
+    }
+    if (t === 'summary' && typeof obj.summary === 'string' && obj.summary.trim() && !summaryTitle) {
+      summaryTitle = obj.summary.trim();
+      continue;
+    }
+    if (obj.isMeta === true || obj.isSidechain === true) continue;
+
+    if (t === 'user' || t === 'assistant') {
+      const msg = (obj.message && typeof obj.message === 'object'
+        ? obj.message
+        : {}) as Record<string, unknown>;
+      if (typeof msg.model === 'string' && msg.model) model = msg.model;
+      const msgId = typeof msg.id === 'string' ? msg.id : '';
+
+      const rawContent = msg.content;
+      const texts: string[] = [];
+      const thinkings: string[] = [];
+
+      if (typeof rawContent === 'string') {
+        const cleaned = t === 'user' ? cleanClaudeUserText(rawContent) : rawContent.trim();
+        if (cleaned) texts.push(cleaned);
+      } else if (Array.isArray(rawContent)) {
+        for (const block of rawContent as Record<string, unknown>[]) {
+          if (block.type === 'text' && typeof block.text === 'string') {
+            const cleaned = t === 'user' ? cleanClaudeUserText(block.text) : block.text.trim();
+            if (cleaned) texts.push(cleaned);
+          } else if (block.type === 'thinking' && typeof block.thinking === 'string' && block.thinking.trim()) {
+            thinkings.push(block.thinking.trim());
+          }
+        }
+      }
+
+      const content = texts.join('\n').trim();
+      const thinking = thinkings.join('\n').trim();
+
+      if (t === 'assistant' && msgId) {
+        if (!content) {
+          if (thinking) {
+            const prevIdx = assistantIndexByMsgId.get(msgId);
+            if (prevIdx !== undefined) {
+              const target = messages[prevIdx];
+              target.thinking = target.thinking ? `${target.thinking}\n\n${thinking}` : thinking;
+            } else {
+              const buf = pendingThinkingByMsgId.get(msgId) || [];
+              buf.push(thinking);
+              pendingThinkingByMsgId.set(msgId, buf);
+            }
+          }
+          continue;
+        }
+
+        const existingIdx = assistantIndexByMsgId.get(msgId);
+        if (existingIdx !== undefined) {
+          const target = messages[existingIdx];
+          target.content = target.content ? `${target.content}\n\n${content}` : content;
+          if (thinking) {
+            target.thinking = target.thinking ? `${target.thinking}\n\n${thinking}` : thinking;
+          }
+          continue;
+        }
+
+        const pending = pendingThinkingByMsgId.get(msgId) || [];
+        pendingThinkingByMsgId.delete(msgId);
+        if (thinking) pending.push(thinking);
+
+        assistantIndexByMsgId.set(msgId, messages.length);
+        messages.push({
+          externalId: String(obj.uuid || msgId || messages.length),
+          role: 'assistant',
+          content,
+          thinking: pending.join('\n\n').trim(),
+          createdAt: ts,
+        });
+        continue;
+      }
+
+      if (!content) continue;
+      messages.push({
+        externalId: String(obj.uuid || messages.length),
+        role: t,
+        content,
+        thinking,
+        createdAt: ts,
+      });
+    }
+  }
+
+  if (messages.length === 0) return null;
+  const firstUser = messages.find((m) => m.role === 'user')?.content || messages[0].content;
+  const stat = fs.statSync(filePath);
+
+  return {
+    externalId: sessionId,
+    platform: 'claude_code',
+    title: cleanTitle(customTitle || summaryTitle || firstUser, `Claude Code ${sessionId.slice(0, 8)}`),
+    model,
+    workspaceCwd: cwd,
+    createdAt: firstTime || stat.birthtime.toISOString(),
+    updatedAt: lastTime || stat.mtime.toISOString(),
+    parseHadBadLines,
+    sourcePath: filePath,
+    sourceMtimeMs: stat.mtimeMs,
+    messages,
+  };
+}
+
+export function parseGeminiCliSession(filePath: string): UpsertConversationInput | null {
+  let obj: Record<string, unknown>;
+  try {
+    obj = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const rawMessages = Array.isArray(obj.messages) ? (obj.messages as Record<string, unknown>[]) : [];
+  const messages: MessageInput[] = [];
+  let model = typeof obj.model === 'string' ? obj.model : '';
+
+  for (let i = 0; i < rawMessages.length; i++) {
+    const m = rawMessages[i];
+    const roleRaw = String(m.type || m.role || '').toLowerCase();
+    const role =
+      roleRaw === 'user'
+        ? 'user'
+        : roleRaw === 'gemini' || roleRaw === 'assistant' || roleRaw === 'model'
+          ? 'assistant'
+          : null;
+    if (!role) continue;
+    if (typeof m.model === 'string' && m.model) model = m.model;
+
+    const content = extractTextFromUnknown(m.content)
+      .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gi, '')
+      .trim();
+    if (!content) continue;
+
+    let thinking = '';
+    if (typeof m.thinking === 'string') {
+      thinking = m.thinking.trim();
+    } else if (Array.isArray(m.thoughts)) {
+      thinking = (m.thoughts as unknown[])
+        .map((th) => {
+          if (typeof th === 'string') return th.trim();
+          if (th && typeof th === 'object') {
+            const to = th as Record<string, unknown>;
+            const subj = typeof to.subject === 'string' ? `**${to.subject}**\n` : '';
+            const desc = typeof to.description === 'string' ? to.description : typeof to.text === 'string' ? to.text : '';
+            return `${subj}${desc}`.trim();
+          }
+          return '';
+        })
+        .filter(Boolean)
+        .join('\n\n');
+    }
+
+    messages.push({
+      externalId: String(m.id || i),
+      role,
+      content,
+      thinking,
+      createdAt: toIsoTime(m.timestamp),
+    });
+  }
+  if (messages.length === 0) return null;
+  const stat = fs.statSync(filePath);
+  const extId = String(obj.sessionId || obj.id || path.basename(filePath, '.json'));
+  const firstUser = messages.find((m) => m.role === 'user')?.content || messages[0].content;
+  const explicitTitle =
+    typeof obj.title === 'string' && obj.title.trim()
+      ? obj.title.trim()
+      : typeof obj.summary === 'string' && obj.summary.trim()
+        ? obj.summary.trim()
+        : '';
+  const cwd =
+    typeof obj.cwd === 'string'
+      ? obj.cwd
+      : typeof obj.projectRoot === 'string'
+        ? obj.projectRoot
+        : typeof obj.workspace === 'string'
+          ? obj.workspace
+          : '';
+
+  return {
+    externalId: extId,
+    platform: 'gemini_cli',
+    title: cleanTitle(explicitTitle || firstUser, `Gemini CLI ${extId.slice(0, 8)}`),
+    model: model || 'gemini-cli',
+    workspaceCwd: cwd,
+    createdAt: toIsoTime(obj.startTime) || stat.birthtime.toISOString(),
+    updatedAt: toIsoTime(obj.lastUpdated) || stat.mtime.toISOString(),
+    sourcePath: filePath,
+    sourceMtimeMs: stat.mtimeMs,
+    messages,
+  };
+}
+
+function readCursorWorkspaceCwd(dbFilePath: string): string {
+  const wsJson = path.join(path.dirname(dbFilePath), 'workspace.json');
+  if (!fs.existsSync(wsJson)) return '';
+  try {
+    const parsed = JSON.parse(fs.readFileSync(wsJson, 'utf-8')) as { folder?: string; workspace?: string };
+    const uri = parsed.folder || parsed.workspace || '';
+    if (uri.startsWith('file://')) {
+      return decodeURIComponent(uri.replace(/^file:\/\//, ''));
+    }
+    return uri;
+  } catch {
+    return '';
+  }
+}
+
+function extractCursorBubbleText(b: Record<string, unknown>): string {
+  if (typeof b.text === 'string' && b.text.trim()) return b.text.trim();
+  if (typeof b.rawText === 'string' && b.rawText.trim()) return b.rawText.trim();
+  if (typeof b.content === 'string' && b.content.trim()) return b.content.trim();
+  if (typeof b.richText === 'string' && b.richText.trim()) {
+    try {
+      const rt = JSON.parse(b.richText) as Record<string, unknown>;
+      const collect = (node: unknown): string => {
+        if (!node || typeof node !== 'object') return '';
+        const n = node as Record<string, unknown>;
+        if (typeof n.text === 'string') return n.text;
+        if (Array.isArray(n.children)) return n.children.map(collect).join('');
+        if (n.root) return collect(n.root);
+        return '';
+      };
+      const extracted = collect(rt).trim();
+      if (extracted) return extracted;
+    } catch {
+      return b.richText.trim();
+    }
+  }
+  return '';
+}
+
+function extractCursorBubbleRole(b: Record<string, unknown>): 'user' | 'assistant' {
+  if (b.type === 1 || b.type === 'user' || b.role === 'user') return 'user';
+  return 'assistant';
+}
+
+function extractCursorBubbleThinking(b: Record<string, unknown>): string {
+  if (typeof b.thinking === 'string') return b.thinking.trim();
+  if (b.thinking && typeof b.thinking === 'object') {
+    const t = (b.thinking as Record<string, unknown>).text;
+    if (typeof t === 'string') return t.trim();
+  }
+  return '';
+}
+
+function parseCursorTabsList(
+  tabs: Record<string, unknown>[],
+  filePath: string,
+  stat: fs.Stats,
+  workspaceCwd: string
+): UpsertConversationInput[] {
+  const out: UpsertConversationInput[] = [];
+  for (let idx = 0; idx < tabs.length; idx++) {
+    const tab = tabs[idx];
+    const bubbles = Array.isArray(tab.bubbles) ? (tab.bubbles as Record<string, unknown>[]) : [];
+    const messages: MessageInput[] = [];
+    let model = '';
+    for (const b of bubbles) {
+      const text = extractCursorBubbleText(b);
+      if (!text) continue;
+      if (typeof b.modelType === 'string' && b.modelType) model = b.modelType;
+      messages.push({
+        externalId: String(b.id || b.bubbleId || messages.length),
+        role: extractCursorBubbleRole(b),
+        content: text,
+        thinking: extractCursorBubbleThinking(b),
+        createdAt: toIsoTime(b.timestamp || b.createdAt),
+      });
+    }
+    if (messages.length === 0) continue;
+    const tabId = String(tab.tabId || tab.id || `${path.basename(path.dirname(filePath))}-tab-${idx}`);
+    const firstUser = messages.find((m) => m.role === 'user')?.content || messages[0].content;
+    out.push({
+      externalId: tabId,
+      platform: 'cursor',
+      title: cleanTitle(String(tab.chatTitle || tab.title || firstUser), 'Cursor对话'),
+      model,
+      workspaceCwd,
+      sourcePath: filePath,
+      sourceMtimeMs: stat.mtimeMs,
+      createdAt: toIsoTime(tab.createdAt) || messages[0].createdAt || stat.birthtime.toISOString(),
+      updatedAt: toIsoTime(tab.lastSendTime || tab.updatedAt) || stat.mtime.toISOString(),
+      messages,
+    });
+  }
+  return out;
+}
+
+function parseCursorComposerObj(
+  comp: Record<string, unknown>,
+  filePath: string,
+  stat: fs.Stats,
+  workspaceCwd: string,
+  bubbleLookup?: (composerId: string, bubbleId: string) => Record<string, unknown> | null
+): UpsertConversationInput | null {
+  const compId = String(comp.composerId || comp.id || '');
+  if (!compId) return null;
+
+  let rawBubbles: Record<string, unknown>[] = [];
+  if (Array.isArray(comp.conversation) && comp.conversation.length > 0) {
+    rawBubbles = comp.conversation as Record<string, unknown>[];
+  } else if (Array.isArray(comp.bubbles) && comp.bubbles.length > 0) {
+    rawBubbles = comp.bubbles as Record<string, unknown>[];
+  } else if (bubbleLookup && Array.isArray(comp.fullConversationHeadersOnly)) {
+    for (const header of comp.fullConversationHeadersOnly as Record<string, unknown>[]) {
+      const bId = String(header.bubbleId || header.id || '');
+      if (!bId) continue;
+      const resolved = bubbleLookup(compId, bId);
+      if (resolved) {
+        rawBubbles.push({
+          ...resolved,
+          type: resolved.type ?? header.type,
+          bubbleId: bId,
+        });
+      }
+    }
+  }
+
+  const messages: MessageInput[] = [];
+  let model = typeof comp.modelConfig === 'object' && comp.modelConfig
+    ? String((comp.modelConfig as Record<string, unknown>).modelName || '')
+    : '';
+
+  for (const b of rawBubbles) {
+    const text = extractCursorBubbleText(b);
+    if (!text) continue;
+    if (typeof b.modelType === 'string' && b.modelType) model = b.modelType;
+    messages.push({
+      externalId: String(b.bubbleId || b.id || messages.length),
+      role: extractCursorBubbleRole(b),
+      content: text,
+      thinking: extractCursorBubbleThinking(b),
+      createdAt: toIsoTime(b.createdAt || b.timestamp),
+    });
+  }
+
+  // Fallback for single-prompt draft composer with text only
+  if (messages.length === 0 && typeof comp.text === 'string' && comp.text.trim()) {
+    messages.push({
+      externalId: `${compId}-0`,
+      role: 'user',
+      content: comp.text.trim(),
+      createdAt: toIsoTime(comp.createdAt),
+    });
+  }
+
+  if (messages.length === 0) return null;
+  const firstUser = messages.find((m) => m.role === 'user')?.content || messages[0].content;
+  return {
+    externalId: `composer-${compId}`,
+    platform: 'cursor',
+    title: cleanTitle(String(comp.name || comp.title || firstUser), `Cursor Composer ${compId.slice(0, 8)}`),
+    model,
+    workspaceCwd,
+    sourcePath: filePath,
+    sourceMtimeMs: stat.mtimeMs,
+    createdAt: toIsoTime(comp.createdAt) || stat.birthtime.toISOString(),
+    updatedAt: toIsoTime(comp.lastUpdatedAt || comp.updatedAt) || stat.mtime.toISOString(),
+    messages,
+  };
+}
+
+export function parseCursorDb(filePath: string): UpsertConversationInput[] {
+  const results: UpsertConversationInput[] = [];
+  const seenIds = new Set<string>();
+  const addResult = (conv: UpsertConversationInput | null) => {
+    if (!conv || seenIds.has(conv.externalId)) return;
+    seenIds.add(conv.externalId);
+    results.push(conv);
+  };
+
+  let db: DatabaseSync | null = null;
+  try {
+    const stat = fs.statSync(filePath);
+    const workspaceCwd = readCursorWorkspaceCwd(filePath);
+    db = new DatabaseSync(filePath, { readOnly: true });
+    db.exec('PRAGMA busy_timeout = 3000;');
+    db.exec('PRAGMA query_only = ON;');
+    db.exec('PRAGMA trusted_schema = OFF;');
+
+    const tables = new Set(
+      (
+        db
+          .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+          .all() as { name: string }[]
+      ).map((r) => r.name)
+    );
+
+    // 1. ItemTable (workspaceStorage & legacy globalStorage)
+    if (tables.has('ItemTable')) {
+      const rows = db
+        .prepare(
+          `SELECT key, value FROM ItemTable
+           WHERE key IN (
+             'workbench.panel.aichat.view.aichat.chatdata',
+             'composer.composerData',
+             'composerData',
+             'aiService.prompts',
+             'aiService.generations'
+           )`
+        )
+        .all() as Array<{ key: string; value?: string }>;
+
+      const kv = new Map<string, string>();
+      for (const r of rows) {
+        if (typeof r.value === 'string' && r.value) kv.set(r.key, r.value);
+      }
+
+      // 1a. Classic chatdata
+      const chatRaw = kv.get('workbench.panel.aichat.view.aichat.chatdata');
+      if (chatRaw) {
+        try {
+          const parsed = JSON.parse(chatRaw) as Record<string, unknown>;
+          if (Array.isArray(parsed.tabs)) {
+            for (const c of parseCursorTabsList(
+              parsed.tabs as Record<string, unknown>[],
+              filePath,
+              stat,
+              workspaceCwd
+            )) {
+              addResult(c);
+            }
+          }
+        } catch {
+          // ignore invalid JSON
+        }
+      }
+
+      // 1b. Workspace composer.composerData / composerData
+      for (const key of ['composer.composerData', 'composerData']) {
+        const compRaw = kv.get(key);
+        if (!compRaw) continue;
+        try {
+          const parsed = JSON.parse(compRaw) as unknown;
+          const composers: Record<string, unknown>[] = Array.isArray(parsed)
+            ? (parsed as Record<string, unknown>[])
+            : parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>).allComposers)
+              ? ((parsed as Record<string, unknown>).allComposers as Record<string, unknown>[])
+              : parsed && typeof parsed === 'object' && (parsed as Record<string, unknown>).composerId
+                ? [parsed as Record<string, unknown>]
+                : [];
+          for (const comp of composers) {
+            addResult(parseCursorComposerObj(comp, filePath, stat, workspaceCwd));
+          }
+        } catch {
+          // ignore invalid JSON
+        }
+      }
+
+      // 1c. aiService.prompts (supports both { tabs: [...] } and prompt array [{ text }])
+      const promptsRaw = kv.get('aiService.prompts');
+      if (promptsRaw) {
+        try {
+          const parsed = JSON.parse(promptsRaw) as unknown;
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            const po = parsed as Record<string, unknown>;
+            if (Array.isArray(po.tabs)) {
+              for (const c of parseCursorTabsList(
+                po.tabs as Record<string, unknown>[],
+                filePath,
+                stat,
+                workspaceCwd
+              )) {
+                addResult(c);
+              }
+            }
+          } else if (Array.isArray(parsed) && results.length === 0) {
+            const promptMessages: MessageInput[] = [];
+            for (let i = 0; i < parsed.length; i++) {
+              const p = parsed[i] as Record<string, unknown>;
+              const text = typeof p?.text === 'string' ? p.text.trim() : '';
+              if (!text) continue;
+              promptMessages.push({
+                externalId: `prompt-${i}`,
+                role: 'user',
+                content: text,
+                createdAt: toIsoTime(p.unixMs || p.timestamp),
+              });
+            }
+            if (promptMessages.length > 0) {
+              const wsId = path.basename(path.dirname(filePath));
+              addResult({
+                externalId: `cursor-prompts-${wsId}`,
+                platform: 'cursor',
+                title: cleanTitle(promptMessages[0].content, `Cursor历史提示 ${wsId.slice(0, 8)}`),
+                workspaceCwd,
+                sourcePath: filePath,
+                sourceMtimeMs: stat.mtimeMs,
+                createdAt: promptMessages[0].createdAt || stat.birthtime.toISOString(),
+                updatedAt: stat.mtime.toISOString(),
+                messages: promptMessages,
+              });
+            }
+          }
+        } catch {
+          // ignore invalid JSON
+        }
+      }
+    }
+
+    // 2. cursorDiskKV (Cursor 0.43+ globalStorage/state.vscdb)
+    if (tables.has('cursorDiskKV')) {
+      const composerRows = db
+        .prepare("SELECT key, value FROM cursorDiskKV WHERE key LIKE 'composerData:%'")
+        .all() as Array<{ key: string; value?: string }>;
+
+      if (composerRows.length > 0) {
+        const bubbleStmt = db.prepare('SELECT value FROM cursorDiskKV WHERE key = ? LIMIT 1');
+        const lookupBubble = (composerId: string, bubbleId: string): Record<string, unknown> | null => {
+          try {
+            const row = bubbleStmt.get(`bubbleId:${composerId}:${bubbleId}`) as { value?: string } | undefined;
+            if (!row?.value) return null;
+            return JSON.parse(row.value) as Record<string, unknown>;
+          } catch {
+            return null;
+          }
+        };
+
+        for (const row of composerRows) {
+          if (!row.value) continue;
+          try {
+            const comp = JSON.parse(row.value) as Record<string, unknown>;
+            if (!comp.composerId) {
+              comp.composerId = row.key.replace(/^composerData:/, '');
+            }
+            addResult(parseCursorComposerObj(comp, filePath, stat, workspaceCwd, lookupBubble));
+          } catch {
+            // ignore corrupt row
+          }
+        }
+      }
+    }
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      // ignore
+    }
+  }
+  return results;
+}
+
+function syncCursorWorkspaceDb(filePath: string, store: MemoDockStore): number {
+  const convs = parseCursorDb(filePath);
+  for (const conv of convs) {
+    store.upsertConversation({ ...conv, sourceKind: 'agent_collector' });
+  }
+  return convs.length;
+}
+
+function collectOpenCodeSplitMessages(sessionFile: string, sessionId: string): MessageInput[] {
+  // OpenCode split storage: .../storage/session/<projectId>/<sessionId>.json
+  // messages in: .../storage/message/<sessionId>/*.json
+  // parts in: .../storage/part/<messageId>/*.json
+  const sessionDir = path.dirname(sessionFile);
+  const storageRootCandidates = [
+    path.resolve(sessionDir, '..', '..'),
+    path.resolve(sessionDir, '..'),
+  ];
+  let messageDir = '';
+  let storageRoot = '';
+  for (const cand of storageRootCandidates) {
+    const dir = path.join(cand, 'message', sessionId);
+    if (fs.existsSync(dir)) {
+      messageDir = dir;
+      storageRoot = cand;
+      break;
+    }
+  }
+  if (!messageDir) return [];
+
+  let msgFiles: string[] = [];
+  try {
+    msgFiles = fs
+      .readdirSync(messageDir)
+      .filter((f) => f.endsWith('.json'))
+      .map((f) => path.join(messageDir, f));
+  } catch {
+    return [];
+  }
+
+  const loaded: Array<{ sortTs: number; msg: MessageInput }> = [];
+  for (const mf of msgFiles) {
+    try {
+      const mObj = JSON.parse(fs.readFileSync(mf, 'utf-8')) as Record<string, unknown>;
+      const role = String(mObj.role || '').toLowerCase();
+      if (role !== 'user' && role !== 'assistant') continue;
+      const mId = String(mObj.id || path.basename(mf, '.json'));
+      const timeObj = (mObj.time && typeof mObj.time === 'object' ? mObj.time : {}) as Record<string, unknown>;
+      const createdIso = toIsoTime(timeObj.created || mObj.createdAt);
+      const sortTs = createdIso ? new Date(createdIso).getTime() : fs.statSync(mf).mtimeMs;
+
+      const textParts: string[] = [];
+      const thinkingParts: string[] = [];
+
+      if (typeof mObj.content === 'string' && mObj.content.trim()) {
+        textParts.push(mObj.content.trim());
+      } else {
+        const partDir = path.join(storageRoot, 'part', mId);
+        if (fs.existsSync(partDir)) {
+          const pFiles = fs
+            .readdirSync(partDir)
+            .filter((f) => f.endsWith('.json'))
+            .sort();
+          for (const pf of pFiles) {
+            try {
+              const pObj = JSON.parse(fs.readFileSync(path.join(partDir, pf), 'utf-8')) as Record<string, unknown>;
+              const pt = String(pObj.type || '');
+              if (pt === 'text' && typeof pObj.text === 'string' && pObj.text.trim()) {
+                textParts.push(pObj.text.trim());
+              } else if ((pt === 'reasoning' || pt === 'thinking') && typeof pObj.text === 'string' && pObj.text.trim()) {
+                thinkingParts.push(pObj.text.trim());
+              }
+            } catch {
+              // skip corrupt part
+            }
+          }
+        }
+      }
+
+      const content = textParts.join('\n').trim();
+      if (!content) continue;
+      loaded.push({
+        sortTs,
+        msg: {
+          externalId: mId,
+          role,
+          content,
+          thinking: thinkingParts.join('\n\n').trim(),
+          createdAt: createdIso,
+        },
+      });
+    } catch {
+      // skip corrupt message
+    }
+  }
+
+  loaded.sort((a, b) => a.sortTs - b.sortTs);
+  return loaded.map((x) => x.msg);
+}
+
+export function parseOpenCodeSession(filePath: string): UpsertConversationInput | null {
+  let obj: Record<string, unknown>;
+  try {
+    obj = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+
+  const sessionId = String(obj.id || path.basename(filePath, '.json'));
+  let parsed: MessageInput[] = [];
+
+  if (Array.isArray(obj.messages)) {
+    for (let idx = 0; idx < obj.messages.length; idx++) {
+      const m = obj.messages[idx] as Record<string, unknown>;
+      const role = String(m.role || '').toLowerCase();
+      if (role !== 'user' && role !== 'assistant') continue;
+      const content = extractTextFromUnknown(m.content).trim();
+      if (!content) continue;
+      const thinking = typeof m.thinking === 'string' ? m.thinking.trim() : '';
+      parsed.push({
+        externalId: String(m.id || idx),
+        role,
+        content,
+        thinking,
+        createdAt: toIsoTime(m.createdAt || m.timestamp),
+      });
+    }
+  }
+
+  if (parsed.length === 0) {
+    parsed = collectOpenCodeSplitMessages(filePath, sessionId);
+  }
+
+  if (parsed.length === 0) return null;
+  const stat = fs.statSync(filePath);
+  const timeObj = (obj.time && typeof obj.time === 'object' ? obj.time : {}) as Record<string, unknown>;
+  const firstUser = parsed.find((m) => m.role === 'user')?.content || parsed[0].content;
+  const cwd =
+    typeof obj.directory === 'string'
+      ? obj.directory
+      : typeof obj.cwd === 'string'
+        ? obj.cwd
+        : '';
+
+  return {
+    externalId: sessionId,
+    platform: 'opencode',
+    title: cleanTitle(String(obj.title || firstUser), `OpenCode会话 ${sessionId.slice(0, 8)}`),
+    model: typeof obj.model === 'string' ? obj.model : '',
+    workspaceCwd: cwd,
+    sourcePath: filePath,
+    sourceMtimeMs: stat.mtimeMs,
+    createdAt: toIsoTime(timeObj.created || obj.createdAt) || stat.birthtime.toISOString(),
+    updatedAt: toIsoTime(timeObj.updated || obj.updatedAt) || stat.mtime.toISOString(),
+    messages: parsed,
+  };
+}
+
+class LogGapError extends Error {
+  readonly name = 'LogGapError';
+}
+
+export function decompressZstdFrames(buf: Buffer): string {
+  return readZstdFrames(buf).text;
+}
+
+// Electron 内置的 Node 22 可能把未写完的压缩帧解为部分明文。按帧头和块长定位边界，
+// 连校验和也写完后才解压，避免把半条消息当作完整归档。
+function zstdFrameEnd(buf: Buffer, start: number): number {
+  const magic = buf.readUInt32LE(start);
+  if ((magic >>> 4) === 0x184d2a5) return start + 8 + buf.readUInt32LE(start + 4);
+  if (magic !== 0xfd2fb528) throw new LogGapError('无效的 Zstd 帧头');
+  const descriptor = buf.readUInt8(start + 4);
+  const singleSegment = Boolean(descriptor & 0x20);
+  const dictionarySize = [0, 1, 2, 4][descriptor & 3];
+  const contentSize = [singleSegment ? 1 : 0, 2, 4, 8][descriptor >>> 6];
+  let cursor = start + 5 + (singleSegment ? 0 : 1) + dictionarySize + contentSize;
+  while (cursor + 3 <= buf.length) {
+    const block = buf.readUIntLE(cursor, 3);
+    const type = (block >>> 1) & 3;
+    if (type === 3) throw new LogGapError('无效的 Zstd 块类型');
+    cursor += 3 + (type === 1 ? 1 : block >>> 3);
+    if (block & 1) return cursor + (descriptor & 4 ? 4 : 0);
+  }
+  throw new LogGapError('压缩帧未完整写入');
+}
+
+function readZstdFrames(buf: Buffer): { text: string; partial: boolean } {
+  if (buf.length === 0) return { text: '', partial: false };
+  if (typeof zlib.zstdDecompressSync !== 'function') {
+    throw new Error('当前Node运行环境不支持内置zlib.zstdDecompressSync（需Node >= 22.15）');
+  }
+
+  // Multi-frame concatenated Zstd (used by DeepSeek Harness append-only session.v4.jsonl.zstd)
+  const parts: Buffer[] = [];
+  let pos = 0;
+  while (pos < buf.length) {
+    try {
+      const end = zstdFrameEnd(buf, pos);
+      if (end > buf.length) throw new LogGapError('压缩帧未完整写入');
+      const frame = zlib.zstdDecompressSync(buf.subarray(pos, end));
+      pos = end;
+      // Single-frame fast path
+      if (!parts.length && pos === buf.length) return { text: frame.toString('utf-8'), partial: false };
+      parts.push(frame);
+    } catch (error) {
+      if (!parts.length) throw new LogGapError('压缩帧不完整或已损坏', { cause: error });
+      // If tail frame was half-written during an active session, salvage already-decompressed frames
+      break;
+    }
+  }
+  return { text: Buffer.concat(parts).toString('utf-8'), partial: pos < buf.length };
+}
+
+function extractDshContentBlocks(rawContent: unknown): { texts: string[]; thinkings: string[] } {
+  const texts: string[] = [];
+  const thinkings: string[] = [];
+
+  if (typeof rawContent === 'string') {
+    if (rawContent.trim()) texts.push(rawContent.trim());
+    return { texts, thinkings };
+  }
+  if (!Array.isArray(rawContent)) return { texts, thinkings };
+
+  for (const item of rawContent) {
+    if (typeof item === 'string') {
+      if (item.trim()) texts.push(item.trim());
+      continue;
+    }
+    if (!item || typeof item !== 'object') continue;
+    const b = item as Record<string, unknown>;
+    const btype = String(b.type || '').toLowerCase();
+    if (btype === 'reasoning' || btype === 'thinking') {
+      const th =
+        typeof b.text === 'string'
+          ? b.text
+          : typeof b.thinking === 'string'
+            ? b.thinking
+            : typeof b.content === 'string'
+              ? b.content
+              : '';
+      if (th.trim()) thinkings.push(th.trim());
+    } else if (btype === 'text' || btype === 'output_text' || btype === 'input_text' || !btype) {
+      const txt = typeof b.text === 'string' ? b.text : typeof b.content === 'string' ? b.content : '';
+      if (txt.trim()) texts.push(txt.trim());
+    }
+  }
+  return { texts, thinkings };
+}
+
+const DSH_SESSION_FILE = /^session(?:\.v(\d+))?\.jsonl(?:\.zstd)?$/i;
+const DSH_SURFACE_TYPES = new Set(['system/message', 'developer/message', 'user/message', 'assistant/message', 'tool/result']);
+// 对照 DSH v4 的会话事件目录。反馈撤销、任务结算等日志事件不改变用户原文。
+const DSH_V4_LOG_TYPES = new Set([
+  'action-cards/decision', 'agent-preset/selected', 'agent/inbox/spliced', 'approval/asked', 'approval/decided',
+  'approval/policy', 'assistant/attempt', 'command/done', 'command/run', 'compaction/end', 'compaction/prune',
+  'compaction/start', 'compaction/summary', 'deliverables/presented', 'feedback/message-delete', 'feedback/message-put',
+  'feedback/record', 'goal/change', 'hook/invoked', 'hook/result', 'image/offload', 'job/registered', 'job/settled',
+  'llm/retry', 'llm/retry-started', 'model/selection', 'permission/preset', 'plan/mode', 'request/context',
+  'request/header', 'sandbox/mode', 'schedule/change', 'session-log-deepseek/delivery-accepted', 'session/end-seed',
+  'session/title', 'session/title-llm-request', 'step/end', 'step/start', 'subagent/catalog', 'subagent/descriptor',
+  'subagent/model-selection-policy', 'team/member', 'team/message/delivered', 'team/message/queued', 'team/mode',
+  'team/task', 'todo/write', 'tool-workflow/agent-end', 'tool-workflow/agent-start', 'tool-workflow/run-end',
+  'tool-workflow/run-start', 'tool/call', 'tool/ptc-dispatch', 'tool/ptc-dispatch-start', 'turn/end', 'turn/start',
+  'web/deepseek-search-llm-request', 'working-directory/change', 'workspace-root/change', 'workspace/changes',
+]);
+
+// DSH 的 surface 是模型上下文。压缩、提示词更新和工具裁剪都会替换其中的节点，
+// 人看到的聊天记录只取原始追加事件，不能拿替换副本覆盖或重复收录原文。
+function trackDshReplacement(
+  event: Record<string, unknown>,
+  version: number,
+  surface: number[],
+  lineCount: number
+): void {
+  const op = event.surfaceOp as Record<string, unknown> | null;
+  if (!op || op.op !== 'replace' || Object.keys(op).length !== 3) {
+    throw new LogGapError('无法识别 DSH 消息操作，已暂停该文件归档');
+  }
+  // v0 至 v2 的端点名为 start/end，v3 起改用 startSeq/endSeq。端点顺序由当前上下文决定。
+  const first = surface.indexOf((version < 3 ? op.start : op.startSeq) as number);
+  const last = surface.indexOf((version < 3 ? op.end : op.endSeq) as number);
+  const seq = event.seq as number;
+  if (first < 0 || last < first || !Number.isSafeInteger(seq) || !Array.isArray(event.sourceEventSeqs)) {
+    throw new LogGapError('DSH 替换范围或来源缺失，已暂停该文件归档');
+  }
+  const sources = new Set<number>();
+  for (const ref of event.sourceEventSeqs) {
+    // 连续的来源序号可压缩为闭区间，最多展开到日志的实际行数。
+    const [start, end] = Array.isArray(ref) ? ref : [ref, ref];
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start ||
+        end >= seq || end >= lineCount || (Array.isArray(ref) && ref.length !== 2)) {
+      throw new LogGapError('DSH 替换来源序号异常，已暂停该文件归档');
+    }
+    for (let n = start; n <= end; n++) {
+      if (sources.has(n)) throw new LogGapError('DSH 替换来源重复，已暂停该文件归档');
+      sources.add(n);
+    }
+  }
+  if (surface.slice(first, last + 1).some((n) => !sources.has(n))) {
+    throw new LogGapError('DSH 替换来源不完整，已暂停该文件归档');
+  }
+  surface.splice(first, last - first + 1, seq);
+}
+
+export function parseDeepSeekHarnessSession(filePath: string): UpsertConversationInput | null {
+  const stat = fs.statSync(filePath);
+  if (stat.size === 0) return null;
+  const match = DSH_SESSION_FILE.exec(path.basename(filePath));
+  const fileVersion = match ? Number(match[1] || 0) : undefined;
+  if (fileVersion !== undefined && fileVersion > 4) {
+    throw new LogGapError('暂不支持此 DSH 文件版本，已暂停该文件归档');
+  }
+
+  const { text: rawText, partial } = filePath.endsWith('.zstd')
+    ? readZstdFrames(fs.readFileSync(filePath))
+    : { text: fs.readFileSync(filePath, 'utf-8'), partial: false };
+  if (partial && !rawText.trim()) throw new LogGapError('压缩帧未完整写入');
+  if (!rawText.trim()) return null;
+
+  const lines = rawText.split('\n');
+  const messages: MessageInput[] = [];
+  let pendingReasoning: string[] = [];
+  let sessionId = path.basename(path.dirname(filePath)) || path.basename(filePath).replace(/\.jsonl(?:\.zstd)?$/, '');
+  let cwd = '';
+  let model = '';
+  let explicitTitle = '';
+  let titleFromProvider = false;
+  let firstTime = '';
+  let lastTime = '';
+  let parseHadBadLines = partial;
+  let expectedSeq: number | undefined;
+  let version4 = false;
+  let version = fileVersion ?? 0;
+  let hasHeader = false;
+  const surface: number[] = [];
+
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    let obj: Record<string, unknown>;
+    try {
+      obj = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      parseHadBadLines = true;
+      continue;
+    }
+
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+      parseHadBadLines = true;
+      continue;
+    }
+    const t = String(obj.type || '');
+    const ts = toIsoTime(obj.time ?? obj.createdAt ?? obj.timestamp);
+    if (ts) {
+      if (!firstTime) firstTime = ts;
+      lastTime = ts;
+    }
+
+    // Session header (DSH v4)
+    if (t === 'session') {
+      if (hasHeader) throw new LogGapError('DSH 会话头重复，已暂停该文件归档');
+      hasHeader = true;
+      if (obj.version !== undefined) {
+        if (typeof obj.version !== 'number' || !Number.isInteger(obj.version) || obj.version < 0 || obj.version > 4) {
+          throw new LogGapError('暂不支持此 DSH 会话版本，已暂停该文件归档');
+        }
+        if (fileVersion !== undefined && obj.version !== fileVersion) {
+          throw new LogGapError('DSH 文件名与会话版本不符，已暂停该文件归档');
+        }
+        version = obj.version;
+      }
+      version4 = obj.version === 4;
+      if (version4) expectedSeq = 0;
+      const depth = Number(obj.delegationDepth || 0);
+      // 撤回后的 rewind 子会话有自己的 id，parentSession 只标明来源。
+      if (obj.origin === 'subagent' || depth > 0 || Boolean(obj.parentSessionId) || obj.isSubagent === true) {
+        return null; // Skip delegated subagent sessions
+      }
+      if (typeof obj.id === 'string' && obj.id) sessionId = obj.id;
+      if (typeof obj.cwd === 'string' && obj.cwd) cwd = obj.cwd;
+      const created = toIsoTime(obj.createdAt);
+      if (created && !firstTime) firstTime = created;
+      continue;
+    }
+
+    if (!hasHeader && fileVersion) throw new LogGapError('DSH 会话头缺失，已暂停该文件归档');
+
+    // 序号覆盖所有事件，必须在过滤工具消息和内部提示之前检查。
+    if (typeof obj.seq === 'number' && Number.isSafeInteger(obj.seq)) {
+      if (expectedSeq !== undefined && obj.seq !== expectedSeq) parseHadBadLines = true;
+      expectedSeq = obj.seq + 1;
+    } else if (version4) {
+      parseHadBadLines = true;
+    }
+
+    if (DSH_SURFACE_TYPES.has(t)) {
+      if (obj.surfaceOp !== undefined && obj.surfaceOp !== 'append') {
+        trackDshReplacement(obj, version, surface, lines.length);
+        continue;
+      }
+      if (typeof obj.seq === 'number') surface.push(obj.seq);
+    } else if (obj.surfaceOp !== undefined || (version4 && !DSH_V4_LOG_TYPES.has(t))) {
+      if (obj.ignorable === true) continue;
+      throw new LogGapError('未识别的 DSH 必需事件，已暂停该文件归档');
+    }
+
+    if (t === 'session/title') {
+      const data = (obj.data && typeof obj.data === 'object' ? obj.data : obj) as Record<string, unknown>;
+      const titleStr = typeof data.title === 'string' ? data.title.trim() : '';
+      const srcKind =
+        data.source && typeof data.source === 'object'
+          ? String((data.source as Record<string, unknown>).kind || '')
+          : '';
+      if (titleStr && (!titleFromProvider || srcKind === 'provider')) {
+        explicitTitle = titleStr;
+        if (srcKind === 'provider') titleFromProvider = true;
+      }
+      continue;
+    }
+
+    if (t === 'request/header') {
+      const data = (obj.data && typeof obj.data === 'object' ? obj.data : {}) as Record<string, unknown>;
+      const header = (data.header && typeof data.header === 'object' ? data.header : {}) as Record<string, unknown>;
+      const cfg = (header.config && typeof header.config === 'object' ? header.config : {}) as Record<string, unknown>;
+      if (typeof cfg.model === 'string' && cfg.model) model = cfg.model;
+      continue;
+    }
+
+    if (t === 'user/message' || (t === 'message' && obj.role === 'user') || (!t && obj.role === 'user')) {
+      const data = (obj.data && typeof obj.data === 'object' ? obj.data : obj) as Record<string, unknown>;
+      const srcObj =
+        data.source && typeof data.source === 'object' ? (data.source as Record<string, unknown>) : null;
+      // Filter out DSH internal prompt injections (agent-instructions, runtime-context, skill-catalog, etc.)
+      if (obj.surfaceOp === 'append' && typeof srcObj?.kind !== 'string') {
+        throw new LogGapError('DSH 用户消息缺少来源，已暂停该文件归档');
+      }
+      if (srcObj && typeof srcObj.kind === 'string' && srcObj.kind !== 'user') {
+        continue;
+      }
+      const { texts } = extractDshContentBlocks(data.content ?? data.text);
+      const content = texts.join('\n').trim();
+      if (!content) continue;
+      pendingReasoning = [];
+      messages.push({
+        externalId: String(data.id || `dsh-u-${obj.seq ?? messages.length}`),
+        role: 'user',
+        content,
+        createdAt: ts,
+      });
+      continue;
+    }
+
+    if (
+      t === 'assistant/message' ||
+      (t === 'message' && obj.role === 'assistant') ||
+      (!t && obj.role === 'assistant')
+    ) {
+      const data = (obj.data && typeof obj.data === 'object' ? obj.data : obj) as Record<string, unknown>;
+      const msg = (
+        data.message && typeof data.message === 'object' ? data.message : data
+      ) as Record<string, unknown>;
+      const msgSrc =
+        msg.source && typeof msg.source === 'object' ? (msg.source as Record<string, unknown>) : null;
+      if (msgSrc && typeof msgSrc.model === 'string' && msgSrc.model) {
+        model = msgSrc.model;
+      }
+
+      const { texts, thinkings } = extractDshContentBlocks(msg.content ?? msg.text);
+      for (const extraKey of ['reasoning_content', 'reasoning', 'thinking']) {
+        const extra = msg[extraKey] ?? data[extraKey];
+        if (typeof extra === 'string' && extra.trim()) {
+          thinkings.push(extra.trim());
+        }
+      }
+
+      const content = texts.join('\n\n').trim();
+      const stepThinking = thinkings.join('\n\n').trim();
+
+      if (!content) {
+        if (stepThinking) pendingReasoning.push(stepThinking);
+        continue;
+      }
+
+      const combinedThinking = [...pendingReasoning, ...(stepThinking ? [stepThinking] : [])].join('\n\n').trim();
+      pendingReasoning = [];
+
+      messages.push({
+        externalId: String(msg.id || `dsh-a-${obj.seq ?? messages.length}`),
+        role: 'assistant',
+        content,
+        thinking: combinedThinking,
+        createdAt: ts,
+      });
+    }
+  }
+
+  const firstUser = messages.find((m) => m.role === 'user')?.content;
+  if (!firstUser && parseHadBadLines) throw new LogGapError('日志不完整，暂未读到用户消息');
+  if (messages.length === 0 || !firstUser) return null;
+
+  return {
+    externalId: sessionId,
+    platform: 'deepseek_harness',
+    title: cleanTitle(explicitTitle || firstUser, `DeepSeek Harness ${sessionId.slice(0, 8)}`),
+    model: model || 'deepseek',
+    workspaceCwd: cwd,
+    createdAt: firstTime || stat.birthtime.toISOString(),
+    updatedAt: lastTime || stat.mtime.toISOString(),
+    sourcePath: filePath,
+    sourceMtimeMs: stat.mtimeMs,
+    sourceKind: 'agent_collector',
+    parseHadBadLines,
+    messages,
+  };
+}
+
+export function parseWorkBuddySession(filePath: string): UpsertConversationInput | null {
+  const parsedClaude = parseClaudeCodeSession(filePath);
+  if (parsedClaude) {
+    return {
+      ...parsedClaude,
+      platform: 'workbuddy',
+      title: parsedClaude.title.replace(/^Claude Code\s+/, 'WorkBuddy '),
+      sourceKind: 'agent_collector',
+    };
+  }
+
+  // Fallback for flat { role, content, thinking } JSONL files
+  const stat = fs.statSync(filePath);
+  const lines = fs.readFileSync(filePath, 'utf-8').split('\n');
+  const messages: MessageInput[] = [];
+  let sessionId = path.basename(filePath, '.jsonl');
+  let title = '';
+  let cwd = '';
+  let model = '';
+  let firstTime = '';
+  let lastTime = '';
+  let parseHadBadLines = false;
+
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    let obj: Record<string, unknown>;
+    try {
+      obj = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      parseHadBadLines = true;
+      continue;
+    }
+    if (typeof obj.sessionId === 'string' && obj.sessionId) sessionId = obj.sessionId;
+    if (typeof obj.cwd === 'string' && obj.cwd && !cwd) cwd = obj.cwd;
+    if (typeof obj.model === 'string' && obj.model) model = obj.model;
+    if (typeof obj.title === 'string' && obj.title.trim() && !title) title = obj.title.trim();
+
+    const roleRaw = String(obj.role || '').toLowerCase();
+    if (roleRaw !== 'user' && roleRaw !== 'assistant') continue;
+    const ts = toIsoTime(obj.timestamp ?? obj.createdAt);
+    if (ts) {
+      if (!firstTime) firstTime = ts;
+      lastTime = ts;
+    }
+    const content = extractTextFromUnknown(obj.content).trim();
+    const thinking = String(obj.thinking || obj.reasoning_content || '').trim();
+    if (!content) continue;
+    messages.push({
+      externalId: String(obj.id || messages.length),
+      role: roleRaw,
+      content,
+      thinking,
+      createdAt: ts,
+    });
+  }
+
+  if (messages.length === 0) return null;
+  const firstUser = messages.find((m) => m.role === 'user')?.content || messages[0].content;
+  return {
+    externalId: sessionId,
+    platform: 'workbuddy',
+    title: cleanTitle(title || firstUser, `WorkBuddy会话 ${sessionId.slice(0, 8)}`),
+    model,
+    workspaceCwd: cwd,
+    createdAt: firstTime || stat.birthtime.toISOString(),
+    updatedAt: lastTime || stat.mtime.toISOString(),
+    sourcePath: filePath,
+    sourceMtimeMs: stat.mtimeMs,
+    sourceKind: 'agent_collector',
+    parseHadBadLines,
+    messages,
+  };
+}
+
+function pickCol(cols: Set<string>, candidates: string[]): string | null {
+  for (const c of candidates) {
+    if (cols.has(c)) return c;
+  }
+  return null;
+}
+
+function parseMaybeJsonContent(raw: unknown): { content: string; thinking: string } {
+  if (typeof raw !== 'string') {
+    const { texts, thinkings } = extractDshContentBlocks(raw);
+    return { content: texts.join('\n').trim(), thinking: thinkings.join('\n\n').trim() };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return { content: '', thinking: '' };
+  if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (Array.isArray(parsed)) {
+        const { texts, thinkings } = extractDshContentBlocks(parsed);
+        if (texts.length > 0 || thinkings.length > 0) {
+          return { content: texts.join('\n').trim(), thinking: thinkings.join('\n\n').trim() };
+        }
+      } else if (parsed && typeof parsed === 'object') {
+        const obj = parsed as Record<string, unknown>;
+        const txt = extractTextFromUnknown(obj.content ?? obj.text ?? obj.parts).trim();
+        const th = String(obj.thinking || obj.reasoning || obj.reasoning_content || '').trim();
+        if (txt || th) return { content: txt, thinking: th };
+      }
+    } catch {
+      // plain text starting with [ or {
+    }
+  }
+  return { content: trimmed, thinking: '' };
+}
+
+export function parseZCodeDb(filePath: string): UpsertConversationInput[] {
+  const results: UpsertConversationInput[] = [];
+  const stat = fs.statSync(filePath);
+  let db: DatabaseSync | null = null;
+
+  try {
+    db = new DatabaseSync(filePath, { readOnly: true });
+    db.exec('PRAGMA busy_timeout = 3000;');
+    db.exec('PRAGMA query_only = ON;');
+    db.exec('PRAGMA trusted_schema = OFF;');
+
+    const tableRows = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all() as { name: string }[];
+    const tables = new Map<string, string>();
+    for (const r of tableRows) {
+      tables.set(r.name.toLowerCase(), r.name);
+    }
+
+    const msgTable =
+      tables.get('messages') ||
+      tables.get('chat_messages') ||
+      tables.get('turns') ||
+      tables.get('session_messages');
+    if (!msgTable) return results;
+
+    const getTableCols = (tName: string): Set<string> => {
+      const info = db!.prepare(`PRAGMA table_info("${tName.replace(/"/g, '""')}")`).all() as Array<{ name: string }>;
+      return new Set(info.map((c) => c.name));
+    };
+
+    const sessionTable =
+      tables.get('sessions') || tables.get('conversations') || tables.get('chats') || null;
+    const sessionMetaById = new Map<
+      string,
+      { title: string; cwd: string; model: string; createdAt?: string; updatedAt?: string }
+    >();
+
+    if (sessionTable) {
+      const sCols = getTableCols(sessionTable);
+      const idCol = pickCol(sCols, ['id', 'session_id', 'conversation_id', 'uuid']);
+      const titleCol = pickCol(sCols, ['title', 'name', 'summary']);
+      const cwdCol = pickCol(sCols, ['cwd', 'workspace', 'workspace_cwd', 'project_path', 'directory']);
+      const modelCol = pickCol(sCols, ['model', 'model_name']);
+      const createdCol = pickCol(sCols, ['created_at', 'createdAt', 'timestamp']);
+      const updatedCol = pickCol(sCols, ['updated_at', 'updatedAt', 'last_active_at']);
+      if (idCol) {
+        const sRows = db
+          .prepare(`SELECT * FROM "${sessionTable.replace(/"/g, '""')}"`)
+          .all() as Record<string, unknown>[];
+        for (const row of sRows) {
+          const sid = String(row[idCol] || '').trim();
+          if (!sid) continue;
+          sessionMetaById.set(sid, {
+            title: titleCol && typeof row[titleCol] === 'string' ? row[titleCol] : '',
+            cwd: cwdCol && typeof row[cwdCol] === 'string' ? row[cwdCol] : '',
+            model: modelCol && typeof row[modelCol] === 'string' ? row[modelCol] : '',
+            createdAt: createdCol ? toIsoTime(row[createdCol]) : undefined,
+            updatedAt: updatedCol ? toIsoTime(row[updatedCol]) : undefined,
+          });
+        }
+      }
+    }
+
+    const mCols = getTableCols(msgTable);
+    const mSessionCol = pickCol(mCols, ['session_id', 'conversation_id', 'chat_id', 'thread_id']);
+    const mRoleCol = pickCol(mCols, ['role', 'sender', 'author', 'type']);
+    const mContentCol = pickCol(mCols, ['content', 'text', 'body', 'message', 'parts']);
+    const mThinkCol = pickCol(mCols, ['thinking', 'reasoning', 'reasoning_content']);
+    const mIdCol = pickCol(mCols, ['id', 'message_id', 'uuid']);
+    const mTimeCol = pickCol(mCols, ['created_at', 'createdAt', 'timestamp', 'updated_at']);
+    const mSeqCol = pickCol(mCols, ['seq', 'sequence', 'ordinal', 'idx', 'id']);
+
+    if (!mSessionCol || !mRoleCol || !mContentCol) return results;
+
+    const orderClause = mSeqCol
+      ? `ORDER BY "${mSeqCol.replace(/"/g, '""')}" ASC`
+      : mTimeCol
+        ? `ORDER BY "${mTimeCol.replace(/"/g, '""')}" ASC`
+        : '';
+
+    const msgRows = db
+      .prepare(`SELECT * FROM "${msgTable.replace(/"/g, '""')}" ${orderClause}`)
+      .all() as Record<string, unknown>[];
+
+    const msgsBySession = new Map<string, MessageInput[]>();
+    for (const row of msgRows) {
+      const sid = String(row[mSessionCol] || '').trim();
+      if (!sid) continue;
+      const roleRaw = String(row[mRoleCol] || '').toLowerCase();
+      const role: 'user' | 'assistant' | null =
+        roleRaw === 'user' || roleRaw === 'human'
+          ? 'user'
+          : roleRaw === 'assistant' || roleRaw === 'model' || roleRaw === 'ai'
+            ? 'assistant'
+            : null;
+      if (!role) continue;
+
+      const parsedBody = parseMaybeJsonContent(row[mContentCol]);
+      const explicitThink = mThinkCol && typeof row[mThinkCol] === 'string' ? row[mThinkCol].trim() : '';
+      const thinking = [explicitThink, parsedBody.thinking].filter(Boolean).join('\n\n').trim();
+      const content = parsedBody.content;
+      if (!content && !thinking) continue;
+
+      const list = msgsBySession.get(sid) || [];
+      list.push({
+        externalId: String((mIdCol ? row[mIdCol] : undefined) ?? list.length),
+        role,
+        content: content || '(仅思考内容)',
+        thinking,
+        createdAt: mTimeCol ? toIsoTime(row[mTimeCol]) : undefined,
+      });
+      msgsBySession.set(sid, list);
+    }
+
+    for (const [sid, messages] of msgsBySession.entries()) {
+      if (messages.length === 0) continue;
+      const meta = sessionMetaById.get(sid);
+      const firstUser = messages.find((m) => m.role === 'user')?.content || messages[0].content;
+      results.push({
+        externalId: `zcode-${sid}`,
+        platform: 'zcode',
+        title: cleanTitle(meta?.title || firstUser, `ZCode会话 ${sid.slice(0, 8)}`),
+        model: meta?.model || '',
+        workspaceCwd: meta?.cwd || '',
+        createdAt: meta?.createdAt || messages[0].createdAt || stat.birthtime.toISOString(),
+        updatedAt: meta?.updatedAt || messages[messages.length - 1].createdAt || stat.mtime.toISOString(),
+        sourcePath: filePath,
+        sourceMtimeMs: stat.mtimeMs,
+        sourceKind: 'agent_collector',
+        messages,
+      });
+    }
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      // ignore
+    }
+  }
+
+  return results;
+}
+
+export function parseQwenWorkSession(filePath: string): UpsertConversationInput | null {
+  const stat = fs.statSync(filePath);
+  if (stat.size === 0) return null;
+
+  const base = path.basename(filePath).toLowerCase();
+  if (
+    base === 'settings.json' ||
+    base === 'config.json' ||
+    base === 'auth.json' ||
+    base === 'credentials.json' ||
+    base === 'package.json' ||
+    base.startsWith('mcp')
+  ) {
+    return null;
+  }
+
+  if (filePath.endsWith('.jsonl')) {
+    // Try Claude/WorkBuddy style first, then generic role JSONL
+    const claudeStyle = parseWorkBuddySession(filePath);
+    if (claudeStyle) {
+      return {
+        ...claudeStyle,
+        platform: 'qwen_work',
+        title: claudeStyle.title.replace(/^WorkBuddy(?:会话)?\s+/, '千问办公 '),
+        sourceKind: 'agent_collector',
+      };
+    }
+    return null;
+  }
+
+  return parseLocalChatJson(filePath, 'qwen_work', stat);
+}
+
+function parseLocalChatJson(
+  filePath: string,
+  platform: 'qwen_work' | 'grok_bot',
+  stat = fs.statSync(filePath)
+): UpsertConversationInput | null {
+  const isGrok = platform === 'grok_bot';
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+  } catch {
+    if (isGrok) throw new Error('Grok Bot导出文件不是完整JSON');
+    return null;
+  }
+
+  const obj =
+    parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  const rawList = Array.isArray(parsed)
+    ? (parsed as Record<string, unknown>[])
+    : obj && Array.isArray(obj.messages)
+      ? (obj.messages as Record<string, unknown>[])
+      : obj && Array.isArray(obj.history)
+        ? (obj.history as Record<string, unknown>[])
+        : obj && Array.isArray(obj.turns)
+          ? (obj.turns as Record<string, unknown>[])
+          : isGrok && Array.isArray(obj?.responses)
+            ? (obj.responses as Record<string, unknown>[])
+            : [];
+
+  if (rawList.length === 0) return null;
+
+  const messages: MessageInput[] = [];
+  let model = obj && typeof obj.model === 'string' ? obj.model : '';
+
+  for (let i = 0; i < rawList.length; i++) {
+    const m = rawList[i];
+    if (!m || typeof m !== 'object') continue;
+    const entry = isGrok && m.response && typeof m.response === 'object'
+      ? m.response as Record<string, unknown>
+      : m;
+    const roleRaw = String(entry.role || entry.sender || entry.type || '').toLowerCase();
+    const role: 'user' | 'assistant' | null =
+      roleRaw === 'user' || roleRaw === 'human'
+        ? 'user'
+        : roleRaw === 'assistant' || roleRaw === 'model' || roleRaw === (isGrok ? 'grok' : 'qwen')
+          ? 'assistant'
+          : null;
+    if (!role) continue;
+    if (typeof entry.model === 'string' && entry.model) model = entry.model;
+
+    const { texts, thinkings } = extractDshContentBlocks(
+      entry.content ?? entry.parts ?? entry.text ?? (isGrok ? entry.message : undefined)
+    );
+    const extraThink = String(entry.thinking || entry.reasoning_content || entry.reasoning || '').trim();
+    if (extraThink) thinkings.push(extraThink);
+    const content = texts.join('\n').trim();
+    const thinking = thinkings.join('\n\n').trim();
+    if (!content) continue;
+
+    messages.push({
+      externalId: String(entry.id ?? entry.responseId ?? i),
+      role,
+      content,
+      thinking,
+      createdAt: toIsoTime(entry.timestamp ?? entry.createdAt ?? entry.created_at ?? entry.createTime),
+    });
+  }
+
+  if (messages.length === 0) return null;
+  const sessionId = String(obj?.sessionId || obj?.id || (isGrok && obj?.conversationId) ||
+    (isGrok ? filePath : path.basename(filePath, path.extname(filePath))));
+  const firstUser = messages.find((m) => m.role === 'user')?.content || messages[0].content;
+  const titleStr = obj && typeof obj.title === 'string' ? obj.title : obj && typeof obj.name === 'string' ? obj.name : '';
+  const cwd =
+    obj && typeof obj.cwd === 'string'
+      ? obj.cwd
+      : obj && typeof obj.workspace === 'string'
+        ? obj.workspace
+        : '';
+
+  return {
+    externalId: sessionId,
+    platform,
+    title: cleanTitle(titleStr || firstUser, `${PLATFORM_META[platform].name} ${sessionId.slice(0, 8)}`),
+    model: model || (isGrok ? 'grok' : 'qwen'),
+    workspaceCwd: cwd,
+    createdAt: toIsoTime(obj?.createdAt ?? obj?.startTime) || stat.birthtime.toISOString(),
+    updatedAt: toIsoTime(obj?.updatedAt ?? obj?.lastUpdated) || stat.mtime.toISOString(),
+    sourcePath: filePath,
+    sourceMtimeMs: stat.mtimeMs,
+    sourceKind: 'agent_collector',
+    messages,
+  };
+}
+
+function findAntigravityTranscripts(brainDir: string): string[] {
+  const out: string[] = [];
+  if (!fs.existsSync(brainDir)) return out;
+
+  const addTranscript = (dir: string) => {
+    const logs = path.join(dir, '.system_generated', 'logs');
+    for (const name of ['transcript.jsonl', 'transcript_full.jsonl']) {
+      const candidate = path.join(logs, name);
+      if (fs.existsSync(candidate)) {
+        out.push(candidate);
+        return;
+      }
+    }
+  };
+  addTranscript(brainDir);
+
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(brainDir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+    addTranscript(path.join(brainDir, entry.name));
+  }
+  return out;
+}
+
+function findCursorDbFiles(cursorStorageDir: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (p: string) => {
+    const resolved = path.resolve(p);
+    if (!seen.has(resolved) && fs.existsSync(p)) {
+      seen.add(resolved);
+      out.push(p);
+    }
+  };
+
+  if (fs.existsSync(cursorStorageDir)) {
+    add(path.join(cursorStorageDir, 'state.vscdb'));
+    try {
+      const entries = fs.readdirSync(cursorStorageDir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        add(path.join(cursorStorageDir, entry.name, 'state.vscdb'));
+      }
+    } catch {
+      // ignore unreadable directory
+    }
+  }
+
+  const globalDb = path.join(path.dirname(cursorStorageDir), 'globalStorage', 'state.vscdb');
+  add(globalDb);
+  return out;
+}
+
+function findQwenWorkFiles(dirs: string[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const skipNames = new Set([
+    'settings.json',
+    'config.json',
+    'auth.json',
+    'credentials.json',
+    'package.json',
+    'mcp.json',
+  ]);
+
+  for (const dir of dirs) {
+    if (!fs.existsSync(dir)) continue;
+    const files = walkFiles(
+      dir,
+      (p) => {
+        const base = path.basename(p).toLowerCase();
+        if (skipNames.has(base) || base.startsWith('agent-')) return false;
+        return base.endsWith('.jsonl') || base.endsWith('.json');
+      },
+      4
+    );
+    for (const f of files) {
+      const res = path.resolve(f);
+      if (!seen.has(res)) {
+        seen.add(res);
+        out.push(f);
+      }
+    }
+  }
+  return out;
+}
+
+function findFilesByAgent(roots: ResolvedCollectorRoots): Record<LocalAgentId, () => string[]> {
+  return {
+    antigravity: () => findAntigravityTranscripts(roots.antigravityBrainDir),
+    codex: () => walkFiles(roots.codexSessionsDir, (p) => p.endsWith('.jsonl'), 5),
+    claude_code: () => walkFiles(
+      roots.claudeProjectsDir,
+      (p) => p.endsWith('.jsonl') && !path.basename(p).startsWith('agent-'),
+      3
+    ),
+    gemini_cli: () => walkFiles(
+      roots.geminiCliDir,
+      (p) => path.basename(p).startsWith('session-') && p.endsWith('.json'),
+      4
+    ),
+    cursor: () => findCursorDbFiles(roots.cursorStorageDir),
+    opencode: () => walkFiles(
+      roots.opencodeStorageDir,
+      (p) => p.includes(`${path.sep}session${path.sep}`) && p.endsWith('.json'),
+      4
+    ),
+    deepseek_harness: () => walkFiles(
+      roots.deepseekHarnessDir,
+      (p) => DSH_SESSION_FILE.test(path.basename(p)),
+      4
+    ),
+    workbuddy: () => walkFiles(
+      roots.workbuddyDir,
+      (p) => p.endsWith('.jsonl') && !path.basename(p).startsWith('agent-'),
+      4
+    ),
+    zcode: () => fs.existsSync(roots.zcodeDbPath) ? [roots.zcodeDbPath] : [],
+    qwen_work: () => findQwenWorkFiles(roots.qwenWorkDirs),
+    grok_bot: () => walkFiles(roots.grokBotDir, (p) => p.endsWith('.json'), 3),
+  };
+}
+
+function getEffectiveFileMtime(agent: LocalAgentId, filePath: string): number {
+  let mtimeMs = fs.statSync(filePath).mtimeMs;
+  if (agent === 'antigravity') {
+    const fullPath = path.join(path.dirname(filePath), 'transcript_full.jsonl');
+    if (fs.existsSync(fullPath)) {
+      try {
+        const fullStat = fs.statSync(fullPath);
+        if (fullStat.isFile()) {
+          mtimeMs = Math.max(mtimeMs, fullStat.mtimeMs);
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+  return mtimeMs;
+}
+
+function hasAntigravityUserExplicitHeader(filePath: string, buf: Buffer): boolean {
+  let fd: number | null = null;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    return n > 0 && buf.subarray(0, n).includes('USER_EXPLICIT');
+  } catch {
+    return false;
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+export function detectLocalAgents(
+  store?: MemoDockStore,
+  options?: { roots?: CollectorRoots }
+): LocalAgentStatus[] {
+  const roots = resolveRoots(options?.roots);
+  const filesByAgent = findFilesByAgent(roots);
+  const config = store ? store.getConfig() : null;
+  const byPlatform = store ? store.getStats().byPlatform : {};
+
+  const existingQwenRoot = roots.qwenWorkDirs.find((d) => fs.existsSync(d)) || roots.qwenWorkDirs[0];
+  const rootByAgent: Record<LocalAgentId, string> = {
+    antigravity: roots.antigravityBrainDir,
+    codex: roots.codexSessionsDir,
+    claude_code: roots.claudeProjectsDir,
+    gemini_cli: roots.geminiCliDir,
+    cursor: roots.cursorStorageDir,
+    opencode: roots.opencodeStorageDir,
+    deepseek_harness: roots.deepseekHarnessDir,
+    workbuddy: roots.workbuddyDir,
+    zcode: roots.zcodeDbPath,
+    qwen_work: existingQwenRoot,
+    grok_bot: roots.grokBotDir,
+  };
+
+  const agHeaderBuf = Buffer.alloc(65536);
+
+  return ALL_LOCAL_AGENTS.map((agent) => {
+    const rootPath = rootByAgent[agent];
+    const files = filesByAgent[agent]();
+    const exists =
+      fs.existsSync(rootPath) ||
+      ((agent === 'cursor' || agent === 'qwen_work') && files.length > 0);
+    const detectedFiles = files.length;
+    const syncedConversations = Number(byPlatform[agent] || 0);
+    let estimatedSessions = 0;
+
+    if (agent === 'cursor' || agent === 'zcode') {
+      // Fast O(files) stat + scan-cache estimate: NEVER open SQLite DBs during status check!
+      let uncachedNonEmpty = 0;
+      for (const dbFile of files) {
+        try {
+          const stat = fs.statSync(dbFile);
+          if (stat.size <= 0) continue;
+          const cached = store?.getSourceScanRecord(dbFile);
+          if (cached && Math.abs(cached.mtimeMs - stat.mtimeMs) < 1) {
+            continue;
+          }
+          uncachedNonEmpty += 1;
+        } catch {
+          // ignore unreadable file
+        }
+      }
+      estimatedSessions =
+        syncedConversations > 0 ? syncedConversations + uncachedNonEmpty : uncachedNonEmpty;
+    } else if (agent === 'antigravity') {
+      for (const f of files) {
+        try {
+          const mtimeMs = getEffectiveFileMtime('antigravity', f);
+          const cached = store?.getSourceScanRecord(f);
+          if (cached && Math.abs(cached.mtimeMs - mtimeMs) < 1) {
+            if (cached.status !== 'empty') estimatedSessions += 1;
+            continue;
+          }
+          if (hasAntigravityUserExplicitHeader(f, agHeaderBuf)) {
+            estimatedSessions += 1;
+          }
+        } catch {
+          // ignore
+        }
+      }
+    } else {
+      for (const f of files) {
+        try {
+          const stat = fs.statSync(f);
+          if (stat.size <= 0) continue;
+          const cached = store?.getSourceScanRecord(f);
+          if (cached && Math.abs(cached.mtimeMs - stat.mtimeMs) < 1) {
+            if (cached.status !== 'empty') estimatedSessions += 1;
+            continue;
+          }
+          estimatedSessions += 1;
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    return {
+      agent,
+      name: PLATFORM_META[agent].name,
+      enabled: config ? Boolean(config.enabledAgents[agent]) : true,
+      rootPath,
+      exists,
+      detectedFiles,
+      estimatedSessions,
+      syncedConversations,
+    };
+  });
+}
+
+const SINGLE_FILE_PARSERS: Record<
+  Exclude<LocalAgentId, 'cursor' | 'zcode'>,
+  (filePath: string) => UpsertConversationInput | null
+> = {
+  antigravity: parseAntigravityTranscript,
+  codex: parseCodexSession,
+  claude_code: parseClaudeCodeSession,
+  gemini_cli: parseGeminiCliSession,
+  opencode: parseOpenCodeSession,
+  deepseek_harness: parseDeepSeekHarnessSession,
+  workbuddy: parseWorkBuddySession,
+  qwen_work: parseQwenWorkSession,
+  grok_bot: (file) => parseLocalChatJson(file, 'grok_bot'),
+};
+
+function syncZCodeDb(filePath: string, store: MemoDockStore): number {
+  const convs = parseZCodeDb(filePath);
+  for (const conv of convs) {
+    store.upsertConversation({ ...conv, sourceKind: 'agent_collector' });
+  }
+  return convs.length;
+}
+
+// Electron主进程连续解压大量独立Zstd帧可能触发原生进程退出，JS异常捕获无法恢复。
+// 异步扫描按批次复用子进程。同步MCP调用单独读取，均只在缓存未命中时启动。
+const dshReaderPath = typeof __dirname !== 'undefined' ? path.join(__dirname, 'dsh-reader.cjs') : undefined;
+
+type DshResponse = { data: UpsertConversationInput | null } | { error: string; gap: boolean };
+
+function dshResult(result: DshResponse) {
+  if ('error' in result) {
+    if (result.gap) throw new LogGapError(result.error);
+    throw new Error(result.error);
+  }
+  return result.data;
+}
+
+class DshReader {
+  private child?: ChildProcess;
+  private files = 0;
+  private bytes = 0;
+
+  close() {
+    this.child?.kill();
+    this.child = undefined;
+    this.files = 0;
+    this.bytes = 0;
+  }
+
+  async read(file: string) {
+    // 解压器的原生资源不会随JS对象立即释放。限制每个进程累计处理的压缩数据量。
+    const size = fs.statSync(file).size;
+    if (this.files >= 12 || this.bytes + size > 8 * 1024 * 1024 || this.child?.connected === false) this.close();
+    this.files++;
+    this.bytes += size;
+    const child = this.child ??= fork(dshReaderPath!, [], {
+      execArgv: [], windowsHide: true,
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    });
+    const reply = await new Promise<DshResponse>((resolve, reject) => {
+      let settled = false;
+      const fail = () => {
+        if (settled) return;
+        cleanup();
+        if (this.child === child) this.close();
+        reject(new Error('DSH解析进程中断，已保留原归档'));
+      };
+      const receive = (value: DshResponse) => {
+        cleanup();
+        resolve(value);
+      };
+      const timer = setTimeout(fail, 30000);
+      const cleanup = () => {
+        settled = true;
+        clearTimeout(timer);
+        child.off('message', receive);
+        child.off('error', fail);
+        child.off('exit', fail);
+      };
+      child.once('message', receive);
+      child.once('exit', fail);
+      child.once('error', fail);
+      try {
+        child.send(file, (error) => {
+          if (error) fail();
+        });
+      } catch {
+        fail();
+      }
+    });
+    return dshResult(reply);
+  }
+}
+
+function processOneAgentFile(
+  store: MemoDockStore,
+  agent: LocalAgentId,
+  file: string,
+  item: AgentSyncItem,
+  retryPartial: boolean,
+  reader?: DshReader
+): boolean | Promise<boolean> {
+  const fail = (err: unknown) => {
+    // Do NOT cache as 'empty' on read/lock/decompress errors so next sync retries cleanly
+    item.errors.push(`${path.basename(file)}: ${err instanceof Error ? err.message : String(err)}`);
+    return err instanceof LogGapError;
+  };
+  try {
+    const mtimeMs = getEffectiveFileMtime(agent, file);
+    const cached = store.getSourceScanRecord(file);
+    const prevMtime = cached?.mtimeMs ?? store.getSourceMtime(file);
+    const unchanged = prevMtime !== null && Math.abs(prevMtime - mtimeMs) < 1;
+    const partial = cached?.status === 'partial';
+    const recheck = unchanged && cached?.status === 'recheck';
+    if (unchanged && !recheck && !(partial && retryPartial)) {
+      item.skippedUnchanged += 1;
+      if (partial) item.errors.push(`${path.basename(file)}: 日志仍有疑似缺口，可单独重试`);
+      return partial;
+    }
+
+    if (agent === 'cursor') {
+      const count = syncCursorWorkspaceDb(file, store);
+      store.setSourceScanMtime(file, mtimeMs, count > 0 ? 'synced' : 'empty');
+      item.synced += count;
+      return false;
+    }
+
+    if (agent === 'zcode') {
+      const count = syncZCodeDb(file, store);
+      store.setSourceScanMtime(file, mtimeMs, count > 0 ? 'synced' : 'empty');
+      item.synced += count;
+      return false;
+    }
+
+    const archive = (parsed: UpsertConversationInput | null) => {
+      if (agent === 'deepseek_harness' && (getEffectiveFileMtime(agent, file) !== mtimeMs ||
+          (parsed && parsed.sourceMtimeMs !== mtimeMs))) {
+        throw new Error('DSH日志在读取时发生变化，将在下次同步时重试');
+      }
+      if (!parsed) {
+        if (prevMtime !== null && cached?.status !== 'empty' && store.getSourceMtime(file) !== null) {
+          throw new LogGapError('文件暂时无法还原会话，已保留原归档');
+        }
+        store.setSourceScanMtime(file, mtimeMs, 'empty');
+        return false;
+      }
+      // 旧缓存回查只补项目字段，避免覆盖归档后手动编辑的标题及内容。
+      if (recheck) {
+        if (parsed.workspaceCwd) item.synced += store.fillSourceWorkspace(agent, file, parsed.workspaceCwd);
+      } else if (!(unchanged && partial && parsed.parseHadBadLines)) {
+        store.upsertConversation({ ...parsed, sourceKind: 'agent_collector' });
+        item.synced += 1;
+      }
+      store.setSourceScanMtime(file, mtimeMs, parsed.parseHadBadLines ? 'partial' : 'synced');
+      if (parsed.parseHadBadLines) {
+        item.errors.push(`${path.basename(file)}: 日志疑似缺行、序号不连续或尾帧未写完，已保留可读取内容`);
+      }
+      return Boolean(parsed.parseHadBadLines);
+    };
+    if (dshReaderPath && agent === 'deepseek_harness' && file.endsWith('.zstd')) {
+      if (reader) return reader.read(file).then(archive).catch(fail);
+      let reply: DshResponse;
+      try {
+        const output = execFileSync(process.execPath, [dshReaderPath, file], {
+          encoding: 'utf8', windowsHide: true, timeout: 30000, maxBuffer: 64 * 1024 * 1024,
+        });
+        reply = JSON.parse(output);
+      } catch {
+        throw new Error('DSH解析进程中断，已保留原归档');
+      }
+      return archive(dshResult(reply));
+    }
+    return archive(SINGLE_FILE_PARSERS[agent](file));
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export function syncLocalAgents(
+  store: MemoDockStore,
+  options?: {
+    roots?: CollectorRoots;
+    only?: LocalAgentId[];
+  }
+): AgentSyncSummary {
+  const startedAt = new Date().toISOString();
+  const roots = resolveRoots(options?.roots);
+  const config = store.getConfig();
+  const requested = new Set<LocalAgentId>(options?.only || ALL_LOCAL_AGENTS);
+  const filesByAgent = findFilesByAgent(roots);
+  const results: AgentSyncItem[] = [];
+
+  for (const agent of ALL_LOCAL_AGENTS) {
+    const item: AgentSyncItem = {
+      agent,
+      scannedFiles: 0,
+      synced: 0,
+      skippedUnchanged: 0,
+      errors: [],
+    };
+    const enabled = options?.only ? true : Boolean(config.enabledAgents[agent]);
+    if (!enabled || !requested.has(agent)) {
+      results.push(item);
+      continue;
+    }
+    const files = filesByAgent[agent]();
+    item.scannedFiles = files.length;
+    store.prepareSourceCheck(agent);
+    let suspectedGaps = 0;
+    for (const file of files) {
+      if (processOneAgentFile(store, agent, file, item, Boolean(options?.only))) suspectedGaps += 1;
+    }
+    store.recordSourceHealth(item, suspectedGaps);
+    results.push(item);
+  }
+
+  const finishedAt = new Date().toISOString();
+  return {
+    startedAt,
+    finishedAt,
+    results,
+    totalSynced: results.reduce((sum, r) => sum + r.synced, 0),
+  };
+}
+
+function yieldEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+export async function syncLocalAgentsAsync(
+  store: MemoDockStore,
+  options?: {
+    roots?: CollectorRoots;
+    only?: LocalAgentId[];
+  }
+): Promise<AgentSyncSummary> {
+  const startedAt = new Date().toISOString();
+  const roots = resolveRoots(options?.roots);
+  const config = store.getConfig();
+  const requested = new Set<LocalAgentId>(options?.only || ALL_LOCAL_AGENTS);
+  const filesByAgent = findFilesByAgent(roots);
+  const results: AgentSyncItem[] = [];
+
+  for (const agent of ALL_LOCAL_AGENTS) {
+    const item: AgentSyncItem = {
+      agent,
+      scannedFiles: 0,
+      synced: 0,
+      skippedUnchanged: 0,
+      errors: [],
+    };
+    const enabled = options?.only ? true : Boolean(config.enabledAgents[agent]);
+    if (!enabled || !requested.has(agent)) {
+      results.push(item);
+      continue;
+    }
+    const files = filesByAgent[agent]();
+    item.scannedFiles = files.length;
+    store.prepareSourceCheck(agent);
+    let suspectedGaps = 0;
+    const reader = agent === 'deepseek_harness' && dshReaderPath ? new DshReader() : undefined;
+    try {
+      for (const file of files) {
+        if (await processOneAgentFile(store, agent, file, item, Boolean(options?.only), reader)) suspectedGaps += 1;
+        await yieldEventLoop();
+      }
+    } finally {
+      reader?.close();
+    }
+    store.recordSourceHealth(item, suspectedGaps);
+    results.push(item);
+  }
+
+  const finishedAt = new Date().toISOString();
+  return {
+    startedAt,
+    finishedAt,
+    results,
+    totalSynced: results.reduce((sum, r) => sum + r.synced, 0),
+  };
+}

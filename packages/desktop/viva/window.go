@@ -1,0 +1,559 @@
+package main
+
+import (
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
+)
+
+func (m *model) open() error {
+	m.setTheme(m.service.Theme)
+	var trayReady bool
+	config := app.Config{
+		Title: "MemoDock", Width: max(minWindowWidth, m.layout.width), Height: max(minWindowHeight, m.layout.height), MinWidth: minWindowWidth, MinHeight: minWindowHeight,
+		OnFileDrop: func(e gfx.FileDropEvent) gfx.EventResult {
+			if m.pane != "import" {
+				return gfx.EventResult{}
+			}
+			if e.Phase == gfx.FileDropDrop && len(e.Paths) > 0 {
+				m.importFile(e.Paths[0])
+			}
+			return gfx.EventResult{Handled: true, Repaint: true}
+		},
+		Invalidator: &m.wake,
+		OnCloseRequest: func(allow func()) {
+			if runtime.GOOS == "windows" && !trayReady {
+				allow()
+				return
+			}
+			m.window.Hide()
+		},
+	}
+	if runtime.GOOS == "windows" {
+		config.Icon = m.windowIcon
+		config.OnActivate = m.refreshConfig
+		config.OnKey = m.windowsKey
+	}
+	win, err := desktop.OpenWindow(m.application, config, ui.PageConfig{View: m.page, Theme: &m.palette})
+	if err != nil {
+		return err
+	}
+	m.window = win
+	m.application.OnReopen(win.Show)
+	m.windowOpened()
+	stop := app.WatchSystemAppearance(func() {
+		m.post(func() {
+			if m.service.Theme == "system" {
+				m.setTheme("system")
+			}
+		})
+	})
+	go func() { <-m.ctx.Done(); stop() }()
+	tray := app.StatusItemConfig{Tooltip: "MemoDock", Menu: m.menu}
+	if runtime.GOOS == "windows" {
+		tray.Icon = m.windowIcon.StatusIcon(36)
+		tray.OnClick = func(app.StatusClick) { win.Show() }
+	} else {
+		icon := imageBitmap(filepath.Join(m.assets, "trayTemplate@2x.png"), 100, 36)
+		tray.Icon = app.StatusIcon{Size: 36, RGBA: icon.Pix, Template: true}
+	}
+	_, err = m.application.AddStatusItem(tray)
+	trayReady = err == nil
+	if err != nil {
+		if runtime.GOOS == "windows" {
+			m.notice(tr("系统托盘不可用，关闭窗口将退出MemoDock"))
+		} else {
+			m.status = tr("菜单栏不可用，点击程序坞恢复窗口")
+		}
+	}
+	m.refresh()
+	return nil
+}
+
+func (m *model) menu() []app.MenuItem {
+	auto := m.service.AutoSyncAgents
+	login := loginState(-1)
+	return []app.MenuItem{
+		{Title: tr("打开MemoDock"), OnSelect: m.window.Show},
+		{Title: tr("立即同步本地Agent"), OnSelect: func() { m.sync(); m.wake.Invalidate() }, Disabled: m.syncing},
+		{Title: tr("后台自动同步本地Agent"), Checked: auto, OnSelect: func() { m.invoke(-2, "setAutoSync", !auto) }},
+		{Title: tr("开机自动启动"), Checked: login["openAtLogin"], Disabled: !login["supported"], OnSelect: func() {
+			if !loginState(btoi(!login["openAtLogin"]))["supported"] {
+				alert(tr(loginUnavailable))
+			}
+			m.adminChanged("login")
+		}},
+		{Separator: true},
+		{Title: tr("打开数据目录"), OnSelect: func() { openPath(m.service.DataDir, false) }},
+		{Title: tr("退出MemoDock"), OnSelect: m.application.Quit},
+	}
+}
+
+func (m *model) page() {
+	if runtime.GOOS == "windows" {
+		m.windowsShortcuts()
+	}
+	ui.Row().Fill().Children(func() {
+		if m.sidebarSplit.Pos == 0 {
+			m.sidebarSplit.Pos = sidebarWidth
+		}
+		m.sidebar()
+		if m.compact {
+			rule()
+		} else {
+			ui.Splitter(&m.sidebarSplit).Mins(minSidebarWidth, 790).Maxs(maxSidebarWidth, 0).SplitterThickness(1).Label(tr("调整侧栏宽度"))
+		}
+		ui.Column().Width(0).Grow(1).FillHeight().Children(func() {
+			if m.toast != "" {
+				ui.Row().FillWidth().PadX(16).PadY(6).Items(ui.Center).Background(ui.PageTheme().Selection).Children(func() {
+					ui.Text(m.toast).FontSize(13).Grow(1).Ellipsis()
+					if ui.Button(tr("关闭")).Small().Ghost().Clicked() {
+						m.toast = ""
+					}
+				})
+			}
+			ui.Key("page-" + m.pane)
+			ui.Row().FillWidth().Grow(1).Children(func() {
+				if m.attachmentPreview.ID != "" {
+					m.imagePage()
+					return
+				}
+				switch m.pane {
+				case "relay":
+					m.relayPage()
+				case "import":
+					m.importPage()
+				case "attachments":
+					m.attachPage()
+				case "commands":
+					m.commandsPage()
+				case "settings", "agents", "mcp":
+					m.adminPage()
+				default:
+					if !m.readerOnly() && !m.emptyLibrary() {
+						m.list()
+						ui.Splitter(&m.listSplit).Mins(minListWidth, 522).Maxs(maxListWidth, 0).SplitterThickness(1).Label(tr("调整对话列表宽度"))
+					}
+					m.read()
+				}
+			})
+		})
+	})
+	m.rememberLayout()
+}
+
+func rule()    { ui.Column().Width(1).FillHeight().Background(ui.PageTheme().Border) }
+func divider() { ui.Row().Height(1).FillWidth().Background(ui.PageTheme().Border) }
+
+func hit(row ui.Box, label string, active bool) ui.Box {
+	t := ui.PageTheme()
+	row = row.Hit(ui.ID(), label).Radius(7).Hover(ui.Look{}.Background(t.Hover)).Pressed(ui.Look{}.Background(t.Border))
+	if active {
+		row = row.Background(t.Selection).Hover(ui.Look{}.Background(t.Selection))
+	}
+	return row
+}
+
+func (m *model) icon(key string, size float32) {
+	if key == "custom" {
+		key = "tray.full"
+	}
+	if pic := m.icons[key]; pic.Width > 0 {
+		ui.Image(pic).Size(size, size)
+	} else {
+		ui.Text("·").Width(size)
+	}
+}
+
+func (m *model) symbol(name string) gfx.Icon {
+	pic := m.icons["tool:"+name]
+	if pic.Width == 0 {
+		return gfx.Icon{}
+	}
+	return gfx.Icon{ViewBox: float32(pic.Width), Bitmap: &pic}
+}
+
+func (m *model) tool(name, label string) ui.Box {
+	button := ui.Button(label).Ghost().Tooltip(label)
+	if icon := m.symbol(name); icon.Bitmap != nil {
+		return button.Icon(icon).IconOnly().Size(28, 28)
+	}
+	return button.XSmall()
+}
+
+func (m *model) nav(icon, label string, count int, active bool, fn func()) {
+	ui.Key(icon + "-" + label)
+	row := hit(ui.Row().FillWidth().Height(31).PadX(9).Gap(9).Items(ui.Center), label, active)
+	size := float32(13)
+	if !m.compact && m.sidebarSplit.Pos < 208 {
+		row.PadX(4).Gap(4)
+		size = 12
+	}
+	if m.compact {
+		row.Tooltip(label)
+	}
+	row.Children(func() {
+		m.icon(icon, 17)
+		if m.compact {
+			return
+		}
+		title := ui.Text(label).FontSize(size).Width(0).Grow(1).Ellipsis().EllipsisTooltip(true)
+		if active {
+			title.Bold().Color(ui.PageTheme().Info)
+		}
+		if count > 0 {
+			ui.Text(strconv.Itoa(count)).Shrink(0).Muted().FontSize(12)
+		}
+	})
+	if row.Clicked() {
+		fn()
+	}
+}
+
+func (m *model) groupHeader(i int, title string) bool {
+	if m.compact {
+		divider()
+		return true
+	}
+	ui.Row().Height(6)
+	row := hit(ui.Row().FillWidth().Items(ui.Center).PadX(9).Height(26), title, false)
+	row.Children(func() {
+		ui.Text(title).Muted().FontSize(12).Bold()
+		ui.Spacer()
+		icon := "chevron.down"
+		if m.folded[i] {
+			icon = "chevron.right"
+		}
+		m.icon("tool:"+icon, 10)
+	})
+	if row.Clicked() {
+		m.folded[i] = !m.folded[i]
+	}
+	return !m.folded[i]
+}
+
+func (m *model) groupMore(i int, title string, n int) {
+	text := title + " (" + strconv.Itoa(n) + ")"
+	icon := "chevron.right"
+	if m.showEmpty[i] {
+		text = tr("收起") + title
+		icon = "chevron.down"
+	}
+	row := hit(ui.Row().FillWidth().Height(26).Items(ui.Center).PadX(12).Gap(12), text, false)
+	row.Children(func() {
+		m.icon("tool:"+icon, 10)
+		ui.Text(text).FontSize(12).Muted()
+	})
+	if row.Clicked() {
+		m.showEmpty[i] = !m.showEmpty[i]
+	}
+}
+
+func (m *model) sidebarWidth() float32 {
+	if m.compact {
+		return 58
+	}
+	return m.sidebarSplit.Pos
+}
+
+func (m *model) sidebar() {
+	t := ui.PageTheme()
+	width := m.sidebarWidth()
+	ui.Column().Width(width).Shrink(0).FillHeight().Background(t.Muted).PadX(10).PadTop(8).Gap(2).Children(func() {
+		back := m.pane != "" || m.back != "" || m.attachmentPreview.ID != ""
+		ui.Row().FillWidth().Height(44).PadX(4).Gap(5).Items(ui.Center).Children(func() {
+			if !m.compact {
+				if back {
+					title := tr("返回对话")
+					if m.back != "" {
+						title = tr("返回上一页")
+					}
+					if ui.Button(title).Icon(m.symbol("chevron.left")).Small().Ghost().PadX(4).Clicked() {
+						m.goBack()
+					}
+				} else {
+					m.icon("memodock", 34)
+					ui.Text(tr("记忆坞")).FontSize(17).Bold()
+				}
+				ui.Spacer()
+			}
+			if m.tool("sidebar.left", tr("切换侧栏")).Tooltip(tr("展开或收起侧栏")).Clicked() {
+				m.compact = !m.compact
+			}
+		})
+		if m.compact && back {
+			if m.tool("chevron.left", tr("返回上一页")).Width(36).Clicked() {
+				m.goBack()
+			}
+		}
+		ui.Scroll().Grow(1).FillWidth().Gap(2).Scrollbars().Children(func() {
+			browsing := m.pane == ""
+			m.nav("tray.full", tr("全部对话"), m.stats.TotalConversations, browsing && m.filter == "" && m.manage.tag == "" && !m.starred, func() { m.choose("", false) })
+			m.nav("square.and.arrow.down", tr("导入到记忆坞"), -1, m.pane == "import", func() { m.openView("import", "") })
+			m.nav("star", tr("我的收藏"), m.stats.StarredCount, browsing && m.starred, func() { m.choose("", true) })
+			m.nav("paperclip", tr("附件"), m.stats.TotalAttachments, m.pane == "attachments", func() { m.openView("attachments", "") })
+			m.nav("arrow.triangle.branch", tr("项目接力"), -1, m.pane == "relay", func() { m.openView("relay", "") })
+			// 只为已归档或正在筛选的来源显示分组，零记录来源共用一个入口。
+			var idle []platform
+			for i, group := range []struct{ category, title string }{{"agent", tr("本地来源")}, {"web", tr("网页AI")}, {"other", tr("其他")}} {
+				seen, expanded := false, false
+				for _, p := range m.platforms {
+					if p.Category != group.category {
+						continue
+					}
+					count := m.stats.ByPlatform[p.ID]
+					if count == 0 && m.filter != p.ID {
+						idle = append(idle, p)
+						continue
+					}
+					if !seen {
+						seen, expanded = true, m.groupHeader(i, group.title)
+					}
+					if expanded {
+						m.nav(p.ID, p.Name, count, browsing && m.filter == p.ID, func() { m.choose(p.ID, false) })
+					}
+				}
+			}
+			if !m.compact && len(idle) > 0 {
+				m.groupMore(0, tr("更多来源"), len(idle))
+				if m.showEmpty[0] {
+					for _, p := range idle {
+						m.nav(p.ID, p.Name, 0, false, func() { m.choose(p.ID, false) })
+					}
+				}
+			}
+			if !m.compact && len(m.tags) > 0 && m.groupHeader(3, tr("常用标签")) {
+				for i, tag := range m.tags {
+					if i >= 8 && !m.showEmpty[3] {
+						break
+					}
+					ui.Key(tag.Tag)
+					m.nav("number", tag.Tag, tag.Count, browsing && m.manage.tag == tag.Tag, func() {
+						m.leavePane()
+						m.wideReading = false
+						m.resetFilters()
+						m.filter, m.starred, m.manage.tag = "", false, tag.Tag
+						m.search(0, false)
+					})
+				}
+				if len(m.tags) > 8 {
+					m.groupMore(3, tr("其他标签"), len(m.tags)-8)
+				}
+			}
+		})
+		divider()
+		command := hit(ui.Row().FillWidth().Height(30).PadX(9).Items(ui.Center).Gap(9), tr("快速命令"), m.pane == "commands")
+		command.Tooltip(tr("快速命令搜索 ") + commandKeys).Children(func() {
+			m.icon("tool:command", 16)
+			if !m.compact {
+				ui.Text(tr("快速命令")).FontSize(13)
+				ui.Spacer()
+				ui.Text(commandKeys).FontSize(11).Muted()
+			}
+		})
+		if command.Clicked() {
+			m.openView("commands", "")
+		}
+		m.nav("tool:externaldrive", tr("本地同步"), -1, m.pane == "agents", func() { m.openView("agents", "") })
+		m.nav("tool:point.3.connected.trianglepath.dotted", tr("MCP接入"), -1, m.pane == "mcp", func() { m.openView("mcp", "") })
+		m.nav("tool:gearshape", tr("数据与设置"), -1, m.pane == "settings", func() { m.openView("settings", "") })
+		title := tr("立即同步")
+		if m.syncing {
+			title = tr("正在同步…")
+		}
+		divider()
+		ui.Row().Height(41).FillWidth().Items(ui.Center).PadX(2).Gap(2).Children(func() {
+			sync := hit(ui.Row().Height(30).Shrink(0).Items(ui.Center).PadX(4).Gap(5), title, false)
+			sync.Tooltip(title).Children(func() {
+				m.icon("arrow.triangle.2.circlepath", 16)
+				if !m.compact {
+					caption := tr("同步")
+					if m.syncing {
+						caption = tr("同步中")
+					}
+					ui.Text(caption).Color(t.Info).FontSize(12)
+				}
+			})
+			if sync.Clicked() {
+				m.sync()
+			}
+			if !m.compact {
+				ui.Spacer()
+				theme := m.service.Theme
+				if ui.Select(&theme, []string{"system", "light", "dark"}, func(key string) string {
+					switch key {
+					case "light":
+						return tr("浅色")
+					case "dark":
+						return tr("深色")
+					default:
+						return tr("跟随系统")
+					}
+				}).Width(min(104, width-96)).Small().Changed() {
+					m.changeTheme(theme)
+				}
+			}
+		})
+	})
+}
+
+func short(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for i := range s {
+		n--
+		if n < 0 {
+			return s[:i] + "…"
+		}
+	}
+	return s
+}
+func singleLine(s string) string {
+	return strings.Join(strings.Fields(short(s, 128)), " ")
+}
+
+func conversationTitle(value string) string {
+	if s := strings.Join(strings.Fields(value), " "); s != "" {
+		return s
+	}
+	return tr("未命名对话")
+}
+
+func localStamp(value string, now time.Time, withTime bool) string {
+	at, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return ""
+	}
+	at = at.In(now.Location())
+	if at.Year() == now.Year() && at.YearDay() == now.YearDay() {
+		return at.Format("15:04")
+	}
+	yesterday := now.AddDate(0, 0, -1)
+	label := at.Format("01/02")
+	if at.Year() == yesterday.Year() && at.YearDay() == yesterday.YearDay() {
+		label = tr("昨天")
+	} else if at.Year() != now.Year() {
+		label = at.Format("2006/01/02")
+	}
+	if withTime {
+		return label + " " + at.Format("15:04")
+	}
+	return label
+}
+
+func (m *model) emptyLibrary() bool {
+	return m.stats.TotalConversations == 0 && m.total == 0 && len(m.rows) == 0 && m.reader.ID == "" &&
+		m.query == "" && m.filter == "" && m.manage.tag == "" && m.manage.timeRange == "" && !m.starred
+}
+
+func (m *model) listPreview(r summary, title string) string {
+	if strings.TrimSpace(m.query) != "" && r.Snippet != "" {
+		return singleLine(r.Snippet)
+	}
+	preview := singleLine(r.Preview)
+	// 本地工具常以首条提问作标题。同一行已经展示的内容无需再读一次。
+	prefix := strings.TrimSuffix(short(title, 12), "…")
+	if preview != "" && preview != title && (len([]rune(prefix)) < 6 || !strings.HasPrefix(preview, prefix)) {
+		return preview
+	}
+	source := filepath.Base(r.WorkspaceCwd)
+	if source == "." || source == "/" || source == "" {
+		source = m.platformName(r.Platform)
+	}
+	count := strconv.Itoa(r.MessageCount) + tr(" 条消息")
+	if source == "" {
+		return count
+	}
+	return source + "  ·  " + count
+}
+
+func (m *model) list() {
+	if m.listSplit.Pos == 0 {
+		m.listSplit.Pos = listWidth
+	}
+	width := m.listSplit.Pos
+	t := ui.PageTheme()
+	ui.Column().Width(width).Shrink(0).FillHeight().Children(func() {
+		var searchFocused bool
+		ui.Row().Height(50).FillWidth().PadX(13).PadTop(6).Items(ui.Center).Children(func() {
+			field := ui.TextField(&m.query, tr("搜索"), tr("搜索标题、原文或附件")).Icon(m.symbol("magnifyingglass")).Grow(1).OnKey(m.readerKey)
+			field.Background(t.Muted).Border(0, t.Border).Radius(9).Shadow(gfx.ShadowNone)
+			searchFocused = field.State().Focused
+			changed := field.Changed()
+			if m.query != "" && field.Action(m.symbol("xmark.circle.fill"), tr("清除")).ActionClicked() {
+				m.query = ""
+				changed = true
+			}
+			if changed {
+				m.searchList(0, true)
+			}
+		})
+		m.listTools()
+		divider()
+		now := time.Now()
+		ui.Key(m.manage.scope + ":" + strconv.Itoa(m.offset))
+		area := ui.Scroll().Grow(1).FillWidth().PadX(8).PadY(7).Gap(2).Scrollbars()
+		area.Children(func() {
+			for _, r := range m.rows {
+				ui.Key(r.ID)
+				ui.Row().FillWidth().Items(ui.Center).Children(func() {
+					m.rowCheck(r)
+					active := r.ID == m.selected
+					title := conversationTitle(r.Title)
+					row := hit(ui.Column().Width(0).Grow(1).PadX(10).PadY(8).Gap(2), title, active).Radius(9)
+					if active && m.revealRow == r.ID && !m.loading {
+						m.focusRow(area, row, searchFocused)
+					}
+					row.Children(func() {
+						ui.Row().FillWidth().Height(20).Gap(7).Items(ui.Center).Children(func() {
+							m.icon(r.Platform, 18)
+							label := ui.Text(title).Width(0).Grow(1).FontSize(13.5).Ellipsis().EllipsisTooltip(true)
+							if active {
+								label.Bold().Color(t.Info)
+							}
+							stamp := localStamp(r.UpdatedAt, now, false)
+							if stamp != "" {
+								width := float32(38)
+								if len(stamp) == 10 {
+									width = 66
+								}
+								ui.Text(stamp).Width(width).Shrink(0).TextEnd().Muted().FontSize(11.5)
+							}
+						})
+						ui.Row().FillWidth().Height(21).PadLeft(25).Gap(4).Items(ui.Center).Children(func() {
+							ui.Text(m.listPreview(r, title)).Width(0).Grow(1).FontSize(12).Muted().Ellipsis().EllipsisTooltip(true)
+							m.rowStar(r, row.State().Hovered || row.State().FocusVisible)
+						})
+					})
+					if row.Clicked() {
+						m.openReaderRow(r.ID)
+					}
+				})
+			}
+		})
+		divider()
+		ui.Row().FillWidth().Height(41).PadX(14).Items(ui.Center).Gap(4).Children(func() {
+			if m.total <= pageSize && m.offset == 0 {
+				ui.Textf(tr("共 %d 条对话"), m.total).Muted().FontSize(12)
+				return
+			}
+			if m.tool("chevron.left", tr("上一页")).Disabled(m.offset == 0 || m.loading).Clicked() {
+				m.searchList(m.offset-pageSize, false)
+			}
+			ui.Spacer()
+			ui.Textf(tr("%d–%d  /  %d 条"), m.offset+1, min(m.offset+pageSize, m.total), m.total).Muted().FontSize(12)
+			ui.Spacer()
+			if m.tool("chevron.right", tr("下一页")).Disabled(m.offset+pageSize >= m.total || m.loading).Clicked() {
+				m.searchList(m.offset+pageSize, false)
+			}
+		})
+	})
+}

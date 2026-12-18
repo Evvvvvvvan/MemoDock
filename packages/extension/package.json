@@ -1,0 +1,9 @@
+{
+  "name": "@memodock/extension",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

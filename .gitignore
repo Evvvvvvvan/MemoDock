@@ -1,0 +1,16 @@
+node_modules/
+**/dist/
+**/dist-electron/
+packages/desktop/release/
+packages/extension/lib/
+.DS_Store
+*.log
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.memodock/
+*.db
+*.db-wal
+*.db-shm
+**/__pycache__/

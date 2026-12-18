@@ -1,0 +1,364 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"github.com/vivaui/viva/ui"
+)
+
+type transferInfo struct {
+	Cwd                                        string
+	Count, Masked, Turns, Merged, Users, Intro int
+	LastUser, LastReply                        string
+	Codex, Unanswered                          bool
+}
+
+type transferState struct {
+	tab, target, problem       string
+	checking, busy, quoteIntro bool
+	info                       transferInfo
+	thread, receipt            string
+	zipPath, jsonlPath         string
+}
+
+func (m *model) checkTransfer(d *continueDraft) {
+	d.checking, d.problem = true, ""
+	params := map[string]any{"id": m.reader.ID, "syncedAt": m.reader.SyncedAt}
+	m.backend("transferInfo", []any{params}, nil, func(raw json.RawMessage, err error) {
+		if m.reading.draft != d {
+			return
+		}
+		d.checking = false
+		if err == nil {
+			err = json.Unmarshal(raw, &d.info)
+		}
+		if err != nil {
+			d.problem = err.Error()
+			return
+		}
+		if !d.info.Codex && d.target == "codex" {
+			d.target = "deepseek_harness"
+		}
+	})
+}
+
+func (m *model) transferPanel(d *continueDraft) {
+	info := d.info
+	if info.Count == 0 {
+		if d.checking {
+			ui.Text(tr("正在核对可导入的正文…")).Muted()
+		} else {
+			ui.Wrap(d.problem).FillWidth().Muted()
+			ui.Row().Gap(8).Children(func() {
+				if ui.Button(tr("使用续聊稿")).Small().Primary().Clicked() {
+					d.tab = "续聊稿"
+				}
+				if ui.Button(tr("重新检查")).Small().Outline().Clicked() {
+					m.checkTransfer(d)
+				}
+			})
+		}
+		return
+	}
+	t := ui.PageTheme()
+	ui.Scroll().FillWidth().Grow(1).Gap(8).PadX(4).Scrollbars().Children(func() {
+		ui.Column().FillWidth().Border(1, t.Border).Radius(11).Pad(4).Gap(2).Children(func() {
+			for _, item := range [][3]string{
+				{"codex", "Codex", tr("直接导入")},
+				{"deepseek_harness", "DeepSeek Harness", tr("通过 ZIP 导入")},
+				{"claude_code", "Claude Code", tr("通过 JSONL 恢复")},
+			} {
+				id, title, label := item[0], item[1], item[2]
+				switch {
+				case id == "codex" && !info.Codex:
+					label = tr("未检测到应用")
+					if runtime.GOOS == "windows" {
+						label = tr("仅限 macOS")
+					}
+				case id == "codex" && d.thread != "":
+					label = tr("会话已就绪")
+				case id == "deepseek_harness" && d.zipPath != "", id == "claude_code" && d.jsonlPath != "":
+					label = tr("文件已保存")
+				}
+				selected := id == d.target
+				ui.Key(id)
+				row := hit(ui.Row().FillWidth().Height(42).Items(ui.Center).PadX(12).Gap(10), tr("导入目标 · ")+title, selected)
+				row.Children(func() {
+					m.icon(id, 24)
+					name := ui.Text(title).FontSize(14).Width(0).Grow(1).Ellipsis().EllipsisTooltip(true)
+					if selected {
+						name.Color(t.Info).Bold()
+					}
+					ui.Text(label).Muted().FontSize(12)
+					if selected {
+						m.icon("tool:checkmark.circle", 17)
+					} else {
+						ui.Column().Width(17)
+					}
+				})
+				if row.Clicked() && !d.busy && !selected {
+					d.target, d.problem = id, ""
+				}
+			}
+		})
+		if d.target != "deepseek_harness" && (d.target != "codex" || info.Codex) {
+			ui.Row().FillWidth().Height(32).Items(ui.Center).Gap(8).Children(func() {
+				ui.Text(tr("目标项目")).FontSize(12).Muted()
+				project := tr("尚未选择")
+				if info.Cwd != "" {
+					project = info.Cwd
+				}
+				ui.Wrap(project).Width(0).Grow(1).FontSize(13).LineHeight(16).MaxLines(2).EllipsisTooltip(true)
+				if ui.Button(tr("更改…")).Small().Ghost().Disabled(d.busy).Clicked() {
+					m.chooseTransferFolder(d)
+				}
+			})
+		}
+		ui.Wrap(d.instructions()).FillWidth().FontSize(13).LineHeight(20)
+		if d.problem != "" {
+			ui.Wrap(d.problem).FillWidth().FontSize(12).Color(t.Danger).LineHeight(18)
+		}
+		if info.Intro > 0 {
+			ui.Checkbox(&d.quoteIntro, fmt.Sprintf(tr("将开头 %d 条助手回复作为引用附在首问前"), info.Intro)).Disabled(d.busy)
+		}
+		if info.LastUser != "" {
+			divider()
+			ui.Row().FillWidth().Items(ui.Center).Children(func() {
+				ui.Text(tr("最近对话摘录")).FontSize(13).Bold()
+				ui.Spacer()
+				ui.Textf(tr("你 %d 条 · 助手 %d 条"), info.Users, info.Count+info.Intro-info.Users).FontSize(12).Muted().MarginRight(4)
+			})
+			ui.Column().FillWidth().Gap(10).Pad(12).Radius(10).Background(t.Muted).Children(func() {
+				labelWidth := float32(30)
+				if useEnglish.Load() {
+					labelWidth = 62
+				}
+				for _, item := range [][2]string{{tr("你"), info.LastUser}, {tr("助手"), info.LastReply}} {
+					ui.Row().FillWidth().Gap(8).Children(func() {
+						ui.Text(item[0]).Width(labelWidth).Muted().FontSize(12)
+						if item[1] == "" {
+							ui.Text(tr("尚未回复")).Muted().FontSize(13)
+						} else {
+							ui.Wrap(strings.Join(strings.Fields(item[1]), " ")).Width(0).Grow(1).FontSize(13).LineHeight(19).MaxLines(3).EllipsisTooltip(true)
+						}
+					})
+				}
+			})
+		}
+	})
+	divider()
+	ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+		ui.Column().Width(0).Grow(1).Gap(4).Children(func() {
+			summary := fmt.Sprintf(tr("全部 %d 条正文"), info.Count+info.Intro)
+			if info.Masked > 0 {
+				summary += fmt.Sprintf(tr(" · 遮盖 %d 处"), info.Masked)
+			}
+			ui.Text(summary).FontSize(13).Bold().Ellipsis().EllipsisTooltip(true)
+			excluded := tr("不含附件、思考和工具记录")
+			if n := m.reader.AttachmentCount; n > 0 {
+				excluded = fmt.Sprintf(tr("不含 %d 个附件、思考和工具记录"), n)
+			}
+			ui.Text(excluded).FontSize(12).Muted().Ellipsis().EllipsisTooltip(true)
+		})
+		m.transferActions(d)
+	})
+}
+
+func (d *continueDraft) instructions() string {
+	switch d.target {
+	case "codex":
+		if !d.info.Codex {
+			if runtime.GOOS == "windows" {
+				return tr("Codex 直导目前仅支持 macOS。可以复制续聊稿到 Codex。")
+			}
+			return tr("在应用程序目录中没有找到 Codex。也可以使用续聊稿。")
+		}
+		if d.thread != "" {
+			return d.receipt + tr("。打开后可以接着提问。")
+		}
+		return tr("在所选项目中新建本地会话。相同内容会复用已有会话，不自动发消息。")
+	case "deepseek_harness":
+		text := fmt.Sprintf(tr("按原顺序保存为 %d 轮"), d.info.Turns)
+		if d.info.Merged > 0 {
+			text += tr("，相邻同角色消息合并，保留全文")
+		}
+		if d.info.Unanswered {
+			text += tr("。末轮保留为未回复")
+		}
+		if d.zipPath != "" {
+			text = tr("ZIP 已保存")
+		}
+		return text + tr("。在 DeepSeek Harness 的「设置 → 通用设置 → 数据管理 → 导入 DeepSeek 会话」中选择 ZIP 和工作区。重复导入会产生副本。")
+	default:
+		if d.jsonlPath != "" {
+			if runtime.GOOS == "windows" {
+				return tr("JSONL 已保存。请在可运行 claude 的 PowerShell 中粘贴命令。")
+			}
+			return tr("JSONL 已保存。请在可运行 claude 的终端执行复制的命令，以新会话恢复。")
+		}
+		return tr("文件含目标项目路径。保存后可复制恢复命令，需要终端中的 Claude Code 支持从 JSONL 恢复。")
+	}
+}
+
+func (m *model) chooseTransferFolder(d *continueDraft) {
+	m.pickFolder(tr("选择目标项目"), func(cwd string) {
+		if m.reading.draft == d && !d.busy && cwd != d.info.Cwd {
+			// 每个目标项目有自己的会话，不能沿用其他目录的打开入口。
+			d.info.Cwd = cwd
+			d.thread, d.receipt, d.jsonlPath, d.problem = "", "", "", ""
+		}
+	})
+}
+
+func (m *model) transferActions(d *continueDraft) {
+	if d.busy {
+		ui.Button(tr("处理中…")).Disabled(true).Small()
+		return
+	}
+	if d.info.Intro > 0 && !d.quoteIntro {
+		ui.Button(tr("请先确认引用")).Small().Disabled(true)
+		return
+	}
+	if d.target != "deepseek_harness" && d.info.Cwd == "" && (d.target != "codex" || d.info.Codex) {
+		if ui.Button(tr("选择项目…")).Primary().Small().Clicked() {
+			m.chooseTransferFolder(d)
+		}
+		return
+	}
+	if d.target == "codex" {
+		if d.thread != "" {
+			if ui.Button(tr("打开 Codex 会话")).Small().Primary().Clicked() {
+				if err := exec.Command("/usr/bin/open", "-b", "com.openai.codex", "codex://threads/"+d.thread).Run(); err != nil {
+					d.problem = tr("打开失败，请在 Codex 的项目列表中查找接力会话")
+				}
+			}
+		} else if ui.Button(tr("导入 Codex…")).Small().Primary().Disabled(!d.info.Codex).Clicked() {
+			details := fmt.Sprintf(tr("目标项目\n%s\n\n导入全部 %d 条用户与助手正文，跳过附件、思考和工具记录。正文可能包含私人信息。之后在 Codex 提问时，历史正文可能作为上下文发送给模型。"), d.info.Cwd, d.info.Count+d.info.Intro)
+			if d.info.Intro > 0 {
+				details += fmt.Sprintf(tr("\n\n开头 %d 条助手回复将引用在首问前，目标会话共 %d 条消息。"), d.info.Intro, d.info.Count)
+			}
+			m.confirm(tr("将对话导入本机 Codex？"), details, func() {
+				if m.reading.draft == d && m.reading.panel == "continue" && d.target == "codex" && !d.busy {
+					m.startTransfer(d)
+				}
+			})
+		}
+		return
+	}
+	path, label := d.zipPath, tr("保存 ZIP…")
+	if d.target == "claude_code" {
+		path, label = d.jsonlPath, tr("保存 JSONL…")
+	}
+	if path != "" {
+		reveal := ui.Button(fmt.Sprintf(tr("在%s显示"), tr(fileManagerName))).Small().Tooltip(path)
+		if d.target == "deepseek_harness" {
+			reveal.Primary()
+		} else {
+			reveal.Outline()
+		}
+		if reveal.Clicked() {
+			if !revealPath(path) {
+				d.problem = tr("无法显示文件，请重新保存")
+			}
+		}
+		if d.target == "claude_code" && ui.Button(tr("复制命令")).Small().Primary().Clicked() {
+			m.copyReaderText(claudeResumeCommand(d.info.Cwd, path))
+		}
+		if ui.Button(tr("另存…")).Small().Ghost().Clicked() {
+			m.startTransfer(d)
+		}
+	} else if ui.Button(label).Small().Primary().Clicked() {
+		m.startTransfer(d)
+	}
+}
+
+func claudeResumeCommand(cwd, path string) string {
+	if runtime.GOOS == "windows" {
+		quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+		return "Set-Location -LiteralPath " + quote(cwd) + " -ErrorAction Stop; if ($?) { claude --resume " + quote(path) + " --fork-session }"
+	}
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
+	return "cd -- " + quote(cwd) + " && claude --resume " + quote(path) + " --fork-session"
+}
+
+func (m *model) startTransfer(d *continueDraft) {
+	method := map[string]string{"codex": "importCodex", "deepseek_harness": "dshTransfer", "claude_code": "claudeTransfer"}[d.target]
+	params := map[string]any{"id": m.reader.ID, "syncedAt": m.reader.SyncedAt, "cwd": d.info.Cwd, "quoteIntro": d.quoteIntro}
+	d.busy, d.problem = true, ""
+	m.backend(method, []any{params}, nil, func(raw json.RawMessage, err error) {
+		if m.reading.draft != d {
+			if method == "importCodex" {
+				if err == nil {
+					m.notice(tr("原对话已导入，可在 Codex 中查看"))
+				} else {
+					m.fail(err)
+				}
+			}
+			return
+		}
+		d.busy = false
+		var result struct {
+			ID, Filename    string
+			Count           int
+			Existing, Named bool
+			Data            []byte
+		}
+		if err == nil {
+			err = json.Unmarshal(raw, &result)
+		}
+		if err != nil {
+			d.problem = err.Error()
+			return
+		}
+		if method == "importCodex" {
+			d.thread, d.receipt = result.ID, fmt.Sprintf(tr("已导入 %d 条文字"), result.Count)
+			if result.Existing {
+				d.receipt = fmt.Sprintf(tr("已找到原有会话 · %d 条文字"), result.Count)
+			}
+			if !result.Named {
+				d.receipt += tr(" · 标题未设置")
+			}
+			return
+		}
+		if m.reading.panel != "continue" || d.tab != "导入会话" || m.pane != "" {
+			return
+		}
+		if len(result.Data) == 0 || result.Count != d.info.Count {
+			d.problem = tr("会话文件不完整，请重新检查原文")
+			return
+		}
+		path := panel(2, filepath.Base(result.Filename))
+		if path == "" {
+			return
+		}
+		if !strings.EqualFold(filepath.Ext(path), filepath.Ext(result.Filename)) {
+			d.problem = tr("请保留文件扩展名 ") + filepath.Ext(result.Filename)
+			return
+		}
+		d.busy = true
+		go func() {
+			err := saveTo(path, bytes.NewReader(result.Data))
+			m.post(func() {
+				d.busy = false
+				if m.reading.draft != d {
+					return
+				}
+				if err != nil {
+					d.problem = err.Error()
+					return
+				}
+				if method == "dshTransfer" {
+					d.zipPath = path
+				} else {
+					d.jsonlPath = path
+				}
+			})
+		}()
+	})
+}

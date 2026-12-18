@@ -1,0 +1,29 @@
+.document-import h2 {
+  margin: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.document-import p {
+  margin: 5px 0 12px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.document-import pre {
+  max-height: 42vh;
+  overflow: auto;
+  padding: 15px;
+  border-radius: var(--radius-md);
+  background: var(--bg-code);
+  font: 12.5px/1.7 var(--font-mono);
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.document-import footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

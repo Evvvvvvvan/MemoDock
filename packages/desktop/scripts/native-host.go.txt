@@ -1,0 +1,19 @@
+package darwin
+
+/*
+#include <stdint.h>
+void viva_web_ready_later(uintptr_t handle) {}
+*/
+import "C"
+import (
+    "unsafe"
+    "github.com/vivaui/viva/internal/platform"
+)
+
+type webState struct { token unsafe.Pointer }
+func newWebState(*runState, *platform.WebHost, []platform.NativeView) *webState {
+    panic("MemoDock仅支持原生窗口")
+}
+func (*webState) layout(bool) {}
+func (*webState) closeAll() {}
+func (*webState) frame(platform.Frame) {}

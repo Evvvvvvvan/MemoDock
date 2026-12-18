@@ -1,0 +1,284 @@
+package backend
+
+import (
+	"slices"
+	"strings"
+)
+
+var storeEscape = strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_")
+
+func storeLike(value string) string { return "%" + storeEscape.Replace(value) + "%" }
+
+type archiveQuery struct {
+	from  string
+	where []string
+	args  []any
+}
+
+func (q *archiveQuery) add(condition string, args ...any) {
+	q.where = append(q.where, condition)
+	q.args = append(q.args, args...)
+}
+
+func (q *archiveQuery) dates(params M) {
+	if v := str(params["from"]); v != "" {
+		q.add("c.updated_at>=?", v)
+	}
+	if v := str(params["to"]); v != "" {
+		q.add("c.updated_at<=?", v)
+	}
+}
+
+// 计数、结果与摘要在同一视图内读取，避免同步跨越翻页检查时出现总数与列表不一致。
+func (q *archiveQuery) run(tx *Store, projection, order string, limit, offset int) (M, error) {
+	expr := " FROM " + q.from
+	if len(q.where) > 0 {
+		expr += " WHERE " + strings.Join(q.where, " AND ")
+	}
+	total, err := tx.One("SELECT COUNT(*) AS cnt"+expr, q.args...)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query("SELECT "+projection+expr+" ORDER BY "+order+" LIMIT ? OFFSET ?", append(q.args, min(200, max(1, limit)), max(0, offset))...)
+	if err != nil {
+		return nil, err
+	}
+	return M{"total": integer(total["cnt"]), "items": rows}, nil
+}
+
+func (s *Store) Search(params M) (M, error) {
+	q := archiveQuery{from: "conversations c"}
+	projection, order := "c.*", "c.updated_at DESC,c.rowid ASC"
+	raw := strings.TrimSpace(str(params["q"]))
+	full := BuildFtsMatchQuery(raw)
+	if full != "" {
+		q.from = "search_fts f JOIN conversations c ON c.id=f.conversation_id"
+		q.add("search_fts MATCH ?", full)
+		projection += ", bm25(search_fts, 0.0, 10.0, 2.0, 4.0) AS rank"
+		order = "rank ASC, " + order
+	}
+	if platform := str(params["platform"]); platform != "" && platform != "all" {
+		q.add("c.platform=?", platform)
+	}
+	if truth(params["starred"]) {
+		q.add("c.starred=1")
+	}
+	if tag := strings.TrimSpace(str(params["tag"])); tag != "" {
+		q.add(`c.tags_json LIKE ? ESCAPE '\'`, storeLike(jsonText(tag)))
+	}
+	q.dates(params)
+	limit := 50
+	if params["limit"] != nil {
+		limit = integer(params["limit"])
+	}
+	terms, parts := indexTerms(raw)
+	needles := storeUnique(append(slices.Clone(terms), parts...))
+	var result M
+	err := s.View(func(tx *Store) error {
+		page, err := q.run(tx, projection, order, limit, integer(params["offset"]))
+		if err != nil {
+			return err
+		}
+		rows := maps(page["items"])
+		for i, row := range rows {
+			item := storeSummary(row)
+			item["snippet"] = item["preview"]
+			item["matchedField"] = "none"
+			if full != "" {
+				if err := tx.bestSnippet(item, raw, needles); err != nil {
+					return err
+				}
+			}
+			rows[i] = item
+		}
+		result = page
+		return nil
+	})
+	return result, err
+}
+
+func indexTerms(text string) ([]string, []string) {
+	terms := strings.Fields(indexLower(text))
+	var parts []string
+	for _, word := range terms {
+		tokens := indexParts.FindAllString(word, -1)
+		if len(tokens) == 0 {
+			parts = append(parts, word)
+		} else {
+			parts = append(parts, tokens...)
+		}
+	}
+	return terms, storeUnique(parts)
+}
+
+func containsIndex(text string, needles []string, all bool) bool {
+	for _, term := range needles {
+		if strings.Contains(text, term) != all {
+			return !all
+		}
+	}
+	return all
+}
+
+func (s *Store) bestSnippet(item M, q string, terms []string) error {
+	needles := terms[:min(8, len(terms))]
+	set := func(text, field string) {
+		if text != "" {
+			item["snippet"] = text
+		}
+		item["matchedField"] = field
+	}
+	if len(needles) > 0 {
+		msgArgs := []any{item["id"]}
+		fileArgs := []any{item["id"]}
+		for _, needle := range needles {
+			v := storeLike(needle)
+			msgArgs = append(msgArgs, v, v)
+			fileArgs = append(fileArgs, v)
+		}
+		match := `LOWER(content) LIKE ? ESCAPE '\' OR LOWER(thinking) LIKE ? ESCAPE '\'`
+		hit, err := s.One("SELECT content,thinking FROM messages WHERE conversation_id=? AND ("+
+			strings.Repeat(match+" OR ", len(needles)-1)+match+") ORDER BY seq LIMIT 1", msgArgs...)
+		if err != nil {
+			return err
+		}
+		if hit != nil {
+			text := str(hit["content"])
+			if !containsIndex(indexLower(text), needles, false) {
+				text = str(hit["thinking"])
+			}
+			if text != "" {
+				set(ExtractHighlightSnippet(text, q, 180), "content")
+				return nil
+			}
+		}
+		if integer(item["attachmentCount"]) > 0 {
+			match = `LOWER(filename) LIKE ? ESCAPE '\'`
+			hit, err = s.One("SELECT filename FROM attachments WHERE conversation_id=? AND ("+
+				strings.Repeat(match+" OR ", len(needles)-1)+match+") LIMIT 1", fileArgs...)
+			if err != nil {
+				return err
+			}
+			if name := str(hit["filename"]); name != "" {
+				set("附件命中："+name, "attachment")
+				return nil
+			}
+		}
+	}
+	preview, title := str(item["preview"]), str(item["title"])
+	if containsIndex(indexLower(title), terms, false) {
+		if preview != "" {
+			title += " · " + preview
+		}
+		set(ExtractHighlightSnippet(title, q, 180), "title")
+	} else {
+		set(storeClip(preview, 160), "none")
+	}
+	return nil
+}
+
+func (s *Store) Matches(id, q string) ([]int, error) {
+	terms, parts := indexTerms(q)
+	if len(terms) == 0 {
+		return []int{}, nil
+	}
+	rows, err := s.Query(`SELECT seq,content,thinking,
+		(SELECT group_concat(a.filename,' ') FROM attachments a WHERE a.message_id=m.id) AS files
+		FROM messages m WHERE conversation_id=? ORDER BY seq`, id)
+	if err != nil {
+		return nil, err
+	}
+	exact, sub, partial := []int{}, []int{}, []int{}
+	for _, row := range rows {
+		body := indexLower(str(row["content"]) + "\n" + str(row["thinking"]) + "\n" + str(row["files"]))
+		n := integer(row["seq"])
+		switch {
+		case containsIndex(body, terms, true):
+			exact = append(exact, n)
+		case containsIndex(body, parts, true):
+			sub = append(sub, n)
+		case containsIndex(body, terms, false) || containsIndex(body, parts, false):
+			partial = append(partial, n)
+		}
+	}
+	if len(exact) > 0 {
+		return exact, nil
+	}
+	if len(sub) > 0 {
+		return sub, nil
+	}
+	return partial, nil
+}
+
+func (s *Store) Attachments(params M) (M, error) {
+	q := archiveQuery{from: "attachments a JOIN conversations c ON c.id=a.conversation_id"}
+	if raw := strings.TrimSpace(str(params["q"])); raw != "" {
+		pattern := storeLike(indexLower(raw))
+		q.add(`(LOWER(a.filename) LIKE ? ESCAPE '\' OR LOWER(a.mime_type) LIKE ? ESCAPE '\')`, pattern, pattern)
+	}
+	switch params["kind"] {
+	case "image":
+		q.add("LOWER(a.mime_type) LIKE 'image/%'")
+	case "doc":
+		q.add("LOWER(a.mime_type) NOT LIKE 'image/%'")
+	}
+	limit := integer(params["limit"])
+	if limit == 0 {
+		limit = 60
+	}
+	var result M
+	err := s.View(func(tx *Store) error {
+		var err error
+		result, err = q.run(tx, attachmentCols+",c.title AS conversationTitle,c.platform", "a.created_at DESC,a.id ASC", limit, integer(params["offset"]))
+		return err
+	})
+	return result, err
+}
+
+func (s *Store) Discovery(params M) (M, error) {
+	q := archiveQuery{from: "conversations c"}
+	q.dates(params)
+	if list := texts(params["platforms"]); len(list) > 0 {
+		q.add("platform IN ("+sqlSlots(len(list))+")", array(list)...)
+	}
+	limit, budget := integer(params["limit"]), integer(params["maxBytes"])
+	if limit == 0 {
+		limit = 50
+	}
+	if budget == 0 {
+		budget = 24000
+	}
+	budget = min(200000, max(1024, budget))
+	var result M
+	err := s.View(func(tx *Store) error {
+		var err error
+		result, err = q.run(tx, "id,platform,title,updated_at AS updatedAt,created_at AS createdAt,message_count AS messageCount,preview,url,workspace_cwd AS workspaceCwd", "updated_at DESC", limit, integer(params["offset"]))
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	items := []M{}
+	used := 128
+	rows := maps(result["items"])
+	for _, r := range rows {
+		r["platformName"] = platformName(str(r["platform"]))
+		r["preview"] = storeClip(str(r["preview"]), 140)
+		if r["url"] == "" {
+			delete(r, "url")
+		}
+		if r["workspaceCwd"] == "" {
+			delete(r, "workspaceCwd")
+		}
+		size := len(jsonText(r)) + 2
+		if len(items) > 0 && used+size > budget {
+			break
+		}
+		used += size
+		items = append(items, r)
+	}
+	result["truncatedByBytes"] = len(items) < len(rows)
+	result["returned"] = len(items)
+	result["items"] = items
+	return result, nil
+}

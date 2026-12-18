@@ -1,0 +1,558 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/vivaui/viva/ui"
+)
+
+type adminConfig struct {
+	AutoSyncAgents, RequirePairingToken bool
+	SyncIntervalSec, Port               int
+	EnabledAgents                       map[string]bool
+	Theme                               string
+}
+
+type adminState struct {
+	config   adminConfig
+	loaded   bool
+	rev      int
+	busy     string
+	warning  string
+	debounce func()
+	sources  adminSources
+	settings adminSettings
+	mcp      adminMCP
+}
+
+func (m *model) adminEnter() {
+	a := &m.adminState
+	a.loaded = false
+	a.settings.port = ""
+	a.settings.code = adminCode{}
+	if m.pane == "settings" {
+		a.settings.login = loginState(-1)
+	}
+	if a.mcp.target == "" {
+		a.mcp.target = "antigravity"
+		a.mcp.skill = true
+		a.mcp.budget = 9600
+	}
+	m.adminReload()
+}
+
+// 每次切页都使前一页的异步响应失效。后台同步和托盘变更共用同一刷新入口。
+func (m *model) adminChanged(kind string) {
+	a := &m.adminState
+	if kind == "backup_restored" {
+		a.mcp.clearResults()
+		a.mcp.activities = nil
+	}
+	if m.pane != "agents" && m.pane != "mcp" && m.pane != "settings" {
+		return
+	}
+	switch kind {
+	case "login":
+		a.settings.login = loginState(-1)
+		return
+	case "recall_recorded":
+		if m.pane == "mcp" && a.mcp.tab == "取用记录" {
+			m.loadAdminActivity()
+		}
+		return
+	case "sync_completed", "conversation_upserted", "conversation_deleted":
+		if m.pane == "mcp" || (m.pane == "settings" && a.settings.tab != "数据与备份") {
+			return
+		}
+	case "config_changed", "backup_restored":
+	default:
+		return
+	}
+	if a.debounce != nil {
+		a.debounce()
+	}
+	a.debounce = m.application.PostAfter(250*time.Millisecond, func() {
+		a.debounce = nil
+		m.adminReload()
+	})
+}
+
+func (m *model) adminReload() {
+	a := &m.adminState
+	if a.debounce != nil {
+		a.debounce()
+		a.debounce = nil
+	}
+	a.rev++
+	a.warning = ""
+	switch m.pane {
+	case "agents":
+		m.loadAdminSources()
+	case "settings":
+		m.loadAdminSettings()
+	case "mcp":
+		m.loadAdminMCP()
+	default:
+		return
+	}
+	var result struct{ Config adminConfig }
+	m.adminRead("/api/config", &result, func() {
+		if a.config.RequirePairingToken != result.Config.RequirePairingToken {
+			a.mcp.transport = ""
+		}
+		if a.settings.port == "" || a.settings.port == strconv.Itoa(a.config.Port) {
+			a.settings.port = strconv.Itoa(result.Config.Port)
+		}
+		a.config = result.Config
+		a.loaded = true
+	})
+}
+
+func (m *model) adminRead(path string, result any, onRead func()) {
+	a := &m.adminState
+	rev, pane := a.rev, m.pane
+	m.api("GET", path, nil, result, func(err error) {
+		if rev != a.rev || pane != m.pane {
+			return
+		}
+		if err != nil {
+			a.warning = err.Error()
+			return
+		}
+		onRead()
+	})
+}
+
+func (m *model) adminAction(title, path string, body, result any, onSuccess func()) {
+	a := &m.adminState
+	if a.busy != "" {
+		return
+	}
+	a.busy = title
+	method := "POST"
+	if path == "/api/config" {
+		method = "PATCH"
+	}
+	m.api(method, path, body, result, func(err error) {
+		a.busy = ""
+		if err != nil {
+			m.fail(err)
+			return
+		}
+		onSuccess()
+	})
+}
+
+func (m *model) adminPatch(key string, value any, note string) {
+	var out struct{ Config json.RawMessage }
+	m.adminAction(tr("保存设置"), "/api/config", map[string]any{key: value}, &out, func() {
+		m.applyConfig(out.Config)
+		m.notice(note)
+		m.adminReload()
+	})
+}
+
+func (m *model) adminPage() {
+	a := &m.adminState
+	title := tr("本地同步")
+	if m.pane == "settings" {
+		title = tr("数据与设置")
+	}
+	if m.pane == "mcp" {
+		title = tr("MCP 接入")
+	}
+	ui.Key(m.pane)
+	toolPane(title, func() {
+		if a.busy != "" {
+			ui.Text(a.busy + "…").Muted().FontSize(12)
+		}
+		if a.loaded {
+			switch m.pane {
+			case "settings":
+				if ui.Choice(&a.settings.tab, []string{"常规", "配对与安全", "数据与备份"}, tr).Width(306).Height(28).FontSize(12).Changed() {
+					m.adminReload()
+				}
+			case "mcp":
+				if ui.Choice(&a.mcp.tab, []string{"客户端", "检索试跑", "取用记录"}, tr).Width(270).Height(28).FontSize(12).Changed() && a.mcp.tab == "取用记录" {
+					m.loadAdminActivity()
+				}
+			}
+		}
+		if ui.Button(tr("刷新")).Small().Height(28).Ghost().Disabled(a.busy != "").Clicked() {
+			m.adminReload()
+		}
+		if m.pane == "agents" && ui.Button(tr("同步已启用来源")).Small().Height(28).Primary().Disabled(m.syncing || a.busy != "" || !a.loaded).Clicked() {
+			m.syncAdminSource("")
+		}
+	}, func() {
+		// 分段导航固定在标题栏，各子页保留独立的滚动位置。
+		if m.pane == "settings" {
+			ui.Key(a.settings.tab)
+		} else if m.pane == "mcp" {
+			ui.Key(a.mcp.tab)
+		}
+		ui.Scroll().FillWidth().Grow(1).Scrollbars().Pad(20).Gap(18).Children(func() {
+			if a.warning != "" {
+				m.adminEmpty("tool:xmark.circle.fill", tr("部分数据未能更新，请刷新重试"), a.warning)
+			}
+			if !a.loaded {
+				if a.warning == "" {
+					ui.Text(tr("正在读取本机设置…")).Muted()
+				}
+				return
+			}
+			switch m.pane {
+			case "agents":
+				m.sourcesPage()
+			case "settings":
+				m.settingsPage()
+			case "mcp":
+				m.mcpPage()
+			}
+		})
+	})
+}
+
+func adminGroup(title string, body func()) {
+	ui.Key(title)
+	ui.Column().FillWidth().Gap(8).Children(func() {
+		ui.Text(title).FontSize(14).Bold()
+		ui.Column().FillWidth().PadX(14).PadY(12).Gap(10).Border(1, ui.PageTheme().Border).Radius(10).Children(body)
+	})
+}
+func adminLine(body func()) {
+	ui.Row().FillWidth().MinHeight(28).Gap(10).Items(ui.Center).Children(body)
+}
+func adminHint(text string) {
+	ui.Wrap(text).FillWidth().FontSize(12).LineHeight(18).Muted()
+}
+func adminCaption(title, note string) {
+	ui.Column().Width(0).Grow(1).Gap(2).Children(func() {
+		ui.Text(title).FillWidth().Ellipsis().EllipsisTooltip(true).FontSize(13)
+		if note != "" {
+			adminHint(note)
+		}
+	})
+}
+func (m *model) adminEmpty(icon, title, note string) {
+	ui.Row().FillWidth().Pad(14).Gap(12).Radius(8).Items(ui.Center).Background(ui.PageTheme().Muted).Children(func() {
+		m.icon(icon, 18)
+		adminCaption(title, note)
+	})
+}
+func adminStatus(label string, active bool) {
+	t := ui.PageTheme()
+	bg, fg := t.Muted, t.MutedForeground
+	if active {
+		bg, fg = t.Selection, t.Info
+	}
+	ui.Row().PadX(8).Height(22).Items(ui.Center).Radius(6).Background(bg).Children(func() {
+		ui.Text(label).FontSize(12).Color(fg)
+	})
+}
+func adminDate(value string) string {
+	t, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return "—"
+	}
+	return t.Local().Format("2006-01-02 15:04")
+}
+func (m *model) adminCopy(text string) {
+	if !copyText(text) {
+		m.notice(tr("剪贴板不可用"))
+		return
+	}
+	m.notice(tr("已复制到剪贴板"))
+}
+
+type adminAgent struct {
+	Agent, Name, RootPath                                 string
+	Exists, Enabled                                       bool
+	DetectedFiles, EstimatedSessions, SyncedConversations int
+}
+type adminHealth struct {
+	Agent, CheckedAt, LastSuccessAt              string
+	SkippedUnchanged, SuspectedGaps, FailedFiles int
+}
+type adminSyncRow struct {
+	Agent                                  string
+	ScannedFiles, Synced, SkippedUnchanged int
+	Errors                                 []string
+}
+type adminLastSync struct {
+	FinishedAt  string
+	Results     []adminSyncRow
+	TotalSynced int
+}
+type adminSources struct {
+	rows     []adminAgent
+	health   map[string]adminHealth
+	last     adminLastSync
+	expanded string
+}
+
+func (m *model) loadAdminSources() {
+	a := &m.adminState
+	var status struct{ Agents []adminAgent }
+	m.adminRead("/api/agents/status", &status, func() { a.sources.rows = status.Agents })
+	var stats struct{ LastSync adminLastSync }
+	m.adminRead("/api/stats", &stats, func() { a.sources.last = stats.LastSync })
+	rev := a.rev
+	m.backend("getSourceHealth", nil, nil, func(raw json.RawMessage, err error) {
+		if rev != a.rev || m.pane != "agents" {
+			return
+		}
+		var list []adminHealth
+		a.sources.health = make(map[string]adminHealth)
+		if err != nil || json.Unmarshal(raw, &list) != nil {
+			a.warning = tr("无法读取同步历史，仅显示最近一轮结果。")
+			return
+		}
+		for _, h := range list {
+			a.sources.health[h.Agent] = h
+		}
+	})
+}
+
+func (m *model) syncAdminSource(id string) {
+	if m.syncing || m.adminState.busy != "" {
+		return
+	}
+	m.syncing = true
+	m.adminState.busy = tr("正在同步")
+	var result struct{ Summary adminLastSync }
+	m.api("POST", "/api/sync/agents", map[string]string{"agent": id}, &result, func(err error) {
+		m.syncing = false
+		m.adminState.busy = ""
+		if err != nil {
+			m.fail(err)
+			return
+		}
+		m.adminState.sources.last = result.Summary
+		failures := 0
+		for _, item := range result.Summary.Results {
+			failures += len(item.Errors)
+		}
+		note := fmt.Sprintf(tr("新增或更新 %d 条对话"), result.Summary.TotalSynced)
+		if failures > 0 {
+			note += fmt.Sprintf(tr(" · %d 项异常，请展开来源查看"), failures)
+		}
+		m.notice(note)
+		m.refreshSoon()
+		if m.pane == "agents" {
+			m.adminReload()
+		}
+	})
+}
+
+var sourceNotes = map[string]string{
+	"antigravity":      "读取本地会话转录与思考记录。",
+	"codex":            "读取本地会话、模型与工作目录。",
+	"claude_code":      "读取项目中的 JSONL 会话和思考内容。",
+	"gemini_cli":       "读取各项目的会话 JSON 归档。",
+	"cursor":           "只读查看工作区 SQLite 中的 Composer 和聊天记录。",
+	"opencode":         "读取本地会话归档。",
+	"deepseek_harness": "读取 JSONL 和压缩会话，检查事件序号与尾帧是否完整。",
+	"workbuddy":        "读取本地项目中的 JSONL 会话。",
+	"zcode":            "只读查看本地 SQLite 会话库。",
+	"qwen_work":        "读取本地工作区中的历史会话。",
+	"grok_bot":         "读取本地导出的 JSON，每个文件对应一段会话。",
+}
+
+func (m *model) sourcesPage() {
+	a := &m.adminState
+	busy := a.busy != "" || m.syncing
+	s := &a.sources
+	t := ui.PageTheme()
+	ui.Row().FillWidth().PadX(14).PadY(11).Gap(12).Items(ui.Center).Background(t.Muted).Radius(9).Children(func() {
+		adminCaption(tr("后台自动同步"), tr(backgroundHint))
+		current := a.config.SyncIntervalSec
+		intervals := []int{30, 60, 180, 300, 900}
+		if !slices.Contains(intervals, current) {
+			intervals = append(intervals, current)
+		}
+		ui.Select(&a.config.SyncIntervalSec, intervals, func(n int) string {
+			if n%60 == 0 {
+				return fmt.Sprintf(tr("每 %d 分钟"), n/60)
+			}
+			return fmt.Sprintf(tr("每 %d 秒"), n)
+		}).Width(122).Small().Height(28).Disabled(busy)
+		if current != a.config.SyncIntervalSec {
+			next := a.config.SyncIntervalSec
+			a.config.SyncIntervalSec = current
+			m.adminPatch("syncIntervalSec", next, tr("同步间隔已保存"))
+		}
+		if ui.Switch(&a.config.AutoSyncAgents, "").Label(tr("后台自动同步")).Disabled(busy).Changed() {
+			next := a.config.AutoSyncAgents
+			a.config.AutoSyncAgents = !next
+			m.adminPatch("autoSyncAgents", next, tr("自动同步设置已保存"))
+		}
+	})
+	enabled := 0
+	for i := range s.rows {
+		source := &s.rows[i]
+		if on, ok := a.config.EnabledAgents[source.Agent]; ok {
+			source.Enabled = on
+		}
+		if source.Enabled {
+			enabled++
+		}
+	}
+	ui.Column().FillWidth().Gap(8).Children(func() {
+		ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+			ui.Text(tr("本地来源")).Bold().FontSize(14)
+			if len(s.rows) > 0 {
+				ui.Textf(tr("已启用 %d / %d"), enabled, len(s.rows)).Muted().FontSize(12)
+			}
+			ui.Spacer()
+			if s.last.FinishedAt != "" {
+				ui.Textf(tr("最近同步 %s  ·  新增或更新 %d 条"), adminDate(s.last.FinishedAt), s.last.TotalSynced).Muted().FontSize(12)
+			}
+		})
+		if len(s.rows) == 0 {
+			if s.rows == nil {
+				adminHint(tr("正在检查来源目录…"))
+			} else {
+				m.adminEmpty("tool:list.bullet", tr("暂无本地来源"), tr("打开本机 AI 工具并保存对话后，点按刷新重新检查。"))
+			}
+			return
+		}
+		ui.Column().FillWidth().Radius(9).Border(1, t.Border).Pad(4).Children(func() {
+			ui.Row().FillWidth().Height(29).PadX(8).Gap(8).Items(ui.Center).Background(t.Muted).Radius(6).Children(func() {
+				ui.Text(tr("工具")).Width(0).Grow(1).FontSize(12).Muted()
+				ui.Text(tr("本机文件")).Width(80).FontSize(12).Muted()
+				ui.Text(tr("已归档")).Width(70).FontSize(12).Muted()
+				ui.Text(tr("跳过")).Width(60).FontSize(12).Muted()
+				ui.Text(tr("最近成功")).Width(124).FontSize(12).Muted()
+				ui.Text(tr("单次")).Width(54).TextCenter().FontSize(12).Muted()
+				ui.Text(tr("启用")).Width(46).TextCenter().FontSize(12).Muted()
+			})
+			for i := range s.rows {
+				if i > 0 {
+					divider()
+				}
+				ui.Key(s.rows[i].Agent)
+				m.sourceRow(&s.rows[i], busy)
+			}
+		})
+		adminHint(tr("点按工具名查看采集目录与检查结果。开关控制后台同步和「同步已启用来源」，单次同步不受影响。"))
+	})
+	if s.last.FinishedAt != "" {
+		adminGroup(tr("最近一轮同步明细"), func() {
+			count := 0
+			for _, r := range s.last.Results {
+				if r.ScannedFiles == 0 && len(r.Errors) == 0 {
+					continue
+				}
+				count++
+				adminLine(func() {
+					m.icon(r.Agent, 17)
+					ui.Text(m.platformName(r.Agent)).Width(0).Grow(1).FontSize(13).Ellipsis()
+					ui.Textf(tr("扫描 %d"), r.ScannedFiles).Width(92).FontSize(12).Muted()
+					ui.Textf(tr("新增或更新 %d"), r.Synced).Width(130).FontSize(12)
+					ui.Textf(tr("跳过 %d"), r.SkippedUnchanged).Width(92).FontSize(12).Muted()
+					ui.Textf(tr("异常 %d"), len(r.Errors)).Width(84).FontSize(12).Muted()
+				})
+			}
+			if count == 0 {
+				adminHint(tr("本次未发现可用文件。"))
+			}
+		})
+	}
+}
+
+func (m *model) sourceRow(source *adminAgent, busy bool) {
+	s := &m.adminState.sources
+	id := source.Agent
+	h, ok := s.health[id]
+	var last adminSyncRow
+	for _, item := range s.last.Results {
+		if item.Agent == id {
+			last = item
+			break
+		}
+	}
+	if !ok && (last.ScannedFiles > 0 || len(last.Errors) > 0) {
+		h.SkippedUnchanged = last.SkippedUnchanged
+		h.FailedFiles = len(last.Errors)
+		if h.FailedFiles == 0 {
+			h.LastSuccessAt = s.last.FinishedAt
+		}
+	}
+	label := source.Name
+	if label == "" {
+		label = m.platformName(id)
+	}
+	warning := h.SuspectedGaps+h.FailedFiles > 0
+	ui.Column().FillWidth().PadX(8).Children(func() {
+		ui.Row().FillWidth().Height(38).Gap(8).Items(ui.Center).Children(func() {
+			expanded := s.expanded == id
+			trigger := hit(ui.Row().Width(0).Grow(1).Height(30).PadX(4).Items(ui.Center).Gap(7), label, expanded)
+			trigger.Tooltip(tr("查看来源目录和最近检查")).Children(func() {
+				arrow := "chevron.right"
+				if expanded {
+					arrow = "chevron.down"
+				}
+				m.icon("tool:"+arrow, 10)
+				m.icon(id, 18)
+				ui.Text(label).Width(0).Grow(1).FontSize(13).Ellipsis().EllipsisTooltip(true)
+			})
+			if trigger.Clicked() {
+				if expanded {
+					s.expanded = ""
+				} else {
+					s.expanded = id
+				}
+			}
+			state := tr("未检测到")
+			if source.Exists {
+				state = fmt.Sprintf(tr("%d 个"), source.DetectedFiles)
+			}
+			ui.Text(state).Width(80).FontSize(12).Muted()
+			ui.Textf(tr("%d 条"), source.SyncedConversations).Width(70).FontSize(12)
+			ui.Textf("%d", h.SkippedUnchanged).Width(60).FontSize(12).Muted()
+			ui.Text(adminDate(h.LastSuccessAt)).Width(124).FontSize(12).Muted()
+			action := tr("同步")
+			if warning {
+				action = tr("重试")
+			}
+			if ui.Button(action).Small().Height(28).Width(54).PadX(6).Ghost().Color(ui.PageTheme().Info).Disabled(busy).Tooltip(tr("单独同步此来源")).Clicked() {
+				m.syncAdminSource(id)
+			}
+			ui.Row().Width(46).Items(ui.Center).Justify(ui.Center).Children(func() {
+				if ui.Switch(&source.Enabled, "").HitExact().Label(tr("同步 ") + label).Disabled(busy).Changed() {
+					m.adminPatch("enabledAgents", map[string]bool{id: source.Enabled}, tr("来源设置已保存"))
+				}
+			})
+		})
+		if warning {
+			ui.Row().PadLeft(22).PadBottom(5).Children(func() {
+				ui.Textf(tr("疑似缺口 %d · 异常文件 %d"), h.SuspectedGaps, h.FailedFiles).FontSize(12).Bold()
+			})
+		}
+		if s.expanded != id {
+			return
+		}
+		ui.Column().FillWidth().PadBottom(8).Children(func() {
+			ui.Column().FillWidth().Background(ui.PageTheme().Muted).Radius(7).Pad(12).Gap(6).Children(func() {
+				adminLine(func() {
+					adminCaption(tr(sourceNotes[id]), source.RootPath)
+					if ui.Button(tr("复制路径")).Small().Height(28).Ghost().Clicked() {
+						m.adminCopy(source.RootPath)
+					}
+				})
+				adminHint(fmt.Sprintf(tr("上次检查 %s · 预计 %d 条会话"), adminDate(h.CheckedAt), source.EstimatedSessions))
+				if h.SuspectedGaps > 0 {
+					adminHint(tr("文件可能还在写入，或记录的序号不连续。已保留原归档，可在写入结束后重试。"))
+				}
+				if len(last.Errors) > 0 {
+					adminHint(last.Errors[0])
+				}
+			})
+		})
+	})
+}

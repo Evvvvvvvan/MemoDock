@@ -1,0 +1,42 @@
+name: Build and test
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: packages/desktop/viva/go.mod
+          cache-dependency-path: packages/desktop/viva/go.sum
+      - name: Package for Apple silicon
+        run: /usr/bin/python3 -B packages/desktop/build-mac.py package
+      - name: Test the packaged Stdio server
+        run: python3 -B scripts/check-desktop.py packages/desktop/release/viva/mac-arm64/MemoDock.app/Contents/MacOS/MemoDock
+      - name: Check the desktop and exercise both display languages
+        working-directory: packages/desktop/viva
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+          go test -tags vivahead -count=1 -run '^TestHandoffScreens$' .
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:core
+      - run: npm run build:mcp
+      - run: npm --workspace=@memodock/extension run typecheck
+      - run: npm run build:extension
+      - run: npm test

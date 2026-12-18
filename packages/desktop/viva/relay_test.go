@@ -1,0 +1,319 @@
+package main
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
+)
+
+func relayFixture(t *testing.T) *model {
+	t.Helper()
+	m := &model{pane: "relay"}
+	r := &m.relayState
+	const board = `{
+        "project":"/workspace/项目","projects":[{"key":"/workspace/项目","count":1}],
+        "conversations":[{"id":"c1","platform":"codex","title":"确认交接"}],
+        "entries":[
+            {"id":"original","stamp":"a","seq":0,"role":"user","content":"请禁止覆盖现有配置","conversationId":"c1","kind":"note","fresh":1,"suggestion":{"kind":"rule","summary":"禁止覆盖配置"}},
+            {"id":"steps","stamp":"b","seq":1,"role":"assistant","content":"检查现有配置","conversationId":"c1","kind":"skill","summary":"核对配置","masked":"核对配置","changedAt":"2026-12-11T01:30:00Z"},
+            {"id":"old","stamp":"c","seq":2,"kind":"decision","retiredBy":"d","summary":"旧决定","changedAt":"2026-12-11T03:30:00Z"},
+            {"id":"next","stamp":"d","seq":3,"kind":"decision","summary":"可切换","changedAt":"2026-12-11T03:35:00Z"}
+        ],
+        "proposals":[{"id":"candidate","stamp":"d","kind":"rule","summary":"待核对"}],
+        "stats":{"sources":[{"platform":"codex","conversations":1}],"days":[{"day":"2026-12-11","messages":3}]},
+        "loose":[{"id":"loose","platform":"claude","title":"未关联"}],
+        "snapshots":[{"id":1,"count":1,"createdAt":"2026-12-11T02:00:00Z","goal":"继续核对"}]
+    }`
+	if err := json.Unmarshal([]byte(board), &r.board); err != nil {
+		t.Fatal(err)
+	}
+	r.tab, r.project = "全部", r.board.Project
+	r.entries = map[string]*relayEntry{}
+	for _, e := range r.board.Entries {
+		e.Source = r.board.Conversations[0]
+		e.Source.Project = r.project
+		r.entries[e.Stamp] = e
+	}
+	r.selected = []string{"a"}
+	r.privacy = map[string]bool{"sources": true}
+	r.composed = &relayOutput{Value: "项目接力", Lines: []string{"项目接力", "出处"}, Origins: map[int]string{1: "a"}}
+	r.rebuild()
+	return m
+}
+
+func TestRelayEvidenceAndReview(t *testing.T) {
+	m := relayFixture(t)
+	r := &m.relayState
+	e := r.entries["a"]
+	d := detail{summary: summary{ID: e.ConversationID}, Messages: []message{{ID: e.ID, Role: e.Role, Content: e.Content}}}
+	if !e.matches(d) {
+		t.Fatal("定位应复用核对过的原文")
+	}
+	d.Messages[0].Content = "已被替换"
+	if e.matches(d) {
+		t.Fatal("同序号、同 ID 但正文变化的引用不能定位")
+	}
+	if len(r.items) != 3 || len(r.rules) != 1 {
+		t.Fatal("已替代项应从动态排除，保留可确认的用户要求")
+	}
+	r.tab = "上次之后"
+	r.rebuild()
+	if !slices.Equal(r.items, []*relayEntry{r.entries["d"], r.entries["c"], r.entries["a"]}) {
+		t.Fatal("应包含替代记录、再次标记和晚到的原文")
+	}
+	r.tab, r.query, r.board.Search.Query = "全部", "配置", "配置"
+	r.board.Search.Order = []string{"a", "b", "c"}
+	r.rebuild()
+	if !slices.Equal(r.items, []*relayEntry{r.entries["a"], r.entries["b"]}) {
+		t.Fatal("未保留后端相关度或混入已替代的证据")
+	}
+	r.memoryFilter = "skill"
+	rows, counts := r.memories()
+	if len(rows) != 1 || rows[0].Stamp != "b" || counts[""] != 2 {
+		t.Fatal("记忆概览不能混入自动建议和已替代记录")
+	}
+	r.board.Proposals = append(r.board.Proposals, relayProposal{ID: "one", Stamp: "a"}, relayProposal{ID: "two", Stamp: "a"})
+	r.checked = map[string]bool{"one": true, "two": true}
+	if _, available, conflict := r.reviewSelection(); len(available) != 0 || !conflict {
+		t.Fatal("同一原文的冲突项不能批量通过")
+	}
+	delete(r.checked, "two")
+	if _, _, conflict := r.reviewSelection(); conflict {
+		t.Fatal("冲突项应可逐条核对")
+	}
+}
+
+func TestRelaySourceTitleSearch(t *testing.T) {
+	m := relayFixture(t)
+	r := &m.relayState
+	prefix := strings.Repeat("同一项目的较长对话标题", 16)
+	r.board.Loose = []relayConversation{
+		{ID: "first", Platform: "codex", Title: prefix + "记录  Alpha"},
+		{ID: "second", Platform: "codex", Title: prefix + "记录\nBeta"},
+	}
+	r.linkQuery = "记录   beta"
+	choices, titles := m.relayLinkChoices()
+	if !slices.Equal(choices, []string{"second"}) || !strings.HasSuffix(titles["second"], prefix+"记录 Beta") {
+		t.Fatal("待关联来源必须按完整标题匹配，保留相同前缀后的内容")
+	}
+}
+
+func TestRelayEditedDraftGuard(t *testing.T) {
+	m := relayFixture(t)
+	r := &m.relayState
+	m.pending = map[int64]callback{}
+	m.requests = make(chan []byte, 8)
+	r.hasDraft, r.draftBase, r.draft = true, r.composed.Value, "保留这段手写结论"
+	r.selected = []string{"a", "b"}
+	// 离屏环境不提交原生确认，自动版下也不能提前改动选择、预览或发出写请求。
+	before := r.composed
+	m.relayToggle("a")
+	m.relayPick(nil)
+	m.relayMark(r.entries["a"], "decision", "已确认")
+	m.relayRestore(map[string]any{"type": "read", "snapshot": 1})
+	if !r.editedDraft() || !slices.Equal(r.selected, []string{"a", "b"}) || r.composed != before || len(m.requests) != 0 {
+		t.Fatal("确认前不应更换原文或丢弃手写稿")
+	}
+	m.relayLoad(map[string]any{"type": "review", "ids": []string{"candidate"}, "approve": false})
+	if !r.writing {
+		t.Fatal("忽略候选不改变记忆，无需丢弃手写稿")
+	}
+	raw, err := json.Marshal(r.board)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.dispatch(packet{ID: m.nextID, Result: raw})
+	if r.writing || !r.editedDraft() || r.draft != "保留这段手写结论" {
+		t.Fatal("忽略候选后应保留编辑")
+	}
+	r.draft = r.draftBase
+	m.relayToggle("a")
+	if r.hasDraft || !slices.Equal(r.selected, []string{"b"}) || r.composed != nil {
+		t.Fatal("恢复原稿后应允许重新选择并清空旧预览")
+	}
+}
+
+func TestRelayStaleDraftInvalidation(t *testing.T) {
+	m := relayFixture(t)
+	r := &m.relayState
+	r.manual, r.hasDraft, r.draft = true, true, "旧手稿"
+	r.selected = []string{"a", "b", "c"}
+	r.entries["a"].Stamp = "new-version"
+	r.entries["b"].Source.Project = "/other"
+	m.relayApply(r.board, map[string]any{"type": "read"}, false)
+	if len(r.selected) != 0 || r.manual || r.hasDraft || r.draft != "" || r.composed != nil {
+		t.Fatal("已变更、跨项目或已被替代的来源不能沿用手写稿或复制预览")
+	}
+}
+
+// 使用 Viva 的离屏驱动验证最小窗口，覆盖未绑定原生控件身份等编译期无法发现的异常。
+func TestRelayNativePanels(t *testing.T) {
+	for _, panel := range []string{"", "review", "edit", "overview", "privacy", "links", "skill", "history", "digest", "replace"} {
+		t.Run("relay-"+panel, func(t *testing.T) {
+			m := relayFixture(t)
+			r := &m.relayState
+			r.panel, r.editStamp, r.editKind = panel, "d", "decision"
+			r.output = *r.composed
+			page := ui.NewPage(ui.PageConfig{View: func() { ui.Row().Fill().Children(m.relayPage) }})
+			driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 760, Height: 610}), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer driver.Close()
+			for _, hit := range driver.Snapshot().Hits {
+				if !hit.IsLabel && !hit.Backdrop && hit.Label != "" && (hit.Bounds.X < 0 || hit.Bounds.X+hit.Bounds.Width > 761) {
+					t.Errorf("接力控件 %q 超出窗口 %#v", hit.Label, hit.Bounds)
+				}
+			}
+		})
+	}
+}
+
+func TestRelayCompactActions(t *testing.T) {
+	// 最小窗口扣除展开的侧栏和顶部提示，长原文不应挤出主要操作。
+	for _, tt := range []struct {
+		state   string
+		actions []string
+	}{
+		{"empty", []string{"关联对话", "导入到记忆坞"}},
+		{"links", []string{"查找对话", "关联到此项目"}},
+		{"manual", []string{"交接目标", "手写稿", "目录", "出处", "逐条检查", "复制交接稿"}},
+		{"edit", []string{"记忆摘要", "取消", "确认记忆"}},
+		{"skill", []string{"复制", "保存 SKILL.md"}},
+		{"digest", []string{"复制", "保存 项目复盘.md"}},
+	} {
+		t.Run(tt.state, func(t *testing.T) {
+			m := relayFixture(t)
+			r := &m.relayState
+			long := strings.Repeat("长项目名称和原文需要在窗口内阅读。", 180)
+			r.board.Projects[0].Key = "/" + long
+			r.project = r.board.Projects[0].Key
+			switch tt.state {
+			case "empty":
+				*r = relayState{}
+			case "links":
+				r.panel, r.looseID = "links", r.board.Loose[0].ID
+				r.board.Loose[0].Title = long
+			case "manual":
+				r.manual, r.hasDraft, r.draft = true, true, long
+				r.composed.Value, r.composed.Counts.Secrets = long, 20
+				r.errorText = long
+			case "edit":
+				r.panel, r.editStamp, r.editKind = "edit", "d", "decision"
+				r.entries["d"].Content = long
+			default:
+				r.panel, r.output.Value = tt.state, long
+			}
+			page := ui.NewPage(ui.PageConfig{View: func() { ui.Row().Fill().Children(m.relayPage) }})
+			driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 760, Height: 570}), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer driver.Close()
+			counts := map[string]int{}
+			for _, hit := range driver.Snapshot().Hits {
+				if hit.IsLabel || hit.Backdrop || !slices.Contains(tt.actions, hit.Label) {
+					continue
+				}
+				b := hit.Bounds
+				counts[hit.Label]++
+				if b.Width <= 0 || b.Height <= 0 || b.X < 0 || b.Y < 0 || b.X+b.Width > 761 || b.Y+b.Height > 571 {
+					t.Errorf("接力控件 %q 被遮挡 %#v", hit.Label, b)
+				}
+			}
+			for _, label := range tt.actions {
+				if counts[label] != 1 {
+					t.Errorf("预期一个可用控件 %q，实际 %d 个", label, counts[label])
+				}
+			}
+		})
+	}
+}
+
+func TestRelayNavigationAndCancel(t *testing.T) {
+	m := relayFixture(t)
+	r := &m.relayState
+	m.pending = map[int64]callback{}
+	m.requests = make(chan []byte, 8)
+	page := ui.NewPage(ui.PageConfig{View: func() { ui.Row().Fill().Children(m.relayPage) }})
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 940, Height: 780}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+	click := func(label string) {
+		t.Helper()
+		for _, hit := range driver.Snapshot().Hits {
+			if hit.Label == label && !hit.IsLabel && !hit.Backdrop {
+				rect := hit.Bounds
+				if err := driver.Click(rect.X+rect.Width/2, rect.Y+rect.Height/2); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+		}
+		t.Fatalf("未找到接力控件 %q", label)
+	}
+	click("含历史")
+	if len(r.items) != 4 {
+		t.Fatal("切换到历史列表应能找到已替代项")
+	}
+	click("记忆概览")
+	if r.panel != "overview" {
+		t.Fatal("未进入记忆概览")
+	}
+	click("返回")
+	if r.panel != "" {
+		t.Fatal("未返回接力主视图")
+	}
+	r.hasDraft, r.draftBase, r.draft = true, r.composed.Value, "手写稿"
+	click("目录")
+	if r.privacy["paths"] || r.composed == nil || !r.editedDraft() {
+		t.Fatal("未确认时不得改变隐私选项或清除手写稿")
+	}
+	r.draft = r.draftBase
+	click("目录")
+	if !r.privacy["paths"] || r.composed != nil {
+		t.Fatal("隐私选项生效前应停用旧预览")
+	}
+	click("刷新")
+	id := r.read
+	if id == 0 || !r.busy {
+		t.Fatal("未发出刷新请求")
+	}
+	m.relayLeave()
+	m.dispatch(packet{ID: id, Error: "检索已取消"})
+	if r.errorText != "" || r.entries != nil || r.composed != nil || r.busy {
+		t.Fatal("离开项目后旧请求仍能覆盖状态")
+	}
+}
+
+func TestRelayLeaveWhileSaving(t *testing.T) {
+	m := relayFixture(t)
+	m.pending = map[int64]callback{}
+	m.requests = make(chan []byte, 4)
+	m.relayCommit()
+	id := m.nextID
+	m.relayLeave()
+	m.pane = ""
+	if len(m.requests) != 1 || !m.relayState.writing {
+		t.Fatal("离开不能取消已提交的保存操作")
+	}
+	m.dispatch(packet{ID: id, Result: json.RawMessage(`{}`)})
+	if len(m.requests) != 2 || m.relayState.writing {
+		t.Fatal("提交后未释放接力缓存")
+	}
+	<-m.requests
+	var release struct {
+		Method string
+		Args   []struct{ Type string }
+	}
+	if json.Unmarshal(<-m.requests, &release) != nil || release.Method != "relayNative" || len(release.Args) != 1 || release.Args[0].Type != "leave" {
+		t.Fatal("提交后应通知后端丢弃原文缓存")
+	}
+}

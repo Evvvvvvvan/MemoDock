@@ -1,0 +1,242 @@
+.memory-overview {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-canvas);
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+
+.memory-overview > header,
+.memory-overview h3,
+.memory-preview footer,
+.memory-jump > span,
+.memory-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.memory-overview > header {
+  min-height: 54px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.relay.wide .memory-overview > header {
+  padding-left: 84px;
+}
+
+.memory-overview h2 {
+  margin: 0 0 0 8px;
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.memory-overview > header > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-secondary);
+}
+
+.memory-scroll,
+.memory-preview {
+  flex: 1;
+  overflow: auto;
+  padding: 22px max(22px, (100% - 880px) / 2);
+}
+
+.memory-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px;
+  margin-bottom: 16px;
+}
+
+.memory-overview h3 {
+  font-size: 14px;
+  margin: 0 0 12px;
+}
+
+.memory-overview h3 span,
+.memory-jump > span,
+.memory-preview p,
+.memory-preview footer,
+.memory-empty {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.memory-overview h3 span {
+  margin-left: auto;
+}
+
+.memory-model {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 0;
+  border-block: 1px solid var(--border-hairline);
+}
+
+.memory-model h3 { margin: 0 0 5px; }
+.memory-model p { margin: 2px 0; font-size: 12px; color: var(--text-secondary); }
+.memory-model p[role=alert] { color: var(--danger); }
+
+.memory-sources {
+  max-height: 116px;
+  overflow: auto;
+}
+
+.memory-source {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 28% 36px;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.memory-source > span:last-child {
+  text-align: right;
+  padding-right: 5px;
+}
+
+.memory-source meter {
+  width: 100%;
+}
+
+.memory-source meter::-webkit-meter-bar {
+  background: var(--bg-subtle);
+  border: none;
+}
+
+.memory-source meter::-webkit-meter-optimum-value {
+  background: var(--accent);
+}
+
+.memory-days {
+  display: flex;
+  gap: 4px;
+  height: 108px;
+  font-size: 11.5px;
+}
+
+.memory-days > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: end;
+  gap: 6px;
+}
+
+.memory-days i {
+  width: 52%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.memory-days time {
+  color: var(--text-tertiary);
+}
+
+.memory-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 12px 0;
+  border-block: 1px solid var(--border-hairline);
+  position: sticky;
+  top: 0;
+  background: var(--bg-canvas);
+}
+
+.memory-filters button,
+.memory-jump {
+  background: transparent;
+  border: none;
+  text-align: left;
+}
+
+.memory-overview .memory-filters button {
+  color: var(--text-secondary);
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+}
+
+.memory-filters button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.memory-item {
+  border-bottom: 1px solid var(--border-hairline);
+  padding-right: 6px;
+}
+
+.memory-overview .memory-jump {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  padding: 12px 5px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.memory-jump:hover,
+.memory-filters button:hover {
+  color: var(--accent-text);
+}
+
+.memory-jump > span {
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.memory-preview {
+  display: flex;
+  flex-direction: column;
+}
+
+.memory-preview p {
+  margin: 0;
+}
+
+.memory-preview p svg {
+  vertical-align: middle;
+  color: var(--accent);
+}
+
+.memory-preview pre {
+  flex: 1;
+  overflow: auto;
+  padding: 18px;
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12.5px/1.7 var(--font-mono);
+  background: var(--bg-code);
+  border-radius: var(--radius-md);
+}
+
+.memory-preview footer span {
+  margin-right: auto;
+}
+
+@container (max-width: 620px) {
+  .memory-stats {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+
+  .memory-filters,
+  .memory-preview footer {
+    flex-wrap: wrap;
+  }
+}

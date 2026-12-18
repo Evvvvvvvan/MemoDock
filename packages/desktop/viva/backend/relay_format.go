@@ -1,0 +1,283 @@
+package backend
+
+import (
+	"errors"
+	"fmt"
+	stdmaps "maps"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf16"
+	"unicode/utf8"
+)
+
+var memoryLabels = map[string]string{
+	"decision": "已决定", "verified": "已验证", "pending": "待验证", "next": "下一步",
+	"fact": "项目事实", "rule": "经验规则", "skill": "操作步骤", "note": "原文",
+}
+
+func maskSecrets(text string) (string, int) {
+	n := 0
+	hide := func(string) string { n++; return "〔已遮盖〕" }
+	for _, pattern := range []string{
+		`(?s)-----BEGIN [^\r\n-]*PRIVATE KEY-----.*?(?:-----END [^\r\n-]*PRIVATE KEY-----|$)`,
+		`(?i)(?:\b(?:bearer\s+|(?:[a-z0-9_-]*[_-])?(?:api[_-]?key|access[_-]?token|token|authorization|password|secret)["']?\s*[:=]\s*["']?(?:bearer\s+|basic\s+)?)|(?:密钥|令牌|密码|口令)\s*[:：=]\s*)[^\s"'，,;；}]+`,
+		`\b(?:sk-|ghp_|github_pat_|xox[baprs]-|AKIA)[\w-]{12,}`,
+	} {
+		text = memoryRE(pattern).ReplaceAllStringFunc(text, hide)
+	}
+	if !strings.Contains(text, "://") || !strings.Contains(text, "@") {
+		return text, n
+	}
+	text = memoryRE(`(?i)[a-z][\w+.-]*://[^/\s@]+:[^/\s@]+@`).ReplaceAllStringFunc(text, func(v string) string { return v[:strings.Index(v, "://")+3] + hide("") + "@" })
+	return text, n
+}
+
+func scrubMemory(text string, opt M, project string, files []string) (string, map[string]int) {
+	v, n := maskSecrets(text)
+	counts := map[string]int{"paths": 0, "links": 0, "files": 0, "secrets": n}
+	if !truth(opt["thinking"]) && strings.Contains(v, "<") {
+		for _, tag := range []string{"think", "thinking", "analysis"} {
+			v = memoryRE(`(?is)<`+tag+`\b[^>]*>.*?(?:</`+tag+`>|$)`).ReplaceAllString(v, "〔思考过程〕")
+		}
+	}
+	for _, f := range memoryUnique(files) {
+		counts["files"] += strings.Count(v, f)
+		if !truth(opt["files"]) {
+			v = strings.ReplaceAll(v, f, "〔附件〕")
+		}
+	}
+	if !truth(opt["paths"]) && project != "" && strings.Contains(v, project) {
+		counts["paths"] += strings.Count(v, project)
+		v = memoryRE(`〔项目目录〕(?:/[^\s"'\x60<>()，。；、\]]+)?`).ReplaceAllString(strings.ReplaceAll(v, project, "〔项目目录〕"), "〔项目目录〕")
+	}
+	if !strings.ContainsAny(v, "/\\wW") {
+		return v, counts
+	}
+	v = memoryRE(`(?i)(?:[a-z][a-z0-9+.-]+://|www\.)[^\s<>"'）)，。；、\]]+|\b[a-z]:[\\/][^\s"'\x60<>()，。；、\]]+|(?:~/|/(?:Users|home|var|private|tmp|opt|Volumes|etc|root|mnt|usr|srv|Applications|Library|data|workspace)/)[^\s"'\x60<>()，。；、\]]+`).ReplaceAllStringFunc(v, func(match string) string {
+		key, label := "paths", "〔目录〕"
+		if memoryMatch(`(?i)^(?:[a-z][a-z0-9+.-]+://|www\.)`, match) && !strings.HasPrefix(strings.ToLower(match), "file:") {
+			key, label = "links", "〔链接〕"
+		}
+		counts[key]++
+		if truth(opt[key]) {
+			return match
+		}
+		return label
+	})
+	return v, counts
+}
+
+func memoryClip(text string, limit int) string {
+	if memoryLen(text) <= limit {
+		return text
+	}
+	const marker = "\n…（中间已截断）…\n"
+	left := limit - memoryLen(marker)
+	if left <= 0 {
+		return "…"
+	}
+	i := len(text)
+	for n := left / 2; n > 0; {
+		r, size := utf8.DecodeLastRuneInString(text[:i])
+		n -= utf16.RuneLen(r)
+		if n >= 0 {
+			i -= size
+		}
+	}
+	return storeClip(text, (left+1)/2) + marker + text[i:]
+}
+
+func memoryTime(value, layout string) string {
+	d, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return "时间未知"
+	}
+	return d.Local().Format(layout)
+}
+
+func memoryBody(e M) string {
+	if s := str(e["summary"]); s != "" {
+		return s
+	}
+	return str(e["content"])
+}
+
+func composeMemory(project string, items []M, req M) M {
+	opt := obj(req["privacy"])
+	if typed, ok := req["privacy"].(map[string]bool); ok {
+		opt = M{}
+		for k, v := range typed {
+			opt[k] = v
+		}
+	}
+	files := []string{}
+	for _, e := range items {
+		files = append(files, texts(e["files"])...)
+	}
+	counts := map[string]int{"paths": 0, "files": len(files), "thinking": 0, "links": 0, "secrets": 0, "truncated": 0}
+	clean := func(s string) string {
+		v, c := scrubMemory(s, opt, project, files)
+		for k, n := range c {
+			counts[k] += n
+		}
+		return v
+	}
+	origins := map[int]string{}
+	lines := []string{"项目接力 · " + clean(filepath.Base(project)), "历史摘录仅供参考。先核对当前代码和验证结果，再按本次要求继续。"}
+	if goal := strings.TrimSpace(str(req["goal"])); goal != "" {
+		lines = append(lines, "目标　"+clean(goal))
+	}
+	if truth(opt["paths"]) {
+		lines = append(lines, clean(project))
+	} else {
+		counts["paths"]++
+	}
+	budget := min(2400, 14000/max(1, len(items)))
+	for _, k := range []string{"decision", "verified", "pending", "next", "fact", "rule", "skill", "note"} {
+		group := []M{}
+		for _, e := range items {
+			if e["kind"] == k {
+				group = append(group, e)
+			}
+		}
+		if len(group) == 0 {
+			continue
+		}
+		sort.SliceStable(group, func(i, j int) bool { return str(group[i]["createdAt"]) < str(group[j]["createdAt"]) })
+		label := memoryLabels[k]
+		if k == "note" {
+			label = "历史发言 · 未核实"
+		}
+		lines = append(lines, "", "【"+label+"】")
+		for _, e := range group {
+			source := obj(e["source"])
+			parts := []string{memoryBody(e)}
+			if v := str(e["thinking"]); v != "" {
+				counts["thinking"]++
+				if truth(opt["thinking"]) {
+					parts = append(parts, "思考过程　"+v)
+				}
+			}
+			if f := texts(e["files"]); truth(opt["files"]) && len(f) > 0 {
+				parts = append(parts, "附件　"+strings.Join(f, "、"))
+			}
+			if u := str(source["url"]); u != "" {
+				if truth(opt["links"]) {
+					parts = append(parts, u)
+				} else {
+					counts["links"]++
+				}
+			}
+			body := clean(strings.Join(parts, "\n"))
+			if memoryLen(body) > budget {
+				counts["truncated"]++
+			}
+			if opt == nil || truth(opt["sources"]) {
+				origins[len(lines)] = str(e["stamp"])
+				id := str(e["conversationId"])
+				lines = append(lines, fmt.Sprintf("[%s · %s · %s · %s · 第%d条]", platformName(str(source["platform"])), roleName(str(e["role"])), memoryTime(str(e["createdAt"]), "2006/1/2"), id[max(0, len(id)-7):], integer(e["seq"])+1))
+			}
+			lines = append(lines, "> "+strings.ReplaceAll(memoryClip(body, budget), "\n", "\n> "))
+		}
+	}
+	v := strings.Join(lines, "\n")
+	if draft, ok := req["draft"].(string); ok {
+		v = clean(draft)
+		lines = []string{}
+	}
+	return M{"value": v, "counts": counts, "lines": lines, "origins": origins}
+}
+
+func recentMemory(entries []M) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, e := range entries {
+		key := str(obj(e["source"])["platform"]) + str(e["role"])
+		body := strings.TrimSpace(str(e["content"]))
+		if truth(e["retiredBy"]) || body == "" || seen[key] || seen[body] || e["role"] == "system" {
+			continue
+		}
+		seen[key], seen[body] = true, true
+		out = append(out, str(e["stamp"]))
+		if len(out) == 6 {
+			break
+		}
+	}
+	return out
+}
+
+// 只向接力页传递展示字段，附件名与思考过程按本次隐私选项在本地组合。
+func decorateMemory(entries []M, board M) {
+	items := make([]M, 0, len(entries))
+	suggestions := suggestRecent(entries, nil)
+	for _, e := range entries {
+		row := stdmaps.Clone(e)
+		delete(row, "files")
+		delete(row, "thinking")
+		row["suggestion"] = suggestions[str(e["stamp"])]
+		row["masked"] = ""
+		if truth(e["summary"]) {
+			row["masked"], _ = scrubMemory(str(e["summary"]), nil, str(board["project"]), texts(e["files"]))
+		}
+		items = append(items, row)
+	}
+	board["entries"], board["recent"] = items, recentMemory(entries)
+}
+
+func (r *Memory) Native(req M) (any, error) {
+	op, project := str(req["type"]), str(req["project"])
+	r.mu.Lock()
+	if op == "leave" {
+		r.search++
+		r.project = ""
+		r.current = nil
+		r.mu.Unlock()
+		return true, nil
+	}
+	current, active := r.current, r.project
+	r.mu.Unlock()
+	if current == nil || active != project || project == "" || array(req["stamps"]) == nil {
+		return nil, errors.New("项目已切换，请刷新后重试")
+	}
+	entries := []M{}
+	for _, stamp := range texts(req["stamps"]) {
+		e := current[stamp]
+		if obj(e["source"])["project"] != project || truth(e["retiredBy"]) && op != "digest" && op != "recent" {
+			return nil, errors.New("原文已变化，请刷新后重新选择")
+		}
+		entries = append(entries, e)
+	}
+	switch op {
+	case "recent":
+		return recentMemory(entries), nil
+	case "digest":
+		return M{"value": formatDigest(project, entries, str(req["title"]))}, nil
+	case "compose":
+		result := composeMemory(project, entries, req)
+		checks := M{}
+		for _, e := range entries {
+			checks[str(e["stamp"])] = composeMemory(project, []M{e}, M{"privacy": req["privacy"]})["counts"]
+		}
+		result["checks"] = checks
+		return result, nil
+	case "prepare", "skill":
+		if len(entries) == 0 {
+			return nil, errors.New("请重新选择原文")
+		}
+		e := entries[0]
+		if op == "prepare" {
+			v, _ := scrubMemory(str(e["content"]), nil, project, texts(e["files"]))
+			return M{"value": storeClip(v, 2000)}, nil
+		}
+		if e["kind"] != "skill" || !truth(e["summary"]) || !truth(e["changedAt"]) || e["changedAt"] != req["changedAt"] {
+			return nil, errors.New("请重新核对已确认的操作步骤")
+		}
+		v, counts := scrubMemory(str(e["summary"]), nil, project, texts(e["files"]))
+		description := jsonText("当用户明确要求复用以下项目步骤时使用。" + storeClip(strings.SplitN(v, "\n", 2)[0], 100))
+		text := "---\nname: memodock-steps-" + storeClip(str(e["stamp"]), 10) + "\ndescription: " + description + "\n---\n\n# 项目操作步骤\n\n先核对当前项目和操作权限，再根据本次任务使用以下步骤。\n\n" + v + "\n"
+		return M{"value": text, "counts": counts}, nil
+	}
+	return nil, errors.New("未知的项目接力请求")
+}

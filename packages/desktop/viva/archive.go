@@ -1,0 +1,465 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"memodock/desktop/backend"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+)
+
+const pageSize = 32
+
+type platform struct{ ID, Name, Category string }
+type summary struct {
+	ID, Title, Platform, Preview, Snippet, UpdatedAt, SyncedAt string
+	URL, WorkspaceCwd, Model, CreatedAt                        string
+	Tags                                                       []string
+	Starred                                                    bool
+	MessageCount, AttachmentCount                              int
+}
+type message struct {
+	ID, Role, Content, Thinking, CreatedAt string
+	Seq                                    int
+	Attachments                            []json.RawMessage
+}
+type detail struct {
+	summary
+	Messages []message
+}
+type tagSummary struct {
+	Tag   string
+	Count int
+}
+type stats struct {
+	TotalConversations, StarredCount, TotalAttachments int
+	ByPlatform                                         map[string]int
+}
+
+type model struct {
+	language string
+	readerState
+	relayState
+	adminState
+	toolState
+	pane, back, assets, toast string
+	clearToast                func()
+	nextID                    int64
+	pending                   map[int64]callback
+	configID                  int
+	ctx                       context.Context
+	client                    *http.Client
+	service                   serviceInfo
+	requests                  chan []byte
+	connected                 chan struct{}
+
+	application       *app.Application
+	delivery          *app.Delivery
+	window            *app.Window
+	wake              app.Invalidator
+	palette           ui.Theme
+	icons             map[string]gfx.Bitmap
+	windowIcon        app.WindowIcon
+	platforms         []platform
+	zoom              int
+	compact           bool
+	folded, showEmpty [4]bool
+	tags              []tagSummary
+
+	sidebarSplit, listSplit ui.SplitterState
+	layout                  desktopLayout
+
+	stats                               stats
+	status, query, filter               string
+	starred, syncing, loading, starring bool
+	rows                                []summary
+	offset, total                       int
+	selected, locateMessage             string
+	reader                              detail
+
+	delaySearch, delayRefresh     func()
+	stopSearch, stopRead          context.CancelFunc
+	generation, readID, refreshID int
+}
+
+func (m *model) loadAssets() error {
+	m.platforms = nil
+	for _, category := range []string{"agent", "web", "other"} {
+		for _, p := range backend.Platforms() {
+			if p["category"] == category {
+				m.platforms = append(m.platforms, platform{ID: p["id"].(string), Name: p["name"].(string), Category: category})
+			}
+		}
+	}
+	m.icons = map[string]gfx.Bitmap{}
+	for _, p := range m.platforms {
+		if p.ID == "custom" {
+			continue
+		}
+		pixels, err := os.ReadFile(filepath.Join(m.assets, "platforms", p.ID+".bgra"))
+		if err != nil || len(pixels) != 40*40*4 {
+			return fmt.Errorf(tr("无法读取平台图标 %s"), p.Name)
+		}
+		m.icons[p.ID] = gfx.Bitmap{ID: uint64(len(m.icons) + 1), Pix: pixels, Width: 40, Height: 40, Stride: 160}
+	}
+	logo := filepath.Join(m.assets, "..", logoFilename)
+	if filepath.Base(m.assets) == "native-assets" {
+		logo = filepath.Join(m.assets, "..", "..", "assets", "icon.png")
+	}
+	if err := m.loadLogo(logo); err != nil {
+		return err
+	}
+	m.loadSymbols()
+	return nil
+}
+
+func (m *model) loadSymbols() {
+	for _, name := range []string{
+		"number", "tray.full", "star", "paperclip", "arrow.triangle.branch", "person.crop.circle.fill",
+		"externaldrive", "square.and.arrow.down", "point.3.connected.trianglepath.dotted", "gearshape", "arrow.triangle.2.circlepath",
+	} {
+		m.icons[name] = imageBitmap("symbol:"+name, uint64(len(m.icons)+1), 40)
+	}
+	for _, name := range []string{
+		"externaldrive", "square.and.arrow.down", "point.3.connected.trianglepath.dotted", "gearshape",
+		"sidebar.left", "chevron.left", "chevron.right", "chevron.down", "chevron.up", "command",
+		"magnifyingglass", "xmark.circle.fill", "line.3.horizontal.decrease.circle", "checkmark.circle",
+		"list.bullet", "doc.on.doc", "ellipsis", "star", "star.fill", "arrow.triangle.branch",
+		"arrow.up.left.and.arrow.down.right", "arrow.down.right.and.arrow.up.left", "arrow.up.to.line",
+	} {
+		m.icons["tool:"+name] = imageBitmap("symbol:"+name, uint64(len(m.icons)+1), 40)
+	}
+}
+
+func (m *model) sync() {
+	if !m.syncing {
+		m.syncing = true
+		m.invoke(-1, "triggerSyncFromTray")
+	}
+}
+
+func (m *model) refreshSoon() {
+	if m.delayRefresh != nil {
+		m.delayRefresh()
+	}
+	m.delayRefresh = m.application.PostAfter(220*time.Millisecond, m.refresh)
+}
+
+func (m *model) refreshConfig() {
+	m.configID++
+	rev := m.configID
+	go func() {
+		var cfg struct{ Config json.RawMessage }
+		if m.request(m.ctx, "GET", "/api/config", &cfg) == nil {
+			m.post(func() {
+				if rev == m.configID {
+					m.applyConfig(cfg.Config)
+				}
+			})
+		}
+	}()
+}
+
+func (m *model) refresh() {
+	if m.pane == "attachments" {
+		m.attachSearch(m.attachOffset)
+	}
+	m.refreshID++
+	rev := m.refreshID
+	var tags struct{ Tags []tagSummary }
+	m.api("GET", "/api/tags", nil, &tags, func(err error) {
+		if rev == m.refreshID && err == nil {
+			m.tags = tags.Tags
+		}
+	})
+	go func() {
+		var data struct{ Stats stats }
+		err := m.request(m.ctx, "GET", "/api/stats", &data)
+		m.post(func() {
+			if rev != m.refreshID {
+				return
+			}
+			if err == nil {
+				m.stats = data.Stats
+			} else {
+				m.status = tr("统计暂不可用")
+			}
+		})
+	}()
+	// 同步可能把正在阅读的会话推到另一页，主动搜索和翻页仍以用户操作为准。
+	if !m.loading && m.service.Port != 0 && m.selected != "" && m.back == "" &&
+		m.query == "" && m.filter == "" && !m.starred && m.manage.tag == "" && m.manage.timeRange == "" {
+		id, generation := m.selected, m.generation
+		m.backend("conversationPosition", []any{id}, nil, func(raw json.RawMessage, err error) {
+			if rev != m.refreshID || generation != m.generation || id != m.selected {
+				return
+			}
+			var position int
+			if err == nil {
+				err = json.Unmarshal(raw, &position)
+			}
+			if err != nil {
+				m.fail(err)
+				return
+			}
+			if position >= 0 && position/pageSize*pageSize != m.offset {
+				m.revealRow = id
+				m.search(position/pageSize*pageSize, false)
+				return
+			}
+			m.search(m.offset, false)
+		})
+		return
+	}
+	m.search(m.offset, false)
+}
+
+func (m *model) applyConfig(raw []byte) {
+	m.configID++
+	config := m.service.preferences
+	if json.Unmarshal(raw, &config) == nil {
+		m.service.AutoSyncAgents = config.AutoSyncAgents
+		if config.Theme != m.service.Theme {
+			m.setTheme(config.Theme)
+		}
+	}
+}
+
+func (m *model) setTheme(value string) bool {
+	var appearance app.Appearance
+	switch value {
+	case "system":
+		appearance = app.AppearanceUnknown
+	case "light":
+		appearance = app.AppearanceLight
+	case "dark":
+		appearance = app.AppearanceDark
+	default:
+		return false
+	}
+	m.service.Theme = value
+	app.SetNativeAppearance(appearance)
+	if appearance == app.AppearanceUnknown {
+		appearance = app.SystemAppearance()
+	}
+	m.palette = ui.LightTheme().WithPrimary(ui.RGB(39, 100, 220), ui.RGB(255, 255, 255))
+	t := &m.palette
+	t.Foreground = ui.RGB(29, 38, 55)
+	t.Muted = ui.RGB(244, 246, 250)
+	t.MutedForeground = ui.RGB(100, 113, 134)
+	t.Hover = ui.RGB(233, 238, 246)
+	t.Border = ui.RGB(226, 231, 239)
+	t.Selection = ui.RGB(222, 234, 255)
+	t.Info = ui.RGB(24, 87, 196)
+	if appearance == app.AppearanceDark {
+		m.palette = ui.DarkTheme().WithPrimary(ui.RGB(46, 103, 214), ui.RGB(255, 255, 255))
+		t.Background = ui.RGB(27, 30, 37)
+		t.Foreground = ui.RGB(231, 235, 242)
+		t.Muted = ui.RGB(36, 41, 51)
+		t.MutedForeground = ui.RGB(164, 176, 196)
+		t.Hover = ui.RGB(47, 54, 66)
+		t.Border = ui.RGB(55, 62, 76)
+		t.Selection = ui.RGB(39, 65, 106)
+		t.Info = ui.RGB(137, 188, 255)
+	}
+	t.Ring = t.Info
+	t.SelectionForeground = t.Foreground
+	// 工具按钮使用主题色，平台标识保留原图。系统符号位图为预乘透明度的BGRA。
+	for key, icon := range m.icons {
+		if !strings.HasPrefix(key, "tool:") {
+			continue
+		}
+		color := t.MutedForeground
+		if key == "tool:star.fill" {
+			color = ui.RGB(244, 165, 29)
+		}
+		for i := 0; i < len(icon.Pix); i += 4 {
+			alpha := float32(icon.Pix[i+3])
+			icon.Pix[i] = byte(color.Blue * alpha)
+			icon.Pix[i+1] = byte(color.Green * alpha)
+			icon.Pix[i+2] = byte(color.Red * alpha)
+		}
+		icon.Version++
+		m.icons[key] = icon
+	}
+	return true
+}
+
+func (m *model) choose(filter string, starred bool) {
+	m.leavePane()
+	m.wideReading = false
+	m.resetFilters()
+	m.filter, m.starred = filter, starred
+	m.search(0, false)
+}
+
+// 主动浏览列表时解除跳转到证据原文的固定状态，后台刷新仍保留定位。
+func (m *model) searchList(offset int, debounce bool) {
+	m.back = ""
+	m.search(offset, debounce)
+}
+
+// 输入、换页和切换来源共用一条检索序列，慢响应不得替换新选择。
+func (m *model) search(offset int, debounce bool) {
+	if m.delaySearch != nil {
+		m.delaySearch()
+		m.delaySearch = nil
+	}
+	if m.stopSearch != nil {
+		m.stopSearch()
+	}
+	m.generation++
+	generation := m.generation
+	m.loading = true
+	m.offset = offset
+	params := url.Values{"limit": {strconv.Itoa(pageSize)}, "offset": {strconv.Itoa(offset)}}
+	if q := strings.TrimSpace(m.query); q != "" {
+		params.Set("q", q)
+	}
+	if m.filter != "" {
+		params.Set("platform", m.filter)
+	}
+	if m.starred {
+		params.Set("starred", "true")
+	}
+	m.extraFilters(params)
+	run := func() {
+		ctx, cancel := context.WithCancel(m.ctx)
+		m.stopSearch = cancel
+		go func() {
+			var list struct {
+				Total int
+				Items []summary
+			}
+			err := m.request(ctx, "GET", "/api/conversations?"+params.Encode(), &list)
+			m.post(func() {
+				if generation != m.generation {
+					return
+				}
+				m.loading = false
+				if err != nil {
+					m.status = tr("读取失败，请刷新重试")
+					return
+				}
+				if len(list.Items) == 0 && offset > 0 {
+					m.search(0, false)
+					return
+				}
+				m.rows, m.total = list.Items, list.Total
+				idx := slices.IndexFunc(m.rows, func(row summary) bool { return row.ID == m.selected })
+				if idx < 0 && m.back != "" && m.selected != "" {
+					return
+				}
+				if idx < 0 {
+					if len(m.rows) > 0 {
+						m.selectRow(m.rows[0].ID)
+					} else {
+						m.selectRow("")
+					}
+				} else {
+					row := m.rows[idx]
+					if row.UpdatedAt != m.reader.UpdatedAt || row.SyncedAt != m.reader.SyncedAt || row.MessageCount != len(m.reader.Messages) || row.AttachmentCount != m.reader.AttachmentCount {
+						m.selectRow(row.ID)
+					} else {
+						m.reader.summary = row
+					}
+				}
+			})
+		}()
+	}
+	if debounce {
+		m.delaySearch = m.application.PostAfter(160*time.Millisecond, run)
+	} else {
+		run()
+	}
+}
+
+func (m *model) selectRow(id string) {
+	m.selectAt(id, -1)
+}
+
+func (m *model) selectAt(id string, seq int) {
+	if m.stopRead != nil {
+		m.stopRead()
+	}
+	m.readID++
+	rev := m.readID
+	m.selected, m.locateMessage = id, ""
+	if m.reader.ID != id || id == "" {
+		m.resetReader()
+		m.reader = detail{}
+	}
+	if id == "" {
+		return
+	}
+	ctx, cancel := context.WithCancel(m.ctx)
+	m.stopRead = cancel
+	go func() {
+		var data struct{ Conversation detail }
+		err := m.request(ctx, "GET", "/api/conversations/"+url.PathEscape(id), &data)
+		m.post(func() {
+			if rev != m.readID {
+				return
+			}
+			if err != nil || data.Conversation.ID != id {
+				m.status = tr("读取原文失败，请重试")
+				m.selected = ""
+				m.reader = detail{}
+				return
+			}
+			m.reader = data.Conversation
+			if m.locateMessage != "" {
+				for _, msg := range m.reader.Messages {
+					if msg.ID == m.locateMessage {
+						seq = msg.Seq
+						break
+					}
+				}
+				m.locateMessage = ""
+			}
+			if seq >= 0 {
+				m.focusReader(seq)
+			}
+		})
+	}()
+}
+
+func (m *model) star() { m.starRow(m.reader.ID) }
+
+func (m *model) starRow(id string) {
+	if id == "" || m.starring {
+		return
+	}
+	m.starring = true
+	go func() {
+		var data struct{ Starred bool }
+		err := m.request(m.ctx, "POST", "/api/conversations/"+url.PathEscape(id)+"/star", &data)
+		m.post(func() {
+			m.starring = false
+			if err != nil {
+				m.status = tr("收藏操作失败，请重试")
+				return
+			}
+			if id == m.reader.ID {
+				m.reader.Starred = data.Starred
+			}
+			for i, r := range m.rows {
+				if r.ID == id {
+					m.rows[i].Starred = data.Starred
+				}
+			}
+			m.refreshSoon()
+		})
+	}()
+}

@@ -1,0 +1,367 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"memodock/desktop/backend"
+	"memodock/desktop/internal/filelock"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/vivaui/viva/app"
+)
+
+func init() { runtime.LockOSThread() }
+
+type preferences struct {
+	AutoSyncAgents bool
+	Theme          string
+}
+
+type serviceInfo struct {
+	preferences
+	APIBaseURL, AuthToken, DataDir, Version string
+	Port                                    int
+}
+
+type packet = backend.Reply
+
+// 兼容既有客户端保存的入口，只能转交本应用内固定的 Stdio 服务。
+func stdioMode(args []string, resources string) bool {
+	return len(args) >= 2 && (args[1] == "--stdio" || filepath.Clean(args[1]) == filepath.Join(resources, "mcp", "index.cjs"))
+}
+
+func main() {
+	if err := run(); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return
+		}
+		fmt.Fprintln(os.Stderr, err)
+		if len(os.Args) < 2 || (os.Args[1] != "--stdio" && filepath.Base(os.Args[1]) != "index.cjs") {
+			alert(err.Error())
+		}
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	contents := filepath.Dir(exe)
+	if runtime.GOOS == "darwin" {
+		contents = filepath.Dir(contents)
+	}
+	resources := filepath.Join(contents, "Resources")
+	assets := filepath.Join(resources, "assets")
+	if runtime.GOOS == "darwin" && filepath.Base(filepath.Dir(exe)) == "dist" {
+		resources = filepath.Dir(exe)
+		assets = filepath.Join(resources, "native-assets")
+	}
+	dir := os.Getenv("MEMODOCK_DATA_DIR")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		dir = filepath.Join(home, ".memodock")
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	if stdioMode(os.Args, resources) {
+		return backend.Stdio(dir, exe, os.Stdin, os.Stdout)
+	}
+	lock, err := filelock.Open(filepath.Join(dir, "desktop.lock"))
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	acquired, err := filelock.Try(lock)
+	if err != nil {
+		return err
+	}
+	if !acquired {
+		var pid int
+		if _, err := fmt.Fscan(lock, &pid); err == nil && pid > 0 {
+			raise(pid)
+		}
+		return nil
+	}
+	if err := lock.Truncate(0); err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintln(lock, os.Getpid()); err != nil {
+		return err
+	}
+
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	m := &model{assets: assets, pending: make(map[int64]callback), ctx: ctx, connected: make(chan struct{}), client: &http.Client{
+		Transport:     &http.Transport{ResponseHeaderTimeout: 5 * time.Minute},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
+	preferred := app.PreferredLanguages()
+	useEnglish.Store(englishFor("", preferred))
+	layoutErr := m.loadLayout(dir)
+	useEnglish.Store(englishFor(m.language, preferred))
+	m.requests = make(chan []byte, 64)
+	stopped := make(chan struct{})
+	messages := make(chan packet, 8)
+	go func() {
+		defer close(stopped)
+		defer close(messages)
+		if err := backend.Run(ctx, dir, exe, pageSize, m.requests, messages); err != nil {
+			fmt.Fprintln(os.Stderr, tr("本地服务退出"), err)
+		}
+	}()
+	defer func() {
+		cancel()
+		m.client.CloseIdleConnections()
+		<-stopped
+	}()
+
+	// 应用图标解析与本地库就绪并行进行，渲染仍在主线程上执行。
+	if err := m.loadAssets(); err != nil {
+		return err
+	}
+	waitReady := func() (packet, error) {
+		select {
+		case msg, ok := <-messages:
+			if ctx.Err() != nil {
+				return packet{}, ctx.Err()
+			}
+			if ok {
+				return msg, nil
+			}
+			return msg, errors.New(tr("本地服务未能启动，请检查数据目录权限及其他正在运行的版本。"))
+		case <-time.After(45 * time.Second):
+			return packet{}, errors.New(tr("本地服务启动超时，请检查数据目录。"))
+		}
+	}
+	initial, err := waitReady()
+	if err != nil {
+		return err
+	}
+	preview := initial.Event == "initial"
+	if preview {
+		var data struct {
+			preferences
+			Stats         stats
+			Conversation  detail
+			Total, Offset int
+			Items         []summary
+		}
+		if err := json.Unmarshal(initial.Data, &data); err != nil {
+			return err
+		}
+		m.service.preferences = data.preferences
+		m.service.DataDir = dir
+		m.stats, m.reader, m.selected = data.Stats, data.Conversation, data.Conversation.ID
+		m.total, m.rows, m.offset = data.Total, data.Items, data.Offset
+	} else if err := m.connect(initial); err != nil {
+		return err
+	}
+	m.applyLayout()
+	for i := range m.platforms {
+		m.platforms[i].Name = tr(m.platforms[i].Name)
+	}
+	defer func() {
+		if err := m.flushLayout(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+	}()
+	return app.RunApplication(func(application *app.Application) error {
+		m.application = application
+		m.delivery = application.Delivery()
+		if err := m.open(); err != nil {
+			return err
+		}
+		m.fail(layoutErr)
+		go func() {
+			if preview {
+				msg, err := waitReady()
+				m.post(func() {
+					if err == nil {
+						err = m.connect(msg)
+					}
+					if err != nil {
+						if errors.Is(err, context.Canceled) {
+							return
+						}
+						alert(err.Error())
+						application.Quit()
+					}
+				})
+				if msg.Event != "ready" {
+					return
+				}
+			}
+			for msg := range messages {
+				m.post(func() { m.handle(msg) })
+			}
+			if ctx.Err() == nil {
+				m.post(func() {
+					alert(tr("本地服务意外退出，请重新打开MemoDock。"))
+					application.Quit()
+				})
+			}
+		}()
+		go func() {
+			<-ctx.Done()
+			m.post(func() { application.Quit() })
+		}()
+		go m.watch()
+		return nil
+	})
+}
+
+func (m *model) connect(msg packet) error {
+	var info serviceInfo
+	if msg.Event != "ready" || json.Unmarshal(msg.Data, &info) != nil || info.Port < 1 || info.Port > 65535 ||
+		info.APIBaseURL != "http://127.0.0.1:"+strconv.Itoa(info.Port) || info.AuthToken == "" {
+		return errors.New(tr("本地服务未能启动，请检查数据目录权限及其他正在运行的版本。"))
+	}
+	m.service = info
+	close(m.connected)
+	return nil
+}
+
+func (m *model) post(fn func()) {
+	m.delivery.Post(func() {
+		fn()
+		m.wake.Invalidate()
+	})
+}
+
+func (m *model) send(raw []byte) bool {
+	select {
+	case m.requests <- raw:
+		return true
+	default:
+		return false
+	}
+}
+
+func (m *model) invoke(id int, method string, args ...any) {
+	if args == nil {
+		args = []any{}
+	}
+	data, _ := json.Marshal(map[string]any{"id": id, "method": method, "args": args})
+	if !m.send(data) {
+		m.syncing = false
+		m.status = tr("服务繁忙，请稍后重试")
+	}
+}
+
+func (m *model) handle(p packet) {
+	if p.ID > 0 {
+		m.dispatch(p)
+		return
+	}
+	if p.ID == -1 {
+		m.syncing = false
+	}
+	if p.Error != "" {
+		m.notice(p.Error)
+		return
+	}
+	switch p.Event {
+	case "syncCompleted":
+		var summary struct {
+			TotalSynced int
+			Results     []struct{ Errors []string }
+		}
+		if json.Unmarshal(p.Data, &summary) == nil {
+			m.status = tr("暂无新对话")
+			if summary.TotalSynced > 0 {
+				m.status = fmt.Sprintf(tr("已同步 %d 条对话"), summary.TotalSynced)
+			}
+			failed := 0
+			for _, source := range summary.Results {
+				if len(source.Errors) > 0 {
+					failed++
+				}
+			}
+			if failed > 0 {
+				m.status = fmt.Sprintf(tr("%d 个来源异常，请查看本地同步"), failed)
+			}
+		}
+		m.refreshSoon()
+	case "configChanged":
+		m.applyConfig(p.Data)
+	}
+}
+
+func (m *model) get(ctx context.Context, method, path string) (*http.Response, error) {
+	return m.fetch(ctx, method, path, nil)
+}
+
+func (m *model) request(ctx context.Context, method, path string, target any) error {
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	res, err := m.get(ctx, method, path)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	return json.NewDecoder(res.Body).Decode(target)
+}
+
+func (m *model) watch() {
+	reconnect := false
+	for m.ctx.Err() == nil {
+		res, err := m.get(m.ctx, "GET", "/api/events")
+		if err == nil {
+			if reconnect {
+				m.post(func() { m.refreshConfig(); m.refreshSoon() })
+			}
+			reader := bufio.NewReader(res.Body)
+			for {
+				line, err := reader.ReadString('\n')
+				if err != nil {
+					break
+				}
+				data, ok := strings.CutPrefix(line, "data: ")
+				if !ok {
+					continue
+				}
+				var update struct{ Type string }
+				if json.Unmarshal([]byte(data), &update) != nil {
+					continue
+				}
+				m.post(func() {
+					m.adminChanged(update.Type)
+					switch update.Type {
+					case "config_changed":
+						m.refreshConfig()
+					case "backup_restored":
+						m.refreshConfig()
+						fallthrough
+					case "sync_completed", "conversation_upserted", "conversation_deleted":
+						m.refreshSoon()
+						m.relayChanged()
+					}
+				})
+			}
+			res.Body.Close()
+		}
+		reconnect = true
+		select {
+		case <-m.ctx.Done():
+			return
+		case <-time.After(3 * time.Second):
+		}
+	}
+}

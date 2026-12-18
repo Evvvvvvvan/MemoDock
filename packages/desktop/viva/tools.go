@@ -1,0 +1,442 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+)
+
+type attachment struct {
+	ID, Filename, MimeType, LocalPath, SourceURL, ConversationID, ConversationTitle, MessageID, Platform, CreatedAt string
+	SizeBytes                                                                                                       int64
+	MessageSeq                                                                                                      int
+}
+
+type toolState struct {
+	attachQuery, attachKind              string
+	attachList                           []attachment
+	attachOffset, attachTotal, attachRev int
+	attachLoading, attachFailed          bool
+	thumbs                               map[string]gfx.Bitmap
+	picture                              gfx.Bitmap
+	imageID                              uint64
+	attachmentPreview                    attachment
+	canRecoverAttachment, recovering     bool
+	imageRevision                        int
+	imageZoom                            float32
+	importing                            bool
+	format, filename                     string
+	doc                                  documentPreview
+	imported                             *importSummary
+	commands                             []summary
+	command, commandFrom                 string
+	commandFocus, commandPending         bool
+	commandRev                           int
+	stopCommand, stopAttach              func()
+}
+
+type documentPreview struct {
+	Existing, Title, Format, Text string
+	Archive                       json.RawMessage
+}
+type importSummary struct {
+	Imported, Updated, Skipped int
+	DetectedFormat             string
+	Errors                     []string
+}
+
+func toolPane(title string, header, body func()) {
+	ui.Column().Width(0).Grow(1).FillHeight().Children(func() {
+		ui.Row().FillWidth().Height(56).PadX(20).Gap(8).Items(ui.Center).Children(func() {
+			ui.Text(title).FontSize(19).Bold().Color(ui.PageTheme().Foreground)
+			ui.Spacer()
+			header()
+		})
+		divider()
+		body()
+	})
+}
+
+func (m *model) toolEmpty(icon, title, detail string) {
+	ui.Column().FillWidth().Grow(1).Items(ui.Center).Justify(ui.Center).Gap(9).Children(func() {
+		ui.Column().Size(54, 54).Radius(14).Background(ui.PageTheme().Muted).Items(ui.Center).Justify(ui.Center).Children(func() {
+			m.icon(icon, 25)
+		})
+		ui.Text(title).FontSize(16).Bold()
+		if detail != "" {
+			ui.Text(detail).FontSize(13).Muted()
+		}
+	})
+}
+
+func (m *model) importPage() {
+	if m.format == "" {
+		m.format = "auto"
+	}
+	t := ui.PageTheme()
+	formats := map[string]string{"auto": tr("自动识别"), "chatgpt": "ChatGPT", "claude": "Claude", "deepseek": "DeepSeek", "gemini": "Gemini", "memodock": "MemoDock"}
+	toolPane(tr("导入到记忆坞"), func() {
+		if m.doc.Text != "" {
+			ui.Text(tr("文档预览")).FontSize(12).Muted()
+			return
+		}
+		ui.Text(tr("归档格式")).FontSize(12).Muted()
+		ui.Select(&m.format, []string{"auto", "chatgpt", "claude", "deepseek", "gemini", "memodock"}, func(id string) string { return formats[id] }).Small().Width(138).Disabled(m.importing)
+	}, func() {
+		if m.doc.Text != "" {
+			ui.Column().FillWidth().Grow(1).Pad(20).Gap(14).Children(func() {
+				adminLine(func() {
+					m.icon("paperclip", 18)
+					ui.Text(m.filename).Width(0).Grow(1).Ellipsis().EllipsisTooltip(true).FontSize(15).Bold()
+					ui.Text(m.doc.Format).FontSize(12).Muted()
+				})
+				ui.TextArea(&m.doc.Text, tr("文档预览"), "").ReadOnly(true).FillWidth().Grow(1)
+				adminLine(func() {
+					ui.Text(tr("文档仅保存在本机，导入后可在项目接力中关联。")).Width(0).Grow(1).Ellipsis().Muted().FontSize(12)
+					if ui.Button(tr("取消")).Small().Ghost().Disabled(m.importing).Clicked() {
+						m.doc = documentPreview{}
+					}
+					if ui.Button(tr("确认导入文档")).Small().Primary().Disabled(m.importing).Clicked() {
+						data := m.doc.Archive
+						m.importing = true
+						go m.upload(archiveFile{bytes.NewReader(data), "document.json", "memodock", int64(len(data))})
+					}
+				})
+			})
+			return
+		}
+		ui.Scroll().FillWidth().Grow(1).Pad(20).Gap(18).Scrollbars().Children(func() {
+			ui.Row().FillWidth().Background(t.Muted).Border(1, t.Border).Radius(12).PadX(20).PadY(22).Gap(16).Items(ui.Center).Children(func() {
+				ui.Column().Size(50, 50).Background(t.Selection).Radius(13).Items(ui.Center).Justify(ui.Center).Children(func() {
+					m.icon("square.and.arrow.down", 27)
+				})
+				ui.Column().Width(0).Grow(1).Gap(6).Children(func() {
+					if m.importing {
+						ui.Text(tr("正在导入…")).FontSize(16).Bold()
+						ui.Text(m.filename).FillWidth().Ellipsis().EllipsisTooltip(true).FontSize(13).Muted()
+					} else {
+						ui.Text(tr("拖入对话归档或文档")).FontSize(16).Bold()
+						ui.Text(tr("ZIP 和 JSON 直接导入，Markdown 和纯文本可先预览。")).FontSize(13).Muted()
+					}
+				})
+				if !m.importing && ui.Button(tr("选择文件…")).Small().Primary().Clicked() {
+					m.pickFile(tr("导入对话或文档"), m.importFile)
+				}
+			})
+			if s := m.imported; s != nil {
+				ui.Column().FillWidth().Gap(8).PadX(16).PadY(12).Border(1, t.Border).Radius(10).Children(func() {
+					adminLine(func() {
+						format := formats[s.DetectedFormat]
+						if format == "" {
+							format = s.DetectedFormat
+						}
+						adminCaption(m.filename, fmt.Sprintf(tr("%s   ·   新增 %d 条    更新 %d 条    跳过 %d 条"), format, s.Imported, s.Updated, s.Skipped))
+						if ui.Button(tr("查看对话")).Small().Outline().Clicked() {
+							m.query = ""
+							m.choose("", false)
+						}
+					})
+					if len(s.Errors) > 0 {
+						divider()
+						ui.Textf(tr("%d 项需要检查"), len(s.Errors)).Bold().FontSize(13)
+						for _, msg := range s.Errors {
+							adminHint(msg)
+						}
+					}
+				})
+			}
+			ui.Column().FillWidth().Gap(9).Children(func() {
+				ui.Text(tr("支持的来源")).FontSize(14).Bold()
+				ui.Column().FillWidth().PadX(15).Border(1, t.Border).Radius(10).Children(func() {
+					for i, r := range [][4]string{
+						{"chatgpt", "ChatGPT", tr("设置 → 数据控制 → 导出数据，选择 ZIP 或 conversations.json"), "ZIP / JSON"},
+						{"claude", "Claude", tr("设置 → 隐私 → 导出数据"), "ZIP / JSON"},
+						{"deepseek", "DeepSeek", tr("设置 → 数据管理 → 导出数据，保留思考过程"), "ZIP / JSON"},
+						{"gemini", "Gemini", tr("在 Google Takeout 中选择 Gemini 应用活动，导出 JSON"), "ZIP / JSON"},
+						{"memodock", "MemoDock", tr("导入含附件的对话归档。数据库快照请到设置中恢复。"), "ZIP / JSON"},
+						{"paperclip", tr("本地文档"), tr("UTF-8 文本，最多 2 MiB。相同正文会自动跳过。"), "MD / TXT"},
+					} {
+						if i > 0 {
+							divider()
+						}
+						ui.Row().FillWidth().MinHeight(49).PadY(7).Gap(11).Items(ui.Center).Children(func() {
+							m.icon(r[0], 20)
+							ui.Text(r[1]).FontSize(13).Bold().Width(92)
+							ui.Column().Width(0).Grow(1).Children(func() {
+								ui.Wrap(r[2]).FillWidth().FontSize(12).Muted().LineHeight(18)
+							})
+							ui.Text(r[3]).Width(71).TextCenter().FontSize(11).Muted()
+						})
+					}
+				})
+			})
+		})
+	})
+}
+
+func (m *model) importFile(path string) {
+	if m.importing || m.doc.Text != "" {
+		return
+	}
+	name, format := filepath.Base(path), m.format
+	m.importing, m.filename, m.imported = true, name, nil
+	go func() {
+		fail := func(err error) { m.post(func() { m.importing = false; m.fail(err) }) }
+		f, err := os.Open(path)
+		if err != nil {
+			fail(err)
+			return
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil {
+			fail(err)
+			return
+		}
+		if !info.Mode().IsRegular() {
+			fail(errors.New(tr("请选择普通文件")))
+			return
+		}
+		switch strings.ToLower(filepath.Ext(name)) {
+		case ".md", ".txt":
+			data, err := io.ReadAll(io.LimitReader(f, 2<<20+1))
+			if err != nil {
+				fail(err)
+				return
+			}
+			if len(data) > 2<<20 {
+				fail(errors.New(tr("文档超过2 MiB，请拆分后导入")))
+				return
+			}
+			m.post(func() {
+				m.backend("documentPreview", []any{name, data}, nil, func(raw json.RawMessage, err error) {
+					m.importing = false
+					if err == nil {
+						err = json.Unmarshal(raw, &m.doc)
+					}
+					if err != nil {
+						m.fail(err)
+						return
+					}
+					if m.doc.Existing != "" {
+						m.imported = &importSummary{DetectedFormat: tr("本地文档"), Skipped: 1}
+						m.notice(tr("已收录相同正文，保留原有文档「") + m.doc.Title + "」")
+						m.doc = documentPreview{}
+					}
+				})
+			})
+		case ".zip", ".json":
+			m.upload(archiveFile{io.LimitReader(f, info.Size()), url.PathEscape(name), format, info.Size()})
+		default:
+			fail(errors.New(tr("请选择ZIP、JSON、MD或TXT文件")))
+		}
+	}()
+}
+
+func (m *model) upload(file archiveFile) {
+	var data struct{ Summary importSummary }
+	ctx, cancel := context.WithTimeout(m.ctx, 5*time.Minute)
+	defer cancel()
+	res, err := m.fetch(ctx, "POST", "/api/import", file)
+	if err == nil {
+		defer res.Body.Close()
+		err = json.NewDecoder(res.Body).Decode(&data)
+	}
+	m.post(func() {
+		m.importing = false
+		if err != nil {
+			m.fail(err)
+			return
+		}
+		if m.doc.Text != "" {
+			if len(data.Summary.Errors) > 0 && data.Summary.Imported+data.Summary.Updated == 0 {
+				m.notice(data.Summary.Errors[0])
+				return
+			}
+			data.Summary.DetectedFormat = m.doc.Format
+			m.doc = documentPreview{}
+		}
+		m.imported = &data.Summary
+		m.notice(fmt.Sprintf(tr("导入完成 · 新增%d条，更新%d条"), m.imported.Imported, m.imported.Updated))
+		m.refreshSoon()
+	})
+}
+
+func (m *model) commandSearch() {
+	m.commandCursor = 0
+	m.commandRev++
+	rev := m.commandRev
+	m.commandPending = true
+	if m.stopCommand != nil {
+		m.stopCommand()
+	}
+	path := "/api/conversations?limit=8&q=" + url.QueryEscape(strings.TrimSpace(m.command))
+	m.stopCommand = m.application.PostAfter(100*time.Millisecond, func() {
+		var data struct{ Items []summary }
+		m.api("GET", path, nil, &data, func(err error) {
+			if m.commandRev != rev || m.pane != "commands" {
+				return
+			}
+			m.commandPending = false
+			m.commands = data.Items
+			m.fail(err)
+		})
+	})
+}
+
+const (
+	commandRowHeight    = 38
+	commandHeaderHeight = 26
+	commandGap          = 2
+)
+
+func (m *model) commandsPage() {
+	t := ui.PageTheme()
+	toolPane(tr("快速命令"), func() {
+		ui.Text(tr("↑ ↓ 选择     ↩ 打开     Esc 返回")).FontSize(12).Muted()
+	}, func() {
+		ui.Column().FillWidth().Grow(1).Pad(20).Gap(12).Children(func() {
+			input := ui.TextField(&m.command, tr("搜索对话或命令"), tr("搜索对话标题、正文或操作名")).FillWidth().Small()
+			input.OnKey(m.commandKey)
+			if m.commandFocus {
+				input.RequestFocus()
+				m.commandFocus = false
+			}
+			if input.Changed() {
+				m.commandSearch()
+			}
+			if m.commandPending {
+				m.toolEmpty("tool:magnifyingglass", tr("正在检索…"), "")
+				return
+			}
+			query := strings.ToLower(strings.TrimSpace(m.command))
+			actions := [][3]string{
+				{tr("同步本地对话"), "arrow.triangle.2.circlepath", "sync"},
+				{tr("切换深色或浅色外观"), "gearshape", "theme"},
+				{tr("立即创建数据库快照备份"), "externaldrive", "backup"},
+				{tr("项目接力与记忆"), "arrow.triangle.branch", "relay"},
+				{tr("附件"), "paperclip", "attachments"}, {tr("导入到记忆坞"), "square.and.arrow.down", "import"},
+				{tr("本地同步与来源"), "externaldrive", "agents"}, {tr("MCP接入"), "point.3.connected.trianglepath.dotted", "mcp"},
+				{tr("数据与设置"), "gearshape", "settings"},
+			}
+			if m.commandFrom == "" && m.reader.ID != "" && len(m.reader.Messages) > 0 {
+				actions = append([][3]string{{tr("导入与续聊"), "arrow.triangle.branch", "transfer"}}, actions...)
+			}
+			filtered := actions[:0]
+			for _, cmd := range actions {
+				if strings.Contains(strings.ToLower(cmd[0]+" "+cmd[2]), query) {
+					filtered = append(filtered, cmd)
+				}
+			}
+			m.commandCount = len(m.commands) + len(filtered)
+			if m.commandCount == 0 {
+				m.toolEmpty("tool:magnifyingglass", tr("没有匹配的对话或命令"), tr("试试更短的关键词，或输入「备份」「同步」等操作名。"))
+				return
+			}
+			runFirst := input.Submitted()
+			results := ui.Scroll().Grow(1).FillWidth().Gap(commandGap).Scrollbars()
+			m.revealCommand(results)
+			results.Children(func() {
+				index := 0
+				row := func(title, icon, sub string, fn func()) {
+					active := index == m.commandCursor
+					index++
+					r := hit(ui.Row().FillWidth().Height(commandRowHeight).PadX(11).Gap(11).Items(ui.Center), title, active)
+					r.Children(func() {
+						m.icon(icon, 17)
+						text := ui.Text(conversationTitle(title)).Width(0).Grow(1).FontSize(13).Ellipsis().EllipsisTooltip(true)
+						if active {
+							text.Bold()
+						}
+						if sub != "" {
+							ui.Text(sub).Muted().FontSize(12)
+						}
+						if active {
+							ui.Text("↩").Width(18).TextCenter().FontSize(14).Color(t.Info)
+						}
+					})
+					if r.Clicked() || runFirst && active {
+						runFirst = false
+						fn()
+					}
+				}
+				if len(m.commands) > 0 {
+					label := tr("对话")
+					if query == "" {
+						label = tr("最近对话")
+					}
+					ui.Row().FillWidth().PadX(10).Height(commandHeaderHeight).Items(ui.Center).Children(func() {
+						ui.Text(label).Bold().FontSize(12).Muted()
+					})
+				}
+				for _, c := range m.commands {
+					row(c.Title, c.Platform, m.platformName(c.Platform), func() { m.showMessage(c.ID, -1) })
+				}
+				if len(filtered) > 0 {
+					if len(m.commands) > 0 {
+						divider()
+					}
+					ui.Row().FillWidth().PadX(10).Height(commandHeaderHeight).Items(ui.Center).Children(func() {
+						ui.Text(tr("操作")).Bold().FontSize(12).Muted()
+					})
+				}
+				for _, cmd := range filtered {
+					row(cmd[0], cmd[1], "", func() { m.runCommand(cmd[2]) })
+				}
+			})
+		})
+	})
+}
+
+func (m *model) runCommand(cmd string) {
+	switch cmd {
+	case "transfer":
+		if m.commandFrom == "" && m.reader.ID != "" && len(m.reader.Messages) > 0 {
+			m.leavePane()
+			m.openContinue()
+		}
+	case "sync":
+		m.goBack()
+		m.sync()
+	case "theme":
+		next := "dark"
+		if m.service.Theme == "dark" {
+			next = "light"
+		}
+		m.goBack()
+		m.changeTheme(next)
+	case "backup":
+		m.goBack()
+		m.api("POST", "/api/backup", nil, nil, func(err error) {
+			if err == nil {
+				m.notice(tr("数据库快照已保存"))
+				m.adminChanged("backup_restored")
+			} else {
+				m.fail(err)
+			}
+		})
+	default:
+		m.openView(cmd, "")
+	}
+}
+
+func (m *model) changeTheme(next string) {
+	m.api("PATCH", "/api/config", map[string]string{"theme": next}, nil, func(err error) {
+		if err == nil {
+			m.setTheme(next)
+		} else {
+			m.fail(err)
+		}
+	})
+}

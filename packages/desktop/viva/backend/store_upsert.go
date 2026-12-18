@@ -1,0 +1,573 @@
+package backend
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	gomaps "maps"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+var storeExtensions = map[string]string{
+	"image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/webp": "webp", "image/gif": "gif",
+	"image/svg+xml": "svg", "image/avif": "avif", "application/pdf": "pdf", "text/plain": "txt", "text/markdown": "md",
+}
+
+var safeStoreExt = regexp.MustCompile(`^[a-z0-9]{1,10}$`)
+
+func storeFirst(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// 只有从本地归档读回的记录允许复用文件路径，外部输入不能伪造内部保留标记。
+type savedAttachment struct{ row M }
+
+func mergeStorePair(old, next M, web bool) M {
+	item := gomaps.Clone(next)
+	item["thinking"] = storeFirst(str(next["thinking"]), str(old["thinking"]))
+	if web {
+		item["createdAt"] = storeFirst(str(next["createdAt"]), str(old["createdAt"]))
+	}
+	previous, files := maps(old["attachments"]), maps(next["attachments"])
+	if len(files) == 0 {
+		kept := make([]M, 0, len(previous))
+		for _, file := range previous {
+			kept = append(kept, M{"filename": file["filename"], "mimeType": file["mimeType"], "sourceUrl": file["sourceUrl"], "saved": savedAttachment{file}})
+		}
+		item["attachments"] = kept
+	} else if web && len(previous) > 0 {
+		merged := make([]M, 0, len(files))
+		for i, f := range files {
+			var matched M
+			if source := str(f["sourceUrl"]); source != "" {
+				for _, prev := range previous {
+					if prev["sourceUrl"] == source {
+						matched = prev
+						break
+					}
+				}
+			}
+			if matched == nil && i < len(previous) {
+				matched = previous[i]
+			}
+			if matched != nil {
+				f = gomaps.Clone(f)
+				f["saved"] = savedAttachment{matched}
+			}
+			merged = append(merged, f)
+		}
+		item["attachments"] = merged
+	}
+	return item
+}
+
+type agentMessageKey struct{ id, role, time string }
+
+func agentKey(m M) agentMessageKey {
+	return agentMessageKey{str(m["externalId"]), str(m["role"]), str(m["createdAt"])}
+}
+
+// 无时间戳的日志首次写入时使用会话时间。仅在新旧两端都能唯一对应原文时复用该时间。
+func restoreAgentTimes(old, next []M) {
+	type anchor struct{ id, role, content string }
+	key := func(msg M) anchor {
+		return anchor{str(msg["externalId"]), str(msg["role"]), str(msg["content"])}
+	}
+	missing := map[anchor]int{}
+	for i, msg := range next {
+		if str(msg["createdAt"]) != "" || str(msg["externalId"]) == "" {
+			continue
+		}
+		k := key(msg)
+		if _, dup := missing[k]; dup {
+			missing[k] = -1
+		} else {
+			missing[k] = i
+		}
+	}
+	if len(missing) == 0 {
+		return
+	}
+	times := make(map[int]string, len(missing))
+	for _, prev := range old {
+		if i, ok := missing[key(prev)]; ok && i >= 0 {
+			if _, dup := times[i]; dup {
+				times[i] = ""
+			} else {
+				times[i] = str(prev["createdAt"])
+			}
+		}
+	}
+	for i, ts := range times {
+		if ts != "" {
+			next[i] = gomaps.Clone(next[i])
+			next[i]["createdAt"] = ts
+		}
+	}
+}
+
+// 源文件被清理后，后续文本同步仍可复用本条消息已经保存的原件。
+func retainAgentFiles(old, msg M) M {
+	files := maps(msg["attachments"])
+	if len(files) == 0 {
+		return mergeStorePair(old, msg, false)
+	}
+	for _, f := range files {
+		if f["dataUrl"] != nil || f["saved"] != nil {
+			continue
+		}
+		for _, prev := range maps(old["attachments"]) {
+			if f["filename"] == prev["filename"] && str(prev["localPath"]) != "" {
+				f["saved"] = savedAttachment{prev}
+				break
+			}
+		}
+	}
+	return msg
+}
+
+func savedStoreMessage(old M) M {
+	return mergeStorePair(old, M{"role": old["role"], "content": old["content"], "externalId": old["externalId"], "createdAt": old["createdAt"]}, false)
+}
+
+// 重试时同一来源可能复用步骤号，只有重复时才需要进一步核对角色与时间。
+func repeatedAgentIDs(old, next []M) map[string]bool {
+	repeated := map[string]bool{}
+	seen := make(map[string]bool, len(old))
+	for _, messages := range [][]M{old, next} {
+		clear(seen)
+		for _, msg := range messages {
+			id := str(msg["externalId"])
+			if seen[id] {
+				repeated[id] = true
+			}
+			seen[id] = true
+		}
+	}
+	return repeated
+}
+
+// 仅在旧消息 ID 唯一且次序一致时回填日志缺口；没有可靠锚点时交给调用方保留完整归档。
+func mergeStoreAgent(old, next []M, repeated map[string]bool) []M {
+	key := func(msg M) agentMessageKey {
+		id := str(msg["externalId"])
+		if repeated[id] {
+			return agentKey(msg)
+		}
+		return agentMessageKey{id: id}
+	}
+	positions := make(map[agentMessageKey]int, len(old))
+	for i, r := range old {
+		k := key(r)
+		if _, dup := positions[k]; dup || k.id == "" {
+			return nil
+		}
+		positions[k] = i
+	}
+	seen := map[agentMessageKey]bool{}
+	cursor, start := 0, 0
+	result := make([]M, 0, len(next))
+	for j, r := range next {
+		k := key(r)
+		if k.id == "" || seen[k] {
+			return nil
+		}
+		seen[k] = true
+		i, ok := positions[k]
+		if !ok {
+			continue
+		}
+		if i < cursor || old[i]["role"] != r["role"] || !strings.HasPrefix(str(r["content"]), str(old[i]["content"])) {
+			return nil
+		}
+		// 两个锚点之间先保留旧归档独有的消息，避免后续追加内容挤占历史位置。
+		for _, prev := range old[cursor:i] {
+			result = append(result, savedStoreMessage(prev))
+		}
+		result = append(result, next[start:j]...)
+		result = append(result, mergeStorePair(old[i], r, false))
+		cursor = i + 1
+		start = j + 1
+	}
+	if cursor == 0 {
+		return nil
+	}
+	for _, prev := range old[cursor:] {
+		result = append(result, savedStoreMessage(prev))
+	}
+	return append(result, next[start:]...)
+}
+
+// 网页虚拟滚动可能只保留可见片段。优先对齐开头，再查找最长的中部或末尾重叠。
+func mergeStoreWeb(old, next []M) []M {
+	if len(old) == 0 || len(next) == 0 {
+		return next
+	}
+	prev := make([]string, len(old))
+	body := make([]string, len(next))
+	for i, r := range old {
+		prev[i] = storeNorm(str(r["content"]))
+	}
+	for i, r := range next {
+		body[i] = storeNorm(str(r["content"]))
+	}
+	match := func(i, j int, growing bool) bool {
+		if old[i]["role"] != next[j]["role"] {
+			return false
+		}
+		a, b := prev[i], body[j]
+		if a != "" && b != "" {
+			return a == b || growing && len([]rune(a)) >= 16 && strings.HasPrefix(b, a)
+		}
+		return a == "" && b == "" && len(maps(old[i]["attachments"])) > 0 && len(maps(next[j]["attachments"])) > 0
+	}
+	m, k := len(old), len(next)
+	anchor, overlap := -1, 0
+	if match(0, 0, m == 1) {
+		anchor = 0
+		for overlap < min(m, k) && match(overlap, overlap, overlap == m-1 || k < m && overlap == k-1) {
+			overlap++
+		}
+	} else {
+		for i := 1; i < m; i++ {
+			n := min(m-i, k)
+			if n <= overlap {
+				break
+			}
+			j := 0
+			for j < n && match(i+j, j, i+j == m-1) {
+				j++
+			}
+			if j != n {
+				continue
+			}
+			if n >= 2 || k < m && (i == m-1 || k == 1 || len([]rune(prev[i])) >= 8) || len([]rune(prev[i])) >= 24 {
+				anchor, overlap = i, n
+			}
+		}
+	}
+	if anchor < 0 {
+		return next
+	}
+	result := make([]M, 0, max(m, k))
+	for _, prev := range old[:anchor] {
+		result = append(result, savedStoreMessage(prev))
+	}
+	for j, msg := range next {
+		if j < overlap {
+			msg = mergeStorePair(old[anchor+j], msg, true)
+		}
+		result = append(result, msg)
+	}
+	if overlap == k && anchor+k < m {
+		for _, prev := range old[anchor+k:] {
+			result = append(result, savedStoreMessage(prev))
+		}
+	}
+	return result
+}
+
+func storeFileExists(path string) bool {
+	if path == "" {
+		return false
+	}
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
+func (s *Store) persistAttachment(id, msg, created string, a M, reuse map[string]M) (M, error) {
+	name := storeFirst(str(a["filename"]), "attachment")
+	mime := storeFirst(str(a["mimeType"]), "application/octet-stream")
+	source := str(a["sourceUrl"])
+	path, digest, savedID := "", "", ""
+	size := 0
+	if raw := str(a["dataUrl"]); strings.HasPrefix(raw, "data:") {
+		header, payload, ok := strings.Cut(raw[5:], ",")
+		if ok {
+			typ, encoded := strings.CutSuffix(header, ";base64")
+			if !strings.Contains(typ, ";") {
+				mime = storeFirst(typ, mime)
+				var buf []byte
+				var err error
+				if encoded {
+					payload = strings.TrimRight(strings.TrimSpace(payload), "=")
+					buf, err = base64.RawStdEncoding.DecodeString(payload)
+				} else {
+					var decoded string
+					decoded, err = url.PathUnescape(payload)
+					buf = []byte(decoded)
+				}
+				if err != nil {
+					return nil, err
+				}
+				sum := sha256.Sum256(buf)
+				digest = hex.EncodeToString(sum[:])
+				size = len(buf)
+				ext := storeFirst(storeExtensions[mime], strings.ToLower(strings.TrimLeft(filepath.Ext(name), ".")))
+				if !safeStoreExt.MatchString(ext) {
+					ext = "bin"
+				}
+				if filepath.Ext(name) == "" {
+					name += "." + ext
+				}
+				path = filepath.Join(s.Dir, "attachments", digest+"."+ext)
+				if !storeFileExists(path) {
+					if err := writeAtomic(path, buf); err != nil {
+						return nil, err
+					}
+				}
+			}
+		}
+	} else {
+		prior := reuse[source]
+		if saved, ok := a["saved"].(savedAttachment); ok {
+			prior = saved.row
+		}
+		if old := str(prior["localPath"]); storeFileExists(old) {
+			path, digest, size = old, str(prior["sha256"]), integer(prior["sizeBytes"])
+			mime = storeFirst(str(prior["mimeType"]), mime)
+			name = storeFirst(str(a["filename"]), str(prior["filename"]), name)
+			if prior["conversationId"] == id && prior["messageId"] == msg && prior["filename"] == name {
+				savedID = str(prior["id"])
+			}
+		}
+	}
+	if digest == "" {
+		digest = hash(source + ":" + name + ":" + msg)
+	}
+	return M{"id": storeFirst(savedID, hash(msg + ":" + digest + ":" + name)[:20]), "conversationId": id, "messageId": msg,
+		"sha256": digest, "filename": name, "mimeType": mime, "sizeBytes": size, "localPath": path,
+		"sourceUrl": source, "createdAt": created}, nil
+}
+
+func (s *Store) Upsert(in M) (M, error) {
+	external := strings.TrimSpace(str(in["externalId"]))
+	if external == "" {
+		return nil, errors.New("externalId is required")
+	}
+	platform := str(in["platform"])
+	if platform == "" {
+		return nil, errors.New("platform is required")
+	}
+	id := StableID(platform, external)
+	result := M{"id": id, "created": false}
+	incoming := maps(in["messages"])
+	clean := make([]M, 0, len(incoming))
+	for _, message := range incoming {
+		if strings.TrimSpace(str(message["content"])) != "" || len(maps(message["attachments"])) != 0 {
+			clean = append(clean, message)
+		}
+	}
+	err := s.Transaction(func(tx *Store) error {
+		existing, err := tx.One("SELECT starred,tags_json,created_at FROM conversations WHERE id=?", id)
+		if err != nil {
+			return err
+		}
+		var prior M
+		var oldID string
+		if prev := strings.TrimSpace(str(in["previousExternalId"])); prev != "" && prev != external {
+			oldID = StableID(platform, prev)
+			prior, err = tx.One("SELECT starred,tags_json,created_at FROM conversations WHERE id=?", oldID)
+			if err != nil {
+				return err
+			}
+		}
+		var old []M
+		if existing != nil || prior != nil {
+			prevID := id
+			if existing == nil {
+				prevID = oldID
+			}
+			detail, err := tx.Conversation(prevID)
+			if err != nil {
+				return err
+			}
+			old = maps(detail["messages"])
+		}
+		messages := clean
+		if len(old) > 0 && !truth(in["forceReplace"]) {
+			switch str(in["sourceKind"]) {
+			case "agent_collector":
+				restoreAgentTimes(old, messages)
+				gap := len(messages) < len(old)
+				for i := 0; !gap && i < len(old); i++ {
+					gap = str(old[i]["externalId"]) != str(messages[i]["externalId"])
+				}
+				bad := truth(in["parseHadBadLines"])
+				if gap || bad {
+					repeated := repeatedAgentIDs(old, messages)
+					if merged := mergeStoreAgent(old, messages, repeated); merged != nil {
+						messages = merged
+					} else if len(repeated) > 0 {
+						return errors.New("重复步骤无法对应原消息，已保留原归档")
+					} else if bad || len(messages) < len(old) {
+						return nil
+					}
+				}
+			case "web_dom":
+				messages = mergeStoreWeb(old, messages)
+			}
+		}
+		// 纯附件消息插入后序号会变化，按来源标识和时间保留原有的消息 ID。
+		var previous map[agentMessageKey]M
+		if existing != nil && in["sourceKind"] == "agent_collector" && !truth(in["forceReplace"]) {
+			previous = make(map[agentMessageKey]M, len(old))
+			for _, msg := range old {
+				key := agentKey(msg)
+				if _, ok := previous[key]; ok {
+					previous[key] = nil
+				} else {
+					previous[key] = msg
+				}
+			}
+			seen := map[agentMessageKey]bool{}
+			for i, msg := range messages {
+				key := agentKey(msg)
+				if key.id == "" || seen[key] {
+					delete(previous, key)
+					continue
+				}
+				seen[key] = true
+				prev := previous[key]
+				if len(maps(prev["attachments"])) > 0 && sameAgentAttachmentBody(platform, str(in["sourcePath"]), prev, msg) {
+					messages[i] = retainAgentFiles(prev, msg)
+				}
+			}
+		}
+		bySource := map[string]M{}
+		for _, msg := range old {
+			for _, a := range maps(msg["attachments"]) {
+				if source := str(a["sourceUrl"]); source != "" && storeFileExists(str(a["localPath"])) {
+					bySource[source] = a
+				}
+			}
+		}
+		var first, last M
+		if len(messages) > 0 {
+			first, last = messages[0], messages[len(messages)-1]
+		}
+		synced := now()
+		created := storeFirst(str(in["createdAt"]), str(existing["created_at"]), str(prior["created_at"]), str(first["createdAt"]), synced)
+		updated := storeFirst(str(in["updatedAt"]), str(last["createdAt"]), created)
+		title := storeClip(strings.TrimSpace(storeFirst(str(in["title"]), "未命名对话")), 200)
+		preview := storeClip(storeNorm(str(first["content"])), 180)
+		tags := storeTags(prior["tags_json"])
+		if in["tags"] != nil {
+			tags = append(tags, texts(in["tags"])...)
+		} else {
+			tags = append(storeTags(existing["tags_json"]), tags...)
+		}
+		tags = storeUnique(tags)
+		starred := truth(existing["starred"]) || truth(prior["starred"])
+		if v, ok := in["starred"]; ok {
+			starred = truth(v)
+		}
+		count := 0
+		for _, msg := range messages {
+			count += len(maps(msg["attachments"]))
+		}
+		if err := tx.Exec(upsertStatement, id, external, platform, title, str(in["url"]), str(in["model"]), str(in["workspaceCwd"]), jsonText(tags), starred, len(messages), count, preview, created, updated, synced, str(in["sourcePath"]), num(in["sourceMtimeMs"])); err != nil {
+			return err
+		}
+		if existing != nil {
+			if err := tx.Exec("DELETE FROM messages WHERE conversation_id=?", id); err != nil {
+				return err
+			}
+			if err := tx.Exec("DELETE FROM search_fts WHERE conversation_id=?", id); err != nil {
+				return err
+			}
+		}
+		parts := make([]string, 0, len(messages)*2)
+		names := make([]string, 0, count)
+		var shifted map[int]M
+		for i, msg := range messages {
+			ex := str(msg["externalId"])
+			pos := strconv.Itoa(i)
+			prev := previous[agentKey(msg)]
+			msgID := str(prev["id"])
+			if msgID == "" {
+				msgID = hash(id + ":" + pos + ":" + ex)[:24]
+			}
+			at := storeFirst(str(msg["createdAt"]), updated)
+			text, thought := str(msg["content"]), str(msg["thinking"])
+			parts = append(parts, text)
+			if thought != "" {
+				parts = append(parts, thought)
+			}
+			if err := tx.Exec(`INSERT INTO messages(id,conversation_id,seq,external_id,role,content,thinking,created_at)
+				VALUES(?,?,?,?,?,?,?,?)`, msgID, id, i, storeFirst(ex, pos), msg["role"], text, thought, at); err != nil {
+				return err
+			}
+			if prev != nil && msgID == prev["id"] && integer(prev["seq"]) < i && prev["content"] == text && prev["role"] == msg["role"] && prev["thinking"] == thought {
+				if shifted == nil {
+					shifted = make(map[int]M)
+				}
+				shifted[i] = prev
+			}
+			for _, a := range maps(msg["attachments"]) {
+				rec, err := tx.persistAttachment(id, msgID, at, a, bySource)
+				if err != nil {
+					return err
+				}
+				if err := tx.Exec(`INSERT INTO attachments (id,conversation_id,message_id,sha256,filename,mime_type,size_bytes,local_path,source_url,created_at)
+					VALUES(?,?,?,?,?,?,?,?,?,?)`, rec["id"], id, msgID, rec["sha256"], rec["filename"], rec["mimeType"], rec["sizeBytes"], rec["localPath"], rec["sourceUrl"], at); err != nil {
+					return err
+				}
+				names = append(names, str(rec["filename"]))
+			}
+		}
+		if len(shifted) > 0 {
+			if err := tx.realignRelay(id, shifted); err != nil {
+				return err
+			}
+		}
+		if err := tx.insertIndex(id, title, tags, strings.Join(parts, "\n"), strings.Join(names, " ")); err != nil {
+			return err
+		}
+		if prior != nil {
+			if err := tx.Exec("DELETE FROM search_fts WHERE conversation_id=?", oldID); err != nil {
+				return err
+			}
+			if err := tx.Exec("DELETE FROM conversations WHERE id=?", oldID); err != nil {
+				return err
+			}
+		}
+		result["created"] = existing == nil
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+const upsertStatement = `INSERT INTO conversations (
+  id, external_id, platform, title, url, model, workspace_cwd,
+  tags_json, starred, message_count, attachment_count, preview,
+  created_at, updated_at, synced_at, source_path, source_mtime_ms
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+  title = excluded.title,
+  url = CASE WHEN excluded.url != '' THEN excluded.url ELSE conversations.url END,
+  model = CASE WHEN excluded.model != '' THEN excluded.model ELSE conversations.model END,
+  workspace_cwd = CASE WHEN excluded.workspace_cwd != '' THEN excluded.workspace_cwd ELSE conversations.workspace_cwd END,
+  tags_json = excluded.tags_json,
+  starred = excluded.starred,
+  message_count = excluded.message_count,
+  attachment_count = excluded.attachment_count,
+  preview = excluded.preview,
+  updated_at = excluded.updated_at,
+  synced_at = excluded.synced_at,
+  source_path = CASE WHEN excluded.source_path != '' THEN excluded.source_path ELSE conversations.source_path END,
+  source_mtime_ms = CASE WHEN excluded.source_mtime_ms > 0 THEN excluded.source_mtime_ms ELSE conversations.source_mtime_ms END`

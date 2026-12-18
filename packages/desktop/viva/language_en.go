@@ -777,6 +777,7 @@ var englishText = map[string]string{
 	"。如未显示，请在目标项目的 PowerShell 中执行复制的恢复命令。":            ". If the chat is missing, run the copied resume command in PowerShell in your project folder.",
 	"无法打开 Codex 链接，请复制恢复命令并在目标项目中运行。":                 "Couldn’t open the Codex link. Copy the resume command and run it in your project folder.",
 	"请先在本机 Codex 创建会话，并确认目录位于本地磁盘且不含链接":               "Create a Codex chat first. Use a local folder without links.",
+	"已有会话的模型提供方不同，请在原 Codex 配置下打开":                    "The existing chat uses a different model provider. Open it with the original Codex configuration.",
 	"Codex 会话已变更或不完整，请先检查已有记录":                        "The Codex chat changed or is incomplete. Check the existing record first.",
 	"无法识别原会话的创建时间":                                    "The original chat has an invalid creation date.",
 	"Codex 中已存在归档记录，请先检查归档会话":                         "This chat was archived in Codex. Check your archived chats first.",

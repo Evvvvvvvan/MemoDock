@@ -388,8 +388,17 @@ func TestArchiveLayoutFile(t *testing.T) {
 	if err := m.flushLayout(); err != nil {
 		t.Fatal(err)
 	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0600 {
-		t.Fatal("布局文件权限应为仅本人可读写", err)
+	// Windows用访问控制列表管理权限，FileMode只反映只读属性。
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0200 == 0 {
+		t.Fatal("布局文件应为可写的普通文件", err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
+		t.Fatalf("布局文件权限应为仅本人可读写，实际为 %o", info.Mode().Perm())
+	}
+	reopened := &model{}
+	if err := reopened.restoreLayout(dir); err != nil || reopened.compact || reopened.listSplit.Pos != 320 || reopened.sidebarSplit.Pos != sidebarWidth {
+		t.Fatal("重新打开后未恢复保存的布局", err)
 	}
 }
 

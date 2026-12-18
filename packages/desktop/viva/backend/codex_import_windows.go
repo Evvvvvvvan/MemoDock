@@ -131,7 +131,7 @@ func codexProvider(home string) (string, error) {
 }
 
 // 回读时核对模型上下文和可见消息，已有会话允许在导入段之后继续追加用户对话。
-func verifyCodexRollout(dir *os.Root, name, id, cwd string, source transferTranscript) error {
+func verifyCodexRollout(dir *os.Root, name, id, cwd, provider string, source transferTranscript) error {
 	info, err := dir.Lstat(name)
 	if err != nil || !info.Mode().IsRegular() || isReparsePoint(info) {
 		return errCodexHistory
@@ -156,6 +156,9 @@ func verifyCodexRollout(dir *os.Root, name, id, cwd string, source transferTrans
 	if meta["id"] != id || meta["session_id"] != id || meta["originator"] != source.origin ||
 		meta["memodock_import"] != true || !strings.EqualFold(str(meta["cwd"]), cwd) {
 		return errCodexHistory
+	}
+	if meta["model_provider"] != provider {
+		return errors.New("已有会话的模型提供方不同，请在原 Codex 配置下打开")
 	}
 	for i, line := range source.lines {
 		event := "agent_message"
@@ -233,7 +236,7 @@ func importLocalCodex(ctx context.Context, cwd string, source transferTranscript
 	if err != nil && !existing {
 		return nil, err
 	}
-	if err = verifyCodexRollout(dir, name, id, cwd, source); err != nil {
+	if err = verifyCodexRollout(dir, name, id, cwd, provider, source); err != nil {
 		return nil, err
 	}
 	return M{"id": id, "count": len(source.lines), "masked": source.masked, "existing": existing, "named": false}, nil

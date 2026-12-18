@@ -146,6 +146,16 @@ func TestWindowsCodexImportFiles(t *testing.T) {
 	if content, err := os.ReadFile(path); err != nil || !bytes.Equal(content, full) {
 		t.Fatal("已有对话被覆盖", err)
 	}
+	config := filepath.Join(home, "config.toml")
+	if err := os.WriteFile(config, []byte("model_provider='other'"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.importCodex(ctx, opts); err == nil {
+		t.Fatal("提供方切换后不应报告复用成功")
+	}
+	if err := os.WriteFile(config, []byte("model_provider='openai'"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	bad := bytes.Replace(full, []byte("第一段回复"), []byte("不匹配"), 1)
 	if err := os.WriteFile(path, bad, 0600); err != nil {
 		t.Fatal(err)
@@ -183,8 +193,14 @@ func TestWindowsCodexImportLive(t *testing.T) {
 		t.Fatal("请指定本地官方Codex程序的绝对路径")
 	}
 	s, opts, home := windowsCodexFixture(t)
+	id := checkWindowsCodex(t, exe, home, s, opts, "")
+	checkWindowsCodex(t, exe, home, s, opts, id)
+}
+
+func checkWindowsCodex(t *testing.T, exe, home string, s *service, opts M, expectedID string) string {
+	t.Helper()
 	cwd := str(opts["cwd"])
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, "app-server", "--listen", "stdio://", "-c", "analytics.enabled=false",
 		"-c", "check_for_update_on_startup=false", "-c", "mcp_servers={}", "-c", "features.plugins=false")
@@ -227,29 +243,33 @@ func TestWindowsCodexImportLive(t *testing.T) {
 		}
 		return maps(page["data"])
 	}
-	if len(list(false)) != 0 {
-		t.Fatal("测试目录非空")
-	}
-	first, err := s.importCodex(ctx, opts)
-	if err != nil || truth(first["existing"]) {
-		t.Fatal("新建失败", err)
+	if expectedID == "" {
+		if len(list(false)) != 0 {
+			t.Fatal("测试目录非空")
+		}
+		first, err := s.importCodex(ctx, opts)
+		if err != nil || truth(first["existing"]) || str(first["id"]) == "" {
+			t.Fatal("新建失败", err)
+		}
+		expectedID = str(first["id"])
 	}
 	again, err := s.importCodex(ctx, opts)
-	if err != nil || !truth(again["existing"]) || first["id"] != again["id"] {
+	if err != nil || !truth(again["existing"]) || expectedID != again["id"] {
 		t.Fatal("复用失败", err)
 	}
 	for _, onlyDB := range []bool{false, true} {
 		found := list(onlyDB)
-		if len(found) != 1 || found[0]["id"] != first["id"] {
+		if len(found) != 1 || found[0]["id"] != expectedID {
 			t.Fatalf("Codex thread/list 未唯一返回目标会话，useStateDbOnly=%t，数量=%d", onlyDB, len(found))
 		}
 	}
-	read, err := client.call("thread/read", M{"threadId": first["id"], "includeTurns": true})
+	read, err := client.call("thread/read", M{"threadId": expectedID, "includeTurns": true})
 	thread := obj(read["thread"])
 	source, e := s.transferSource(opts)
-	if err != nil || e != nil || thread["id"] != first["id"] || !matchesHistory(thread, source.lines, false) {
+	if err != nil || e != nil || thread["id"] != expectedID || !matchesHistory(thread, source.lines, false) {
 		t.Fatal("Codex thread/read 历史不匹配", err, e)
 	}
+	return expectedID
 }
 
 func TestWindowsCodexProvider(t *testing.T) {

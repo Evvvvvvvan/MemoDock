@@ -127,7 +127,7 @@ Open the conversation first. The **Import &amp; continue** panel offers two ways
 
 ### Import chat
 
-The three destinations below use the full nonempty text of the user and assistant messages available in the archive. MemoDock masks common credentials, but it can miss some. Paths, links or pasted logs in the body can still be included. Attachments, separate reasoning fields and tool records stay behind. If an assistant spoke first, confirm that the opening replies can be quoted before the first user question. Use a draft when there's no user question or you need to omit part of the history.
+The three destinations below use the full nonempty text of the user and assistant messages available in the archive. Check the text before transferring it. Automatic masking can miss credentials or hide too much, especially if a private key has no closing marker. Paths, links or pasted logs in the body can still be included. Attachments, separate reasoning fields and tool records stay behind. If an assistant spoke first, confirm that the opening replies can be quoted before the first user question. Use a draft when there's no user question or you need to omit part of the history.
 
 **Codex**
 
@@ -135,7 +135,7 @@ The three destinations below use the full nonempty text of the user and assistan
 2. Click **Import into Codex…** and confirm. MemoDock creates a local session or reuses a matching import for the same project. It checks the written history. If verification fails, look in the target project before trying again.
 3. Choose **Open in Codex**. Check that the conversation opens in the intended working copy. Importing sends no new message. Once you continue, Codex may send the history to its model.
 
-On macOS, MemoDock looks for a compatible Codex executable inside the ChatGPT or Codex app in `/Applications`. It launches a local app server with networking denied and uses the experimental Codex protocol. For Windows, [check your version and session directory](windows-build.md#which-windows-build-do-you-have). If Codex is unavailable, use **Copy draft** and paste it into the destination yourself.
+On macOS, MemoDock looks for a compatible Codex executable inside the ChatGPT or Codex app in `/Applications`. It launches a local app server with networking denied and uses the experimental Codex protocol. On Windows, use the same Codex home directory and model provider for import and resume. MemoDock reads the top-level `model_provider` in `config.toml` and defaults to `openai`. A profile or command-line override can hide the chat from your list. [Check your version and session directory](windows-build.md#which-windows-build-do-you-have). If Codex is unavailable, use **Copy draft** and paste it into the destination yourself.
 
 **DeepSeek Harness**
 

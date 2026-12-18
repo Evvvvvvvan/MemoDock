@@ -20,6 +20,8 @@ The desktop version number in the ZIP filename can be the same for both builds. 
 
 If the session folder is missing, create a local Codex chat and reopen the import panel. If you see a history mismatch or a warning about an archived session, check your existing Codex chats before retrying. A [handoff draft](guide.md#handoff-draft) also works without writing any session files.
 
+Use the same `CODEX_HOME` and model provider in both applications. MemoDock reads a simple top-level `model_provider` identifier from `config.toml`, defaulting to `openai`. Profiles and command-line overrides can filter the imported chat out of the list. If you change the configured provider, switch back to the original one to reopen a previous import.
+
 ### Offline formulas
 
 The reader uses the bundled KaTeX script and the Windows Chakra engine to display supported formulas as inline text. It verifies the script before loading it. If the engine or asset is unavailable, or a formula fails to parse, the reader keeps the source text. The original archived message stays unchanged.

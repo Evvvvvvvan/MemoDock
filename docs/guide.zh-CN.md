@@ -127,7 +127,7 @@ npm run build:extension
 
 ### 导入会话
 
-下面三个目标都会带上归档里用户和助手的全部非空正文。记忆坞会遮盖常见凭据，但可能有遗漏。正文中写过的路径、链接和粘贴的日志仍可能带过去。附件、单独保存的思考过程和工具记录会跳过。如果最先说话的是助手，请先确认是否将开场回复作为引用放在首问前。整段对话里没有用户提问，或者只想交出部分内容时，可以用续聊稿。
+下面三个目标都会带上归档里用户和助手的全部非空正文。请先核对正文。自动遮盖可能漏掉凭据，也可能多遮一段文字，例如私钥缺少结束标记时。正文中写过的路径、链接和粘贴的日志仍可能带过去。附件、单独保存的思考过程和工具记录会跳过。如果最先说话的是助手，请先确认是否将开场回复作为引用放在首问前。整段对话里没有用户提问，或者只想交出部分内容时，可以用续聊稿。
 
 **Codex**
 
@@ -137,7 +137,7 @@ npm run build:extension
 
 macOS版会在 `/Applications` 下的ChatGPT或Codex应用中找兼容的可执行文件，启动禁止联网的本地服务，调用Codex的实验性协议。
 
-在Windows上，先用Codex在本地磁盘创建一条会话，再打开导入面板。记忆坞会在 `%CODEX_HOME%\sessions` 或默认的 `%USERPROFILE%\.codex\sessions` 里写入并核对JSONL记录。请用支持硬链接的本地固定磁盘，目录中不要包含符号链接或联接点。导入过程不启动Codex，不更改它的数据库和设置。如果「打开Codex会话」没能打开目标对话，点「复制命令」，在目标项目的PowerShell里执行复制的 `codex resume` 命令。详见 [Windows版本和目录要求](windows-build.md#which-windows-build-do-you-have)。
+在Windows上，先用Codex在本地磁盘创建一条会话，再打开导入面板。记忆坞会在 `%CODEX_HOME%\sessions` 或默认的 `%USERPROFILE%\.codex\sessions` 里写入并核对JSONL记录。请用支持硬链接的本地固定磁盘，目录中不要包含符号链接或联接点。导入过程不启动Codex，不更改它的数据库和设置。如果「打开Codex会话」没能打开目标对话，点「复制命令」，在目标项目的PowerShell里执行复制的 `codex resume` 命令。导入和续聊时请使用同一份Codex目录和同一模型提供方。记忆坞读取 `config.toml` 顶层的 `model_provider`，默认值为 `openai`。如果你用配置档或命令行临时切换了提供方，列表中可能找不到这条会话。详见 [Windows版本和目录要求](windows-build.md#which-windows-build-do-you-have)。
 
 无法直接导入时，点「复制续聊稿」，再到目标工具里粘贴。
 

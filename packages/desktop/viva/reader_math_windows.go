@@ -10,7 +10,7 @@ import (
 
 // 与macOS使用相同的MathML选项，每条公式独立处理，错误不影响同批其他公式。
 const mathRenderer = `
-;(function (values) {
+;memoDockInput = (function (values) {
     return JSON.stringify(JSON.parse(values).map(function (text) {
         if (text.length > 2048) return '';
         try {
@@ -44,11 +44,10 @@ func renderWindowsMath(script, data []byte) []byte {
 	propertyID := chakra.NewProc("JsGetPropertyIdFromName")
 	setProperty := chakra.NewProc("JsSetProperty")
 	toPointer := chakra.NewProc("JsStringToPointer")
-	addRef := chakra.NewProc("JsAddRef")
-	release := chakra.NewProc("JsRelease")
+	getProperty := chakra.NewProc("JsGetProperty")
 	clearException := chakra.NewProc("JsGetAndClearException")
 	for _, proc := range []*windows.LazyProc{create, dispose, limit, createContext, getContext, setContext,
-		run, global, toString, propertyID, setProperty, toPointer, addRef, release, clearException} {
+		run, global, toString, propertyID, setProperty, toPointer, getProperty, clearException} {
 		if proc.Find() != nil {
 			return nil
 		}
@@ -63,7 +62,7 @@ func renderWindowsMath(script, data []byte) []byte {
 		return nil
 	}
 
-	// JSRT上下文绑定系统线程。批次结束前解除引用、还原线程上下文，再释放运行时。
+	// JSRT上下文绑定系统线程。批次结束前还原线程上下文，再释放运行时。
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	const disableBackgroundWork, disableNativeCodeGeneration, disableEval = 0x01, 0x08, 0x10
@@ -88,15 +87,14 @@ func renderWindowsMath(script, data []byte) []byte {
 		!jsOK(setProperty.Call(object, property, value, 1)) {
 		return nil
 	}
-	// JSRT无法扫描Go堆，在跨调用使用的值上显式持有引用。
+	// JSRT无法扫描Go堆，用当前上下文的全局属性持有输出，复制完成后再释放运行时。
 	if !jsOK(run.Call(uintptr(unsafe.Pointer(source)), 0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&result)))) {
 		clearException.Call(uintptr(unsafe.Pointer(&exception)))
 		return nil
 	}
-	if !jsOK(addRef.Call(result, 0)) {
+	if !jsOK(getProperty.Call(object, property, uintptr(unsafe.Pointer(&result)))) || result == 0 {
 		return nil
 	}
-	defer release.Call(result, 0)
 	var text *uint16
 	var length uintptr
 	if !jsOK(toPointer.Call(result, uintptr(unsafe.Pointer(&text)), uintptr(unsafe.Pointer(&length)))) ||

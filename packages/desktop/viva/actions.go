@@ -245,6 +245,12 @@ func (m *model) goBack() {
 		m.openView(m.commandFrom, "")
 		return
 	}
+	if m.back == "commands" {
+		m.pane, m.back, m.commandFocus = "commands", "", true
+		m.commandSearch(m.selected)
+		m.wake.Invalidate()
+		return
+	}
 	if m.back != "" {
 		pane := m.back
 		m.back = ""
@@ -273,7 +279,7 @@ func (m *model) showLoadedMessage(d detail, seq int) {
 	}
 	m.readID++
 	m.resetReader()
-	m.selected, m.reader, m.locateMessage = d.ID, d, ""
+	m.selected, m.reader = d.ID, d
 	m.focusReader(seq)
 }
 
@@ -313,7 +319,7 @@ func (m *model) openView(view, id string) {
 	case "attachments":
 		m.attachSearch(m.attachOffset)
 	case "commands":
-		m.commandSearch()
+		m.commandSearch("")
 	}
 	m.wake.Invalidate()
 }

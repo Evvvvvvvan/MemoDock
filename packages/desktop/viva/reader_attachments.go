@@ -119,10 +119,8 @@ func (m *model) readerAttachments(msg message) {
 				m.icon("paperclip", 18)
 			}
 			ui.Text(a.Filename).Width(0).Grow(1).Ellipsis().EllipsisTooltip(true)
-			if a.LocalPath == "" {
+			if a.LocalPath == "" || a.SizeBytes > 0 {
 				ui.Text(attachmentSize(a)).Muted().FontSize(11)
-			} else if a.SizeBytes > 0 {
-				ui.Textf("%d KB", (a.SizeBytes+1023)/1024).Muted().FontSize(11)
 			}
 			ui.Text(tr("查看附件")).FontSize(12).Color(ui.PageTheme().Info)
 		})

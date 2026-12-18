@@ -3,16 +3,17 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/vivaui/viva/ui"
 )
 
+const continuePageSize = 20
+
 type continueDraft struct {
 	transferState
-	draftReady                                  bool
+	draftReady, revealLatest, preserved         bool
 	mode, page, generation                      int
 	goal, destination, prompt, original, status string
 	selected                                    map[int]bool
@@ -27,25 +28,53 @@ var continueSites = map[string]string{
 	"DeepSeek": "https://chat.deepseek.com",
 }
 
+// 同一会话重读后只保留用户输入，不沿用旧的导入结果、消息序号或进行中的请求。
+func (d *continueDraft) afterSync(messages []message) *continueDraft {
+	fresh := &continueDraft{mode: d.mode, destination: d.destination, goal: d.goal, hideSource: d.hideSource}
+	fresh.tab, fresh.target, fresh.info.Cwd = d.tab, d.target, d.info.Cwd
+	if d.mode == 0 || d.prompt != d.original || d.preserved {
+		fresh.draftReady, fresh.preserved = true, d.original != ""
+		fresh.original, fresh.prompt, fresh.editing = d.original, d.prompt, d.editing
+		fresh.status = tr("原文已更新，保留了你的编辑")
+	}
+	if fresh.mode == 0 {
+		fresh.selected = map[int]bool{}
+		fresh.page = (len(messages) - 1) / continuePageSize
+		fresh.revealLatest = true
+		fresh.status = tr("原文已更新，请重新选取消息")
+	}
+	return fresh
+}
+
 func (m *model) openContinue() {
 	r := &m.reading
 	r.panel = "continue"
 	if r.draft == nil {
 		r.draft = &continueDraft{mode: 12, destination: "ChatGPT"}
-		r.draft.target = "codex"
-		m.checkTransfer(r.draft)
 	}
-	r.draft.tab = "导入会话"
+	d := r.draft
+	d.tab = "导入会话"
+	if !d.checking && !d.busy && (!d.info.Codex || d.problem != "") {
+		m.checkTransfer(d)
+	}
 }
 
 func (d *continueDraft) selectMessages(messages []message, which string) {
 	d.selected = map[int]bool{}
+	if which == tr("最近 6 条") {
+		d.page = (len(messages) - 1) / continuePageSize
+		d.revealLatest = true
+		for _, item := range messages[max(0, len(messages)-6):] {
+			d.selected[item.Seq] = true
+		}
+		return
+	}
 	lastAssistant := -1
 	for i, item := range messages {
 		if item.Role == "assistant" {
 			lastAssistant = i
 		}
-		if which == tr("全选") || which == tr("最近 6 条") && i >= len(messages)-6 || which == tr("关键消息") && item.Role == "user" {
+		if which == tr("全选") || which == tr("关键消息") && item.Role == "user" {
 			d.selected[item.Seq] = true
 		}
 	}
@@ -56,13 +85,30 @@ func (d *continueDraft) selectMessages(messages []message, which string) {
 
 func (m *model) updateContinue(debounce bool) {
 	d := m.reading.draft
+	if d.preserved || d.original != d.prompt {
+		// 选项变化只标记待更新，明确确认并且重新生成成功后才替换手写稿。
+		d.generation++
+		d.preserved, d.loading = true, false
+		d.status = tr("选项已变，预览仍是原稿")
+		if d.mode == 0 && len(d.selected) == 0 {
+			d.status = tr("请至少选择一条消息")
+		}
+		return
+	}
+	m.generateContinue(debounce)
+}
+
+func (m *model) generateContinue(debounce bool) {
+	d := m.reading.draft
 	if d.stop != nil {
 		d.stop()
 		d.stop = nil
 	}
 	d.generation++
 	version := d.generation
-	d.prompt, d.original, d.editing = "", "", false
+	if !d.preserved {
+		d.prompt, d.original, d.editing = "", "", false
+	}
 	d.loading = d.mode != 0 || len(d.selected) > 0
 	if !d.loading {
 		d.status = tr("请至少选择一条消息")
@@ -92,8 +138,8 @@ func (m *model) updateContinue(debounce bool) {
 			}
 			d.loading = false
 			var result struct {
-				Prompt                       string
-				Included, Omitted, Truncated int
+				Prompt                               string
+				Included, Omitted, Truncated, Masked int
 			}
 			if err == nil {
 				err = json.Unmarshal(raw, &result)
@@ -104,7 +150,11 @@ func (m *model) updateContinue(debounce bool) {
 				return
 			}
 			d.original, d.prompt = result.Prompt, result.Prompt
+			d.preserved, d.editing = false, false
 			d.status = fmt.Sprintf(tr("含 %d 条"), result.Included)
+			if result.Masked > 0 {
+				d.status += fmt.Sprintf(tr(" · 遮盖 %d 处"), result.Masked)
+			}
 			if result.Omitted > 0 {
 				d.status += fmt.Sprintf(tr(" · 省略 %d 条"), result.Omitted)
 			}
@@ -122,7 +172,11 @@ func (m *model) updateContinue(debounce bool) {
 
 func (m *model) continuePanel() {
 	d := m.reading.draft
-	ui.Column().FillWidth().MaxWidth(readerWidth + 40).Self(ui.Center).Grow(1).PadX(20).PadY(14).Gap(10).Children(func() {
+	gap, pad := float32(10), float32(14)
+	if ui.PageBounds().Height < 700 {
+		gap, pad = 6, 9
+	}
+	ui.Column().FillWidth().MaxWidth(readerWidth + 40).Self(ui.Center).Grow(1).PadX(20).PadY(pad).Gap(gap).Children(func() {
 		ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
 			ui.Choice(&d.tab, []string{"导入会话", "续聊稿"}, tr).Width(222).Height(29).FontSize(13).Disabled(d.busy)
 			if d.tab == "导入会话" {
@@ -133,6 +187,9 @@ func (m *model) continuePanel() {
 		})
 		ui.Key(d.tab)
 		if d.tab == "导入会话" {
+			if !d.checking && d.problem == "" && d.info.Count == 0 {
+				m.checkTransfer(d)
+			}
 			m.transferPanel(d)
 			return
 		}
@@ -142,39 +199,28 @@ func (m *model) continuePanel() {
 			d.selectMessages(m.reader.Messages, tr("最近 6 条"))
 			m.updateContinue(false)
 		}
-		ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
-			ui.Text(tr("目标平台")).Muted().FontSize(12)
-			ui.Select(&d.destination, []string{"Antigravity", "ChatGPT", "Claude", "Gemini", "DeepSeek"}, func(v string) string { return v }).Width(145).Small()
-			ui.Spacer()
-			if ui.Select(&d.mode, []int{6, 12, 24, 0}, func(v int) string {
-				if v == 0 {
-					return tr("自选消息")
-				}
-				return fmt.Sprintf(tr("最近 %d 条"), v)
-			}).Width(135).Small().Changed() {
-				m.updateContinue(false)
-			}
-		})
-		if d.mode == 0 {
-			m.continueSelection(d)
-		}
-		if ui.TextField(&d.goal, tr("接下来的目标"), tr("接下来想让 AI 做什么？（可选）")).FillWidth().Small().Changed() {
-			m.updateContinue(true)
-		}
-		if ui.Checkbox(&d.hideSource, tr("隐藏页眉中的工作目录和原始链接")).Changed() {
-			m.updateContinue(false)
+		if !d.editing {
+			m.continueOptions(d)
 		}
 		ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
 			ui.Text(d.status).FontSize(12).Muted().Width(0).Grow(1).Ellipsis().EllipsisTooltip(true)
 			if d.original != "" {
-				if d.original != d.prompt && ui.Button(tr("还原")).XSmall().Ghost().Clicked() {
+				if d.preserved {
+					if ui.Button(tr("重新生成")).XSmall().Outline().Disabled(d.loading || d.editing || d.mode == 0 && len(d.selected) == 0).Clicked() {
+						m.confirm(tr("替换手写稿？"), tr("按最新原文重新生成会替换当前编辑。"), func() {
+							if m.reading.draft == d {
+								m.generateContinue(false)
+							}
+						})
+					}
+				} else if d.original != d.prompt && ui.Button(tr("还原")).XSmall().Ghost().Clicked() {
 					d.prompt = d.original
 				}
 				edit := tr("编辑预览")
 				if d.editing {
 					edit = tr("完成编辑")
 				}
-				if ui.Button(edit).XSmall().Outline().Clicked() {
+				if ui.Button(edit).XSmall().Outline().Disabled(d.loading).Clicked() {
 					d.editing = !d.editing
 				}
 			} else if !d.loading && (d.mode != 0 || len(d.selected) > 0) && ui.Button(tr("重试")).XSmall().Clicked() {
@@ -183,8 +229,10 @@ func (m *model) continuePanel() {
 		})
 		ui.TextArea(&d.prompt, tr("续聊预览"), d.status).ReadOnly(!d.editing).FillWidth().Grow(1)
 		hint := tr("仅复制预览文字，打开目标应用后请自行粘贴。")
-		if d.original != d.prompt {
-			hint = tr("改变消息范围、续聊目标或隐藏选项会重新生成预览并覆盖编辑。")
+		if d.preserved {
+			hint = tr("确认重新生成后才会替换原稿。请先核对预览。")
+		} else if d.original != d.prompt {
+			hint = tr("复制时会使用你的编辑。请检查私人信息。")
 		}
 		ui.Text(hint).FontSize(11).Muted().Ellipsis().EllipsisTooltip(true)
 		ui.Row().FillWidth().Gap(7).Items(ui.Center).Children(func() {
@@ -212,9 +260,35 @@ func (m *model) continuePanel() {
 	})
 }
 
+func (m *model) continueOptions(d *continueDraft) {
+	ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+		ui.Text(tr("目标平台")).Muted().FontSize(12)
+		ui.Select(&d.destination, []string{"Antigravity", "ChatGPT", "Claude", "Gemini", "DeepSeek"}, func(v string) string { return v }).Width(145).Small()
+		ui.Spacer()
+		if ui.Select(&d.mode, []int{6, 12, 24, 0}, func(v int) string {
+			if v == 0 {
+				return tr("自选消息")
+			}
+			return fmt.Sprintf(tr("最近 %d 条"), v)
+		}).Width(135).Small().Changed() {
+			m.updateContinue(false)
+		}
+	})
+	if d.mode == 0 {
+		m.continueSelection(d)
+	}
+	if ui.TextField(&d.goal, tr("接下来的目标"), tr("接下来想让 AI 做什么？（可选）")).FillWidth().Small().Changed() {
+		m.updateContinue(true)
+	}
+	if ui.Checkbox(&d.hideSource, tr("隐藏页眉中的工作目录和原始链接")).Changed() {
+		m.updateContinue(false)
+	}
+}
+
 func (m *model) continueSelection(d *continueDraft) {
 	msgs := m.reader.Messages
-	const perPage = 20
+	lastPage := (len(msgs) - 1) / continuePageSize
+	d.page = min(d.page, lastPage)
 	ui.Row().FillWidth().Gap(4).Items(ui.Center).Children(func() {
 		for i, kind := range []string{tr("全选"), tr("最近 6 条"), tr("关键消息"), tr("清空")} {
 			ui.KeyInt(i)
@@ -223,24 +297,34 @@ func (m *model) continueSelection(d *continueDraft) {
 				m.updateContinue(true)
 			}
 		}
-		ui.Textf(tr("已选 %d"), len(d.selected)).Muted().FontSize(11).Grow(1).Ellipsis()
-		if len(msgs) > perPage {
-			if ui.Button("‹").XSmall().Disabled(d.page == 0).Clicked() {
+		ui.Textf(tr("已选 %d"), len(d.selected)).Muted().FontSize(11).Width(0).Grow(1).Ellipsis().EllipsisTooltip(true)
+		if lastPage > 0 {
+			if ui.Button("‹").XSmall().Tooltip(tr("上一页")).Disabled(d.page == 0).Clicked() {
 				d.page--
 			}
-			ui.Text(strconv.Itoa(d.page + 1)).Muted()
-			if ui.Button("›").XSmall().Disabled((d.page+1)*perPage >= len(msgs)).Clicked() {
+			ui.Textf("%d/%d", d.page+1, lastPage+1).Muted().FontSize(11)
+			if ui.Button("›").XSmall().Tooltip(tr("下一页")).Disabled(d.page == lastPage).Clicked() {
 				d.page++
 			}
 		}
 	})
+	// 从会话末尾划分页，最近六条留在同一页，页内和续聊稿均按原顺序排列。
+	end := len(msgs) - (lastPage-d.page)*continuePageSize
 	ui.KeyInt(d.page)
-	ui.Scroll().Height(110).FillWidth().PadX(4).PadY(4).Gap(3).Scrollbars().Children(func() {
-		for i := d.page * perPage; i < min(len(msgs), (d.page+1)*perPage); i++ {
+	area := ui.Scroll().Height(110).FillWidth().PadX(4).PadY(4).Gap(3).Scrollbars()
+	if d.revealLatest {
+		area.DrawOver(func(c *ui.DrawContext) {
+			d.revealLatest = false
+			area.ScrollState().ScrollToEnd()
+			m.wake.Invalidate()
+		})
+	}
+	area.Children(func() {
+		for i := max(0, end-continuePageSize); i < end; i++ {
 			msg := msgs[i]
 			checked := d.selected[msg.Seq]
 			ui.Key(msg.ID)
-			row := hit(ui.Row().FillWidth().Height(25).Radius(4).PadX(6).Items(ui.Center).Gap(5), tr("选择消息"), checked)
+			row := hit(ui.Row().FillWidth().Height(25).Radius(4).PadX(6).Items(ui.Center).Gap(5), fmt.Sprintf(tr("第 %d 条消息"), i+1), checked)
 			row.Children(func() {
 				mark := "□"
 				if checked {

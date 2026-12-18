@@ -122,6 +122,63 @@ func TestAttachmentRecoverySwitch(t *testing.T) {
 		if m.canRecoverAttachment {
 			t.Fatal("链接或已有归档的记录不能覆盖", item.ID)
 		}
+		if m.missingLocal != (item.ID == "lost") {
+			t.Fatal("仅有元数据与已归档文件失效应分别提示", item.ID)
+		}
+	}
+}
+
+func TestAttachmentListSource(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	a := attachment{ID: "file", Filename: "图示.png", ConversationID: "chat", MessageID: "source", MessageSeq: 1}
+	m := &model{pane: "attachments", selected: "previous"}
+	m.attachList, m.attachTotal = []attachment{a}, 1
+	page := ui.NewPage(ui.PageConfig{View: m.page})
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 980, Height: 610, Invalidator: &m.wake}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+	for _, h := range driver.Snapshot().Hits {
+		if !h.IsLabel && h.Label == "查看附件 "+a.Filename {
+			r := h.Bounds
+			if err := driver.Click(r.X+r.Width/2, r.Y+r.Height/2); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+	if m.attachmentPreview.ID != a.ID || !m.canRecoverAttachment {
+		t.Fatal("点文件名应能查看附件并选择同名原件")
+	}
+	chat := detail{summary: summary{ID: "chat"}, Messages: []message{
+		{ID: "earlier", Seq: 1},
+		{ID: "source", Seq: 8, Attachments: []json.RawMessage{json.RawMessage(`{"id":"file"}`)}},
+	}}
+	for _, current := range []detail{
+		{summary: summary{ID: "other"}, Messages: chat.Messages},
+		{summary: chat.summary, Messages: chat.Messages[:1]},
+		{summary: chat.summary, Messages: []message{{ID: "source", Seq: 8, Attachments: []json.RawMessage{json.RawMessage(`{"id":"different"}`)}}}},
+	} {
+		m.toast = ""
+		m.locatingAttachment = &a
+		m.finishAttachmentSource(&a, current, nil)
+		if m.pane != "attachments" || m.selected != "previous" || m.attachmentPreview.ID != a.ID || m.toast != "原文已变化，请重新选择附件" {
+			t.Fatal("找不到准确出处时应保留当前预览并提示重新选择")
+		}
+	}
+	m.locatingAttachment = &a
+	m.previewAttachment(attachment{ID: "next", Filename: "其他.png"})
+	m.finishAttachmentSource(&a, chat, nil)
+	if m.attachmentPreview.ID != "next" || m.selected != "previous" {
+		t.Fatal("过期的原文回读覆盖了新预览")
+	}
+	m.clearImage()
+	m.locatingAttachment = &a
+	m.finishAttachmentSource(&a, chat, nil)
+	if m.selected != chat.ID || m.reading.target != 1 || m.pane != "" || m.back != "attachments" {
+		t.Fatal("消息重排后应定位到包含附件的当前消息，并保留返回入口")
 	}
 }
 

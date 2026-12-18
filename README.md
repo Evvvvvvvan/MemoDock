@@ -10,15 +10,15 @@
 
 <p align="center">
   English · <a href="README.zh-CN.md">简体中文</a> &nbsp; / &nbsp;
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.2/MemoDock-1.0.0-viva-arm64.zip">macOS</a> ·
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.2/MemoDock-1.0.0-windows-x64.zip">Windows preview</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/MemoDock-1.0.0-viva-arm64.zip">macOS</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/MemoDock-1.0.0-windows-x64.zip">Windows preview</a> ·
   <a href="docs/guide.md">User guide</a> ·
   <a href="docs/mcp.md">MCP</a>
 </p>
 
 You hit a usage limit in Antigravity halfway through a fix. You open the same folder in Codex. The code is there. What you tried, why you changed it and the one test you still need to run are all in the other chat.
 
-**MemoDock keeps a searchable local archive of your AI conversations.** Open the chat in Codex with the full exchange, or pick a few messages and edit a draft for another assistant. Later, follow a saved decision or a screenshot back to the original discussion. Archiving and search are free and work offline without a MemoDock account or a model.
+**MemoDock keeps a searchable local archive of your AI conversations.** Review what Codex will see before you import the conversation, or pick a few messages and edit a draft for another assistant. Later, follow a saved decision or a screenshot back to the original discussion. Archiving and search are free and work offline without a MemoDock account or a model.
 
 ## From Antigravity to Codex
 
@@ -28,14 +28,23 @@ In this example, Atlas should show the last saved route when a train loses signa
 
 ![The Atlas conversation in MemoDock, with Codex selected, the /Projects/Atlas folder and the latest exchange visible](docs/images/handoff-en.png)
 
-1. **Find your own conversation.** In **Local sync**, click **Sync** next to Antigravity. In **All chats**, search for the title or a phrase you remember. If the chat has already synced, go straight to search.
+1. **Find your own conversation.** If you haven't synced it yet, open **Local sync** and click **Sync** next to Antigravity. Press `⌘ K` on Mac or `Ctrl+K` on Windows. Type a phrase from the chat, pick a result with the arrow keys and press Enter. Returning to **Quick actions** keeps your search.
 2. **Choose the working copy.** Open the chat and select **Import &amp; continue → Import chat → Codex**. Check the project path. Use **Choose folder…** or **Change…** to select an existing local folder. The screenshot uses `/Projects/Atlas` as an example.
-3. **Review the scope.** The panel shows the **Latest exchange**. The count at the bottom covers the whole chat. Read through the original before you choose **Import into Codex…** and confirm.
-4. **Ask the next question.** Click **Open in Codex** and check the last exchange. The import sends no new message. If you had the map code in your working copy, you could start here.
+3. **Check all four messages.** The **Latest exchange** shows the question about zoom. Click **Review messages** to see the earlier request about losing signal, too. You can read up to eight messages per page after automatic masking. If a log still contains private details, switch to a [handoff draft](#share-just-the-messages-that-matter).
+
+![Read-only review of the four numbered Atlas messages, from losing signal in the tunnel to testing what happens on reconnect](docs/images/review-en.png)
+
+Choose **Back to import → Import into Codex…** and confirm. MemoDock checks the saved history. Importing the same chat with unchanged text into the same project reuses a matching thread. Click **Open in Codex** when you're ready. You send the next message yourself.
+
+**What does Codex still need?** The third message mentions `route-test.txt`. The file stays in MemoDock, so include its steps in your question. With the map code in your working copy, you could ask the following.
 
 > Check where the current code stores the map view. Open a saved route, go offline, zoom in twice and reconnect. Does the map keep its center and zoom level when the route refreshes? Tell me what you could reproduce and what you couldn't test.
 
-MemoDock creates a local Codex thread or reuses a matching import in the same project. It carries over the full text of archived user and assistant messages, masking common credentials and skipping attachments, separate reasoning fields and tool logs. **Your code and uncommitted changes stay in the working directory.** Importing a chat doesn't copy files, restart a terminal session or replay commands.
+| What you have | What carries over |
+| --- | --- |
+| Questions and replies | All nonempty user and assistant text in the archive. MemoDock masks common credentials. Paths, links and logs pasted into a message may still appear. |
+| Attachments, separate reasoning fields and tool records | Excluded from the import. You can [find the original file](#find-a-chat-by-its-attachment) and share it separately. |
+| Code and uncommitted changes | Stay in your working directory. Importing doesn't copy project files, restore a terminal session or replay commands. |
 
 On macOS, direct import uses an experimental protocol in a compatible local Codex installation. On Windows, MemoDock writes the session locally. Open Codex once and create a chat first. [Check your Windows build](docs/windows-build.md#which-windows-build-do-you-have).
 
@@ -49,7 +58,9 @@ Suppose you want help writing a regression test, but the rest of the chat contai
 2. Set the next goal to “Write a regression test for reconnecting offline maps”. Hide the project path and original link in the header if needed. Choose **Edit draft** to remove private details from the text.
 3. Choose **Copy draft** and paste it into the next chat. **Copy and open** also tries to launch the selected app or website. You still paste and send the text yourself.
 
-Check the preview for skipped messages or shortened passages. **Your edits and selection apply only to the draft.** For Atlas, switching back to **Import chat** brings in all four messages. The test file stays in MemoDock. Paste its steps into the draft if the next assistant needs them.
+**The draft is yours to edit.** MemoDock masks common credentials before shortening long passages. Check the counts for skipped or shortened messages. If you change an option or the same chat syncs while you're editing, the preview keeps your text. **Regenerate** asks before replacing it. Check the preview again after changing privacy options. Copy the draft to keep your edits before leaving the chat.
+
+**Your selection applies only to the draft.** Switching back to **Import chat** brings all four Atlas messages back into scope. That distinction also applies when you save a ZIP for DeepSeek Harness or a JSONL file for Claude Code.
 
 | Destination | In MemoDock | In the other tool |
 | --- | --- | --- |
@@ -73,9 +84,15 @@ Check the preview for skipped messages or shortened passages. **Your edits and s
 
 ### Find a chat by its attachment
 
-![After selecting View source for route-test.txt, the reader opens on message 3 and shows the reply below it](docs/images/source-en.png)
+Remember the test file but not which agent you sent it to? Search **Attachments** for `route-test.txt`. The result shows the source app and chat title. Click **Details** to save a copy of the file, or **Source** to see what you asked.
 
-If all you remember is a screenshot of the map, search **Attachments** for part of its filename or just `png`. Choose **Source** to see what you asked when you shared it and what came next. If a log only recorded a path, you may be able to supply the missing file by name. Attachment search covers filenames and file types. It doesn't read text inside images or PDFs. [See attachment limits](docs/guide.md#search-and-attachments).
+![One attachment matches route-test.txt, with the Atlas conversation and actions for Source and Details](docs/images/attachment-en.png)
+
+**Source** takes you straight to message 3. The reply underneath explains what still needs testing. You can start a handoff from here.
+
+![The reader opens on message 3, with the file and the next reply in context](docs/images/source-en.png)
+
+Search by filename or file type, such as `png`. Text inside screenshots and PDFs isn't indexed. If a log only recorded a path, you may be able to supply the missing file by name. [See attachment limits](docs/guide.md#search-and-attachments).
 
 ### Come back two weeks later
 
@@ -87,19 +104,19 @@ For a decision you'll need again, click **Remember** and compare the suggested s
 
 ## Get started
 
-Sign in to GitHub with an account that has access to this repository. Download the [desktop preview](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.2). Before extracting the ZIP, compare its SHA-256 hash with the matching entry in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.2/SHA256SUMS.txt). [See verification commands](docs/guide.md#install-the-desktop-preview).
+Sign in to GitHub with an account that has access to this repository. Download [Preview 3](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.3). Earlier previews use the same filenames. Before extracting the ZIP, [check its SHA-256](docs/guide.md#install-the-desktop-preview) against this release's [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/SHA256SUMS.txt). [Back up your archive](docs/guide.md#backup-and-restore) and quit the old app before upgrading.
 
 | Platform | Download | Launch |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | [Mac ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.2/MemoDock-1.0.0-viva-arm64.zip) | Open `MemoDock.app`. The build has an ad hoc signature and no Apple notarization. |
-| Windows x64 | [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.2/MemoDock-1.0.0-windows-x64.zip) | Extract the entire folder. Keep `Resources` next to `MemoDock.exe`. The executable is unsigned. |
+| macOS 14+ on Apple silicon | [Mac ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/MemoDock-1.0.0-viva-arm64.zip) | Open `MemoDock.app`. The build has an ad hoc signature and no Apple notarization. |
+| Windows x64 | [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/MemoDock-1.0.0-windows-x64.zip) | Extract the entire folder. Keep `Resources` next to `MemoDock.exe`. The executable is unsigned. |
 
-The desktop app follows your system language. To switch between English and Simplified Chinese, choose a language in settings and restart MemoDock. Both platforms format supported math offline. If the renderer cannot parse a formula, you can still read the original text.
+The desktop app follows your system language. To switch between English and Simplified Chinese, choose a language in settings and restart MemoDock. Both platforms format supported math offline. You can read `$x^2$` as x² alongside shell variables like `$HOME` and prices like `$19`. Unrecognized formulas stay readable as source text.
 
 ## What stays local
 
 - **Archive.** On first launch, MemoDock automatically syncs supported local histories. Change the sources or schedule in **Local sync**. Chats, indexes and attachments live in `~/.memodock/` by default. Fetching a missing image contacts its host.
-- **Handoffs.** Review the original chat before a full import. Automatic masking can miss private details. When you ask a question in Codex, its model may receive the history. A website can read a draft as soon as you put it in a chat box.
+- **Handoffs.** Check the masked text in **Review messages** before a full import. Automatic masking can miss private details. When you ask a question in Codex, its model may receive the history. A website can read a draft as soon as you put it in a chat box.
 - **Client access.** Browsers must pair. Enable **Strict pairing** to require a token from other local HTTP clients too. Only connect trusted MCP clients. A project filter still lets a client use other tools to search the entire archive.
 - **Backups.** A database snapshot preserves project links, progress and memory. A full conversation ZIP includes saved attachment files. [Keep both](docs/guide.md#backup-and-restore) to restore a project with its files.
 

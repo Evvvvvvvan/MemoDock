@@ -152,9 +152,18 @@ func continuation(conv, opts M) M {
 		start--
 	}
 	turns = turns[start:]
+	// 在截取首尾前遮盖整个字段，避免截断凭据前缀后漏出后半段。
+	masked := 0
+	protect := func(value string) string {
+		text, n := maskSecrets(value)
+		masked += n
+		return text
+	}
+	contents := make([]string, len(turns))
 	lengths := make([]int, len(turns))
 	for i, m := range turns {
-		lengths[i] = memoryLen(str(m["content"]))
+		contents[i] = protect(str(m["content"]))
+		lengths[i] = memoryLen(contents[i])
 	}
 	sort.Ints(lengths)
 	available, limit := 16000-overhead*len(turns), 3500
@@ -175,8 +184,8 @@ func continuation(conv, opts M) M {
 		blocks[1], marker = "### Earlier messages", "\n… [excerpt] …\n"
 	}
 	truncated := 0
-	for _, m := range turns {
-		content := str(m["content"])
+	for i, m := range turns {
+		content := contents[i]
 		if memoryLen(content) > limit {
 			truncated++
 		}
@@ -196,14 +205,15 @@ func continuation(conv, opts M) M {
 	if model := str(conv["model"]); model != "" {
 		platform += " (" + model + ")"
 	}
-	title := str(conv["title"])
+	platform = protect(platform)
+	title := protect(str(conv["title"]))
 	if title == "" {
 		title = "未命名对话"
 		if english {
 			title = "Untitled chat"
 		}
 	}
-	updated := str(conv["updatedAt"])
+	updated := protect(str(conv["updatedAt"]))
 	if updated == "" {
 		updated = now()
 	}
@@ -217,10 +227,10 @@ func continuation(conv, opts M) M {
 	}
 	if !truth(opts["hideSource"]) {
 		if dir := str(conv["workspaceCwd"]); dir != "" {
-			header = append(header, dirLabel+"`"+dir+"`")
+			header = append(header, dirLabel+"`"+protect(dir)+"`")
 		}
 		if link := str(conv["url"]); link != "" {
-			header = append(header, linkLabel+link)
+			header = append(header, linkLabel+protect(link))
 		}
 	}
 	header = append(header, count)
@@ -232,7 +242,7 @@ func continuation(conv, opts M) M {
 		goalHeading = "### Next goal\n"
 	}
 	if goal := strings.TrimSpace(str(opts["userGoal"])); goal != "" {
-		footer = goalHeading + goal
+		footer = goalHeading + protect(goal)
 	}
-	return M{"prompt": strings.Join(append(blocks, footer), "\n\n") + "\n", "included": len(turns), "omitted": start, "truncated": truncated}
+	return M{"prompt": strings.Join(append(blocks, footer), "\n\n") + "\n", "included": len(turns), "omitted": start, "truncated": truncated, "masked": masked}
 }

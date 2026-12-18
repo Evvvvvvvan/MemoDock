@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 	"unicode"
@@ -41,6 +42,9 @@ func TestHandoffScreens(t *testing.T) {
 			}
 			m := &model{ctx: t.Context(), assets: "../dist/native-assets", pending: map[int64]callback{}, requests: make(chan []byte, 12)}
 			check(m.loadAssets())
+			if m.icons["memodock"].Width == 0 {
+				t.Fatal("演示图缺少应用图标")
+			}
 			m.service.Port = 1
 			m.palette = ui.LightTheme()
 			m.stats.ByPlatform = map[string]int{}
@@ -122,6 +126,14 @@ func TestHandoffScreens(t *testing.T) {
 			}
 			capture := func(name string) {
 				t.Helper()
+				for _, text := range session.Snapshot().Texts {
+					if strings.Contains(text.Value, db.Dir) {
+						t.Fatalf("%s 配图包含临时归档路径", name)
+					}
+					if useEnglish.Load() && strings.ContainsFunc(text.Value, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
+						t.Errorf("%s 英文界面中出现未翻译的控件 %q", name, text.Value)
+					}
+				}
 				if out := os.Getenv("MEMODOCK_DOC_IMAGES"); out != "" {
 					check(session.Screenshot(filepath.Join(out, name+"-"+code+".png")))
 				}
@@ -144,17 +156,19 @@ func TestHandoffScreens(t *testing.T) {
 			m.dispatch(packet{ID: m.nextID, Result: raw})
 			paint()
 			control(tr("导入 Codex…"), false)
-			if useEnglish.Load() {
-				for _, text := range session.Snapshot().Texts {
-					for _, r := range text.Value {
-						if unicode.Is(unicode.Han, r) {
-							t.Errorf("英文界面中出现未翻译的控件 %q", text.Value)
-							break
-						}
-					}
-				}
-			}
 			capture("handoff")
+			control(tr("核对正文"), true)
+			review := []map[string]string{}
+			for _, msg := range messages {
+				review = append(review, map[string]string{"role": msg.Role, "text": msg.Content})
+			}
+			raw, err = json.Marshal(map[string]any{"count": 4, "users": 2, "turns": 2, "lastUser": q, "lastReply": a, "codex": true, "review": review})
+			check(err)
+			m.dispatch(packet{ID: m.nextID, Result: raw})
+			paint()
+			capture("review")
+			control(tr("返回导入"), true)
+			control(tr("导入 Codex…"), false)
 			check(session.Resize(980, 610))
 			paint()
 			control(tr("导入目标 · ")+"DeepSeek Harness", true)
@@ -181,8 +195,25 @@ func TestHandoffScreens(t *testing.T) {
 			capture("draft")
 			control(tr("返回阅读"), true)
 			control(tr("导入到记忆坞"), true)
-			control(tr("查看对话"), false)
+			control(tr("返回全部对话"), false)
 			capture("archive")
+			m.pane, m.attachQuery = "attachments", file.Filename
+			result, err := db.Attachments(backend.M{"q": m.attachQuery})
+			check(err)
+			raw, err = json.Marshal(result["items"])
+			check(err)
+			check(json.Unmarshal(raw, &m.attachList))
+			if result["total"] != 1 || len(m.attachList) != 1 || m.attachList[0].ID != file.ID || m.attachList[0].ConversationTitle != m.reader.Title {
+				t.Fatal("文件名搜索未命中示例原文的附件")
+			}
+			m.attachTotal = len(m.attachList)
+			m.service.DataDir = db.Dir
+			check(session.Resize(1080, 610))
+			paint()
+			control(tr("查看原文"), false)
+			capture("attachment")
+			control(tr("详情"), true)
+			control(tr("另存为…"), false)
 			again, err := db.Import(m.filename, "auto", sample)
 			check(err)
 			if again["updated"] != 1 || again["imported"] != 0 {

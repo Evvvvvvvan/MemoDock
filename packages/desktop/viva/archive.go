@@ -24,7 +24,7 @@ const pageSize = 32
 type platform struct{ ID, Name, Category string }
 type summary struct {
 	ID, Title, Platform, Preview, Snippet, UpdatedAt, SyncedAt string
-	URL, WorkspaceCwd, Model, CreatedAt                        string
+	URL, WorkspaceCwd, Model, CreatedAt, MatchedField          string
 	Tags                                                       []string
 	Starred                                                    bool
 	MessageCount, AttachmentCount                              int
@@ -85,7 +85,7 @@ type model struct {
 	starred, syncing, loading, starring bool
 	rows                                []summary
 	offset, total                       int
-	selected, locateMessage             string
+	selected                            string
 	reader                              detail
 
 	delaySearch, delayRefresh     func()
@@ -395,7 +395,7 @@ func (m *model) selectAt(id string, seq int) {
 	}
 	m.readID++
 	rev := m.readID
-	m.selected, m.locateMessage = id, ""
+	m.selected = id
 	if m.reader.ID != id || id == "" {
 		m.resetReader()
 		m.reader = detail{}
@@ -419,15 +419,6 @@ func (m *model) selectAt(id string, seq int) {
 				return
 			}
 			m.reader = data.Conversation
-			if m.locateMessage != "" {
-				for _, msg := range m.reader.Messages {
-					if msg.ID == m.locateMessage {
-						seq = msg.Seq
-						break
-					}
-				}
-				m.locateMessage = ""
-			}
 			if seq >= 0 {
 				m.focusReader(seq)
 			}

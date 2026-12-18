@@ -30,7 +30,7 @@ type readerState struct {
 type readerSession struct {
 	stamp, panel, editTitle, editTag, removeTag string
 	saving, focusField, searching, scrollTop    bool
-	openLatest                                  bool
+	openLatest, openCommand                     bool
 	start, target, searchRevision               int
 	inherited, text                             string
 	matches                                     []int
@@ -112,8 +112,15 @@ func (m *model) prepareReaderDetails() {
 	if r.stamp != stamp {
 		same := d.ID != "" && strings.HasPrefix(r.stamp, d.ID+"\n")
 		previous, expanded := r.position, r.expanded
+		draft, panel := r.draft, r.panel
 		m.resetReader()
 		r.stamp = stamp
+		if same && draft != nil && draft.draftReady && (draft.prompt != draft.original || draft.goal != "" || draft.preserved || draft.mode == 0) {
+			r.draft = draft.afterSync(d.Messages)
+			if panel == "continue" && draft.tab == "续聊稿" {
+				r.panel = panel
+			}
+		}
 		for i, msg := range d.Messages {
 			if msg.Role == "user" {
 				r.questions = append(r.questions, i)
@@ -134,19 +141,33 @@ func (m *model) openReaderRow(id string) {
 	m.selectRow(id)
 	// 只有主动打开列表项才去末尾，后台重读、搜索命中和原文跳转各自保留定位。
 	r := &m.reading
+	if m.back == "commands" {
+		m.back = ""
+		if id == m.reader.ID && r.text != m.query {
+			m.searchInside(m.query, false)
+		}
+	}
 	r.openLatest = strings.TrimSpace(m.query) == "" && r.panel == "" && r.text == ""
 }
 
 func (m *model) prepareReader() {
 	latest := m.reading.openLatest
+	fromCommand := m.reading.openCommand && m.back == "commands"
 	m.prepareReaderDetails()
 	r := &m.reading
-	r.openLatest = false
-	if r.inherited != m.query {
-		r.inherited = m.query
-		m.searchInside(m.query, false)
+	r.openLatest, r.openCommand = false, false
+	query := m.query
+	if fromCommand {
+		// 快速命令只定位本次打开的正文，保留列表的检索词和筛选范围。
+		query = strings.TrimSpace(m.command)
+		r.panel = ""
+		latest = query == ""
 	}
-	if n := len(m.reader.Messages); latest && n > 0 && strings.TrimSpace(m.query) == "" && r.text == "" {
+	if fromCommand || r.inherited != m.query {
+		r.inherited = m.query
+		m.searchInside(query, false)
+	}
+	if n := len(m.reader.Messages); latest && n > 0 && strings.TrimSpace(query) == "" && r.text == "" {
 		m.turnReaderPage(n - readerPageSize)
 		r.expanded[m.reader.Messages[n-1].ID] = true
 		r.scrollTop = false
@@ -164,7 +185,7 @@ func (m *model) turnReaderPage(start int) {
 	r.documents = nil
 	r.page = nil
 	r.jumpY = 0
-	r.openLatest = false
+	r.openLatest, r.openCommand = false, false
 	r.scrollTop = true
 	r.position = readerPosition{}
 }

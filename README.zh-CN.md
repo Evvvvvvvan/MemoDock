@@ -10,15 +10,15 @@
 
 <p align="center">
   <a href="README.md">English</a> · 简体中文 &nbsp; / &nbsp;
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.2/MemoDock-1.0.0-viva-arm64.zip">下载macOS版</a> ·
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.2/MemoDock-1.0.0-windows-x64.zip">下载Windows预览版</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/MemoDock-1.0.0-viva-arm64.zip">下载macOS版</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/MemoDock-1.0.0-windows-x64.zip">下载Windows预览版</a> ·
   <a href="docs/guide.zh-CN.md">使用指南</a> ·
   <a href="docs/mcp.md">MCP接入</a>
 </p>
 
 在Antigravity里改到一半，额度用完了。你用Codex打开同一个项目，代码还在，可刚才试过哪些办法、为什么这么改、还有哪一步没测，都留在上一段对话里。
 
-**记忆坞把这些对话收在本机。** 找到原来的问答，就能把整段正文导入Codex，或者只挑几条，写好下一步再交给另一个AI。过一阵子想查当初怎么定的，还能从项目记忆或附件回到原文。归档和检索免费，不用注册记忆坞账号，也不用安装模型。
+**记忆坞把这些对话收在本机。** 找到原来的问答，可以先看一遍Codex会收到哪些内容，再导入整段正文。也可以只挑几条，写清下一步，交给另一个AI。过一阵子想查当初怎么定的，还能从项目记忆或附件回到原文。归档和检索免费，不用注册记忆坞账号，也不用安装模型。
 
 ## 在Antigravity停下，换Codex接着做
 
@@ -28,14 +28,23 @@
 
 ![Atlas的原始问答和导入面板。目标是Codex，项目目录为 /Projects/Atlas，预览里能核对最后一次问答。](docs/images/handoff-zh.png)
 
-1. **找回自己的对话。** 打开「本地同步」，点Antigravity旁边的「同步」。回到「全部对话」，搜标题或还记得的一句话。已经自动同步过的对话可以直接搜。
+1. **找回自己的对话。** 如果还没收录，先打开「本地同步」，点Antigravity旁边的「同步」。在Mac上按 `⌘ K`，在Windows上按 `Ctrl+K`，输入还记得的一句话，用方向键选中结果，按回车打开。返回「快速命令」时，搜索词还在。
 2. **核对项目目录。** 打开对话，点「导入与续聊 → 导入会话 → Codex」。看一眼「目标项目」是否指向你正在改的那份代码。点「选择项目…」或「更改…」可以指定本机已有的目录。图里的 `/Projects/Atlas` 只是示例。
-3. **看清要带走的内容。** 面板里显示的是「最近对话摘录」，底部是整段消息的条数。确认原文都适合交给Codex后，点「导入Codex…」并确认。
-4. **接着往下做。** 点「打开Codex会话」，核对最后一轮问答。导入本身不会替你发消息。如果项目目录里有对应的代码，这时可以直接请Codex验证重连后的表现。
+3. **核对4条正文。** 「最近对话摘录」里只提到恢复联网后怎么保留地图视角。点「核对正文」，还能看到最初关于列车进隧道时断网的提问。这里每页最多显示8条自动遮盖后的消息。如果日志里还有不方便分享的内容，可以改用[续聊稿](#只给下一个ai看几条消息)。
+
+![「核对正文」按顺序列出Atlas的4条消息，从进隧道时断网，到重连后还没做的测试。](docs/images/review-zh.png)
+
+点「返回导入 → 导入Codex…」并确认。记忆坞会读回本机会话，核对历史。再次导入时，如果来源对话、正文和项目目录都匹配，就能复用已有会话。点「打开Codex会话」后，下一条消息由你自己发。
+
+**Codex还缺什么？** 第3条消息里提到「测试步骤见附件」，但 `route-test.txt` 留在记忆坞里。如果项目目录里有对应的代码，可以把文件里的步骤写进下一条问题。
 
 > 请先核对当前代码里地图视角存在哪儿。打开已保存的路线，断网，放大两次，再恢复联网。路线刷新后，地图中心和缩放级别还能保持吗？把实际测到的结果和没法验证的地方分开写。
 
-记忆坞会在本机新建Codex会话。同一项目里已有匹配的导入记录时，会复用那条会话。带过去的是归档中用户和助手的完整正文，常见凭据会被遮盖，附件、单独存储的思考过程和工具记录会跳过。**代码和未提交的改动仍在原来的工作目录里。** 导入不会复制项目文件、恢复终端进程或重新执行工具。
+| 原来有什么 | 导入后在哪儿 |
+| --- | --- |
+| 用户提问和助手回复 | 全部非空正文进入目标会话。记忆坞会遮盖常见凭据，写在正文里的路径、链接和日志仍可能带过去。 |
+| 附件、单独保存的思考过程和工具记录 | 都不随正文导入。需要附件时，可以[找到原件](#从附件找回当时的对话)再单独分享。 |
+| 代码和未提交的改动 | 留在原来的工作目录里。导入不会复制项目文件、恢复终端进程或重新执行工具。 |
 
 Mac版通过本机Codex的实验性协议导入。在Windows上，先用Codex创建一条会话，记忆坞就可以把对话写入本地会话目录。[查看Windows的使用条件](docs/windows-build.md#which-windows-build-do-you-have)
 
@@ -49,7 +58,9 @@ Mac版通过本机Codex的实验性协议导入。在Windows上，先用Codex创
 2. 在「接下来的目标」里写「补一条断网重连的回归测试」。按需隐藏页眉中的工作目录和原始链接，再点「编辑预览」删去正文里的私密内容。
 3. 点「复制续聊稿」，粘贴到目标会话。用「复制并打开」时，记忆坞会尝试打开所选应用或网站，仍需你自己粘贴和发送。
 
-长消息可能截断，较早的消息也可能省略。复制前看一眼预览里的提示。**勾选和编辑只对续聊稿生效。** 切回「导入会话」仍会带上示例里全部4条消息。附件留在记忆坞。如果接手的AI需要测试步骤，可以把步骤粘进续聊稿。
+**改选项时，手写的内容会保留。** 记忆坞先遮盖常见凭据，再截短长消息。预览里会提示省略或截断了几条。手改过稿子后，即使调整选项或同步到这段对话的新消息，也要等你确认「重新生成」才会用新稿替换。复制前请检查预览，尤其是改过隐私选项时。切换对话前，记得复制想保留的内容。
+
+**勾选和编辑只对续聊稿生效。** 切回「导入会话」，示例里全部4条消息都会带过去。为DeepSeek Harness保存ZIP、为Claude Code保存JSONL时也是如此。
 
 | 想在哪儿继续 | 在记忆坞里怎么做 | 还要做什么 |
 | --- | --- | --- |
@@ -73,9 +84,15 @@ Mac版通过本机Codex的实验性协议导入。在Windows上，先用Codex创
 
 ### 从附件找回当时的对话
 
-![在route-test.txt上点「查看原文」后，阅读区定位到第3条消息，下面是当时的回复](docs/images/source-zh.png)
+记得测试文件叫什么，忘了发给哪个AI了？在「附件」里搜 `route-test.txt`，就能看到它来自哪个工具、哪段对话。点「详情」可以另存文件，点「查看原文」可以回到发文件时的那句话。
 
-忘了在哪段对话里发过断网截图，可以在「附件」搜文件名的一部分，或者直接搜 `png`。点「查看原文」，就能读到发图时的提问和后面的回复。如果当时只记录了文件路径，还可以在支持补全的记录里选回同名原件。附件搜索按文件名和类型匹配，暂不识别截图里的字或PDF正文。[查看附件限制](docs/guide.zh-CN.md#搜索对话和附件)
+![附件列表中搜到route-test.txt，旁边列出Atlas对话、查看原文和详情。](docs/images/attachment-zh.png)
+
+点「查看原文」后，阅读区直接定位到第3条消息。下一条回复说了还要测什么，在这里就可以发起续聊。
+
+![阅读区定位到Atlas第3条消息，能看到测试文件和当时的回复。](docs/images/source-zh.png)
+
+附件搜索按文件名和文件类型匹配，也可以直接搜 `png`。暂不识别截图里的字或PDF正文。如果当时只记录了文件路径，还可以在支持补全的记录里选回同名原件。[查看附件限制](docs/guide.zh-CN.md#搜索对话和附件)
 
 ### 过两周再回来，分清哪些已决定，哪些还没测
 
@@ -87,19 +104,19 @@ Mac版通过本机Codex的实验性协议导入。在Windows上，先用Codex创
 
 ## 下载安装
 
-用有仓库访问权限的账号登录GitHub，下载[桌面预览版](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.2)。解压前，请用[校验命令](docs/guide.zh-CN.md#安装桌面预览版)把ZIP的SHA-256值与 [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.2/SHA256SUMS.txt) 里的记录核对。
+用有仓库访问权限的账号登录GitHub，下载[桌面预览版Preview 3](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.3)。几个预览版的ZIP文件名相同，解压前请用[校验命令](docs/guide.zh-CN.md#安装桌面预览版)核对本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/SHA256SUMS.txt)。升级前请先[备份](docs/guide.zh-CN.md#备份与恢复)并退出旧版。
 
 | 系统 | 安装包 | 启动方式 |
 | --- | --- | --- |
-| 搭载Apple芯片的Mac，macOS 14及以上 | [下载Mac版](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.2/MemoDock-1.0.0-viva-arm64.zip) | 打开 `MemoDock.app`。应用采用本机临时签名，未经Apple公证。 |
-| Windows x64 | [下载Windows预览版](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.2/MemoDock-1.0.0-windows-x64.zip) | 保留解压后的完整目录，运行 `MemoDock.exe`。预览版未签名。 |
+| 搭载Apple芯片的Mac，macOS 14及以上 | [下载Mac版](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/MemoDock-1.0.0-viva-arm64.zip) | 打开 `MemoDock.app`。应用采用本机临时签名，未经Apple公证。 |
+| Windows x64 | [下载Windows预览版](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/MemoDock-1.0.0-windows-x64.zip) | 保留解压后的完整目录，运行 `MemoDock.exe`。预览版未签名。 |
 
-桌面端默认跟随系统首选语言。在「数据与设置」里可以选简体中文或英文，重启后生效。两个平台都可以离线排版公式，解析失败时保留原文。
+桌面端默认跟随系统首选语言。在「数据与设置」里可以选简体中文或英文，重启后生效。两个平台都可以离线排版公式，例如把 `$x^2$` 显示为x²，同一段里的变量 `$HOME` 和金额 `$19` 保留原样。公式解析失败时显示原文。
 
 ## 数据存在哪儿，谁能读到
 
 - **本机归档。** 首次启动默认自动同步支持的本地来源，可在「本地同步」调整来源和间隔。对话、索引和附件默认存在 `~/.memodock/`。补下载图片时会访问图片来源站点。
-- **交给其他工具的内容。** 整段导入时，自动遮盖可能有遗漏，请先检查原文。你在Codex里继续提问时，历史正文可能随问题发给模型。续聊稿一旦填入网页，网页就能读到里面的内容。
+- **交给其他工具的内容。** 自动遮盖可能有遗漏，整段导入前请点「核对正文」检查。你在Codex里继续提问时，历史正文可能随问题发给模型。续聊稿一旦填入网页，网页就能读到里面的内容。
 - **客户端权限。** 浏览器访问本机服务需要配对。开启「严格配对」后，其他本机HTTP客户端也要提供令牌。只给可信客户端接入MCP，指定项目后，其他检索工具仍能查整个归档库。
 - **备份。** 数据库快照保存项目关联、进度和记忆。完整对话ZIP带上已归档的附件原件。两类内容都要留时，请[分别备份](docs/guide.zh-CN.md#备份与恢复)。
 

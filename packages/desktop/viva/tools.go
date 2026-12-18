@@ -32,6 +32,8 @@ type toolState struct {
 	picture                              gfx.Bitmap
 	imageID                              uint64
 	attachmentPreview                    attachment
+	locatingAttachment                   *attachment
+	imageLoading, missingLocal           bool
 	canRecoverAttachment, recovering     bool
 	imageRevision                        int
 	imageZoom                            float32
@@ -54,6 +56,7 @@ type importSummary struct {
 	Imported, Updated, Skipped int
 	DetectedFormat             string
 	Errors                     []string
+	existingID                 string
 }
 
 func toolPane(title string, header, body func()) {
@@ -142,7 +145,11 @@ func (m *model) importPage() {
 							format = s.DetectedFormat
 						}
 						adminCaption(m.filename, fmt.Sprintf(tr("%s   ·   新增 %d 条    更新 %d 条    跳过 %d 条"), format, s.Imported, s.Updated, s.Skipped))
-						if ui.Button(tr("查看对话")).Small().Outline().Clicked() {
+						if s.existingID != "" {
+							if ui.Button(tr("查看原文")).Small().Outline().Clicked() {
+								m.showMessage(s.existingID, 0)
+							}
+						} else if ui.Button(tr("返回全部对话")).Small().Outline().Clicked() {
 							m.query = ""
 							m.choose("", false)
 						}
@@ -230,7 +237,7 @@ func (m *model) importFile(path string) {
 						return
 					}
 					if m.doc.Existing != "" {
-						m.imported = &importSummary{DetectedFormat: tr("本地文档"), Skipped: 1}
+						m.imported = &importSummary{DetectedFormat: tr("本地文档"), Skipped: 1, existingID: m.doc.Existing}
 						m.notice(tr("已收录相同正文，保留原有文档「") + m.doc.Title + "」")
 						m.doc = documentPreview{}
 					}
@@ -273,8 +280,8 @@ func (m *model) upload(file archiveFile) {
 	})
 }
 
-func (m *model) commandSearch() {
-	m.commandCursor = 0
+func (m *model) commandSearch(previousID string) {
+	m.commandCursor, m.commandMoved = 0, false
 	m.commandRev++
 	rev := m.commandRev
 	m.commandPending = true
@@ -290,6 +297,15 @@ func (m *model) commandSearch() {
 			}
 			m.commandPending = false
 			m.commands = data.Items
+			// 返回时结果顺序可能已改变，按对话标识恢复选择。
+			if previousID != "" {
+				for i, row := range m.commands {
+					if row.ID == previousID {
+						m.commandCursor = i
+						break
+					}
+				}
+			}
 			m.fail(err)
 		})
 	})
@@ -314,7 +330,7 @@ func (m *model) commandsPage() {
 				m.commandFocus = false
 			}
 			if input.Changed() {
-				m.commandSearch()
+				m.commandSearch("")
 			}
 			if m.commandPending {
 				m.toolEmpty("tool:magnifyingglass", tr("正在检索…"), "")
@@ -381,7 +397,10 @@ func (m *model) commandsPage() {
 					})
 				}
 				for _, c := range m.commands {
-					row(c.Title, c.Platform, m.platformName(c.Platform), func() { m.showMessage(c.ID, -1) })
+					row(c.Title, c.Platform, m.platformName(c.Platform), func() {
+						m.showMessage(c.ID, -1)
+						m.reading.openCommand = true
+					})
 				}
 				if len(filtered) > 0 {
 					if len(m.commands) > 0 {

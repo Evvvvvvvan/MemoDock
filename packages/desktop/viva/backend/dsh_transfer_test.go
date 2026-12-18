@@ -39,6 +39,13 @@ func TestDSHTransfer(t *testing.T) {
 	if preview["users"] != 3 || preview["lastUser"] != "末条无回复 〔已遮盖〕" || preview["lastReply"] != nil {
 		t.Fatal("预览应遮盖敏感信息，且不能把前一轮回复接在末问后")
 	}
+	if preview["review"] != nil {
+		t.Fatal("普通摘要不应返回全文")
+	}
+	page, err := s.transferInfo(M{"id": row["id"], "syncedAt": conv["syncedAt"], "reviewStart": 0})
+	if lines := maps(page["review"]); err != nil || len(lines) != 5 || lines[4]["text"] != preview["lastUser"] || lines[0]["role"] != "user" {
+		t.Fatal("核对正文应排除工具消息并按实际导入内容遮盖", err)
+	}
 	result, err := s.dshTransfer(opts)
 	if err != nil {
 		t.Fatal(err)

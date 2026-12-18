@@ -144,7 +144,7 @@ func TestDesktopTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer driver.Close()
-	for _, pane := range []string{"import", "导入结果", "文档预览", "attachments", "附件预览", "图片预览", "附件空态", "commands", "命令空态"} {
+	for _, pane := range []string{"import", "导入结果", "重复文档", "文档预览", "attachments", "附件预览", "图片预览", "附件空态", "commands", "命令空态"} {
 		m.pane = pane
 		m.clearImage()
 		var required []string
@@ -154,7 +154,11 @@ func TestDesktopTools(t *testing.T) {
 		case "导入结果":
 			m.pane = "import"
 			m.imported = &importSummary{DetectedFormat: "memodock", Imported: 7, Skipped: 1, Errors: []string{"附件缺失"}}
-			required = []string{"查看对话"}
+			required = []string{"返回全部对话"}
+		case "重复文档":
+			m.pane = "import"
+			m.imported = &importSummary{DetectedFormat: "本地文档", Skipped: 1, existingID: "original"}
+			required = []string{"查看原文"}
 		case "文档预览":
 			m.pane = "import"
 			m.doc = documentPreview{Text: "正文", Format: "纯文本"}

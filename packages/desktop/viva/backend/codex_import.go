@@ -256,6 +256,17 @@ func (s *service) transferInfo(opts M) (M, error) {
 		info["lastReply"] = storeClip(lines[len(lines)-1].text, 420)
 	}
 	info["turns"], info["merged"], info["unanswered"] = turns, merged, lines[len(lines)-1].role == "user"
+	// 仅在桌面端主动核对时返回当前页。与三种导入共用同一份脱敏正文，避免从原始消息重拼。
+	if opts["reviewStart"] != nil {
+		const page = 8
+		start := min(max(0, integer(opts["reviewStart"])), len(lines)-1)
+		start -= start % page
+		var review []M
+		for _, line := range lines[start:min(len(lines), start+page)] {
+			review = append(review, M{"role": line.role, "text": line.text})
+		}
+		info["review"], info["reviewStart"], info["reviewPrevious"] = review, start, max(0, start-page)
+	}
 	return info, nil
 }
 

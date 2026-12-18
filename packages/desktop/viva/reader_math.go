@@ -11,7 +11,7 @@ import (
 
 // 先跳过围栏和行内代码，避免代码里的美元变量被识别成数学公式。
 var readerFormula = regexp.MustCompile("(?s)\x60\x60\x60.*?(?:\x60\x60\x60|$)|~~~.*?(?:~~~|$)|\x60[^\x60\\n]*\x60|" +
-	`\\\$|\$\$.+?\$\$|\\\[.+?\\\]|\\\(.+?\\\)|\$[^$\n]+\$`)
+	`\\\$|\$\$.+?\$\$|\\\[.+?\\\]|\\\(.+?\\\)|\$`)
 
 type readerEquation struct {
 	start, end int
@@ -23,23 +23,39 @@ func readerEquations(raw string) []readerEquation {
 		return nil
 	}
 	var matches []readerEquation
-	for _, pos := range readerFormula.FindAllStringIndex(raw, 256) {
+	open := -1
+	for _, pos := range readerFormula.FindAllStringIndex(raw, 512) {
 		token := raw[pos[0]:pos[1]]
-		if token[0] != '\\' && token[0] != '$' || len(token) < 3 || len(token) > 2052 {
+		start, width := pos[0], 2
+		if token == "$" {
+			// 单美元符号也用于金额和命令行变量。无效配对的右标记仍有可能是下一条公式的开头。
+			start, open, width = open, start, 1
+			if start < 0 || pos[0]-start > 2049 {
+				continue
+			}
+			if pos[1] < len(raw) {
+				next := raw[pos[1]]
+				if next >= '0' && next <= '9' || next >= 'a' && next <= 'z' || next >= 'A' && next <= 'Z' || next == '_' {
+					continue
+				}
+			}
+			inner := raw[start+1 : pos[0]]
+			if strings.TrimSpace(inner) != inner || strings.ContainsAny(inner, "\r\n\"") || strings.Contains(inner, "**") || strings.HasSuffix(inner, "/") {
+				continue
+			}
+		} else if token[0] != '\\' && token[0] != '$' || len(token) <= 4 {
+			open = -1
 			continue
 		}
-		width := 1
-		if token[0] == '\\' || strings.HasPrefix(token, "$$") {
-			width = 2
-		}
-		if len(token) <= 2*width {
+		open = -1
+		if pos[1]-start <= 2*width || pos[1]-start > 2048+2*width {
 			continue
 		}
-		source := token[width : len(token)-width]
-		if strings.TrimSpace(source) == "" || width == 1 && strings.TrimSpace(source) != source {
+		source := raw[start+width : pos[1]-width]
+		if strings.TrimSpace(source) == "" {
 			continue
 		}
-		matches = append(matches, readerEquation{pos[0], pos[1], source})
+		matches = append(matches, readerEquation{start, pos[1], source})
 		if len(matches) == 32 {
 			break
 		}

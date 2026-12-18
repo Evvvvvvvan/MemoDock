@@ -280,7 +280,11 @@ func (m *model) sidebar() {
 					}
 				} else {
 					m.icon("memodock", 34)
-					ui.Text(tr("记忆坞")).FontSize(17).Bold()
+					size := float32(17)
+					if useEnglish.Load() && width < 205 {
+						size = 15
+					}
+					ui.Text(tr("记忆坞")).FontSize(size).Bold()
 				}
 				ui.Spacer()
 			}
@@ -456,6 +460,11 @@ func (m *model) emptyLibrary() bool {
 
 func (m *model) listPreview(r summary, title string) string {
 	if strings.TrimSpace(m.query) != "" && r.Snippet != "" {
+		if r.MatchedField == "attachment" {
+			if name, ok := strings.CutPrefix(r.Snippet, "附件命中："); ok {
+				return tr("附件命中：") + singleLine(name)
+			}
+		}
 		return singleLine(r.Snippet)
 	}
 	preview := singleLine(r.Preview)
@@ -521,11 +530,7 @@ func (m *model) list() {
 							}
 							stamp := localStamp(r.UpdatedAt, now, false)
 							if stamp != "" {
-								width := float32(38)
-								if len(stamp) == 10 {
-									width = 66
-								}
-								ui.Text(stamp).Width(width).Shrink(0).TextEnd().Muted().FontSize(11.5)
+								ui.Text(stamp).Shrink(0).TextEnd().Muted().FontSize(11.5)
 							}
 						})
 						ui.Row().FillWidth().Height(21).PadLeft(25).Gap(4).Items(ui.Center).Children(func() {

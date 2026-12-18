@@ -89,14 +89,26 @@ jobs:
           path: tests-bin
       - name: Verify the extracted program, window and Stdio
         run: ./scripts/check-windows.ps1
-      - name: Exercise the packaged math renderer and Windows controls
+      - name: Exercise the packaged math renderer, navigation, drafts and Windows controls
         if: ${{ !cancelled() }}
         run: |
           $env:MEMODOCK_TEST_ASSETS = (Resolve-Path "Preview build/MemoDock/Resources/assets").Path
           ./tests-bin/filelock.test.exe '-test.v'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./tests-bin/desktop.test.exe '-test.v' '-test.run' '^(TestOfflineMathLayout|TestWindows.*|TestDesktopLanguage|TestArchiveLayoutFile)$' '-test.timeout' 90s
-      - name: Read the imported conversation in Codex with an empty profile
+          $cases = @(
+            'TestOfflineMathLayout', 'TestReaderFormulaBoundaries', 'TestReaderFormulaAndLinks',
+            'TestDesktopLanguage', 'TestArchiveLayoutFile', 'TestArchivePreview',
+            'TestSyncKeepsEditedDraft', 'TestDraftChangesNeedReview', 'TestReopenTransfer',
+            'TestTransferScope', 'TestCommandResultNavigation', 'TestAttachmentListSource'
+          )
+          $pattern = '^(TestWindows.*|' + ($cases -join '|') + ')$'
+          $results = & ./tests-bin/desktop.test.exe '-test.v' '-test.run' $pattern '-test.timeout' 90s
+          $results
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($case in $cases) {
+            if (!($results -match "^--- PASS: $case ")) { throw "Missing desktop check $case" }
+          }
+      - name: Compare the reviewed messages with the conversation resumed in Codex
         if: ${{ !cancelled() }}
         run: |
           $cli = Join-Path $env:RUNNER_TEMP 'codex.exe'
@@ -108,7 +120,7 @@ jobs:
           $env:MEMODOCK_TEST_CODEX_EXE = $cli
           $test = Resolve-Path ./tests-bin/backend.test.exe
           Set-Location packages/desktop/viva/backend
-          $results = & $test '-test.v' '-test.run' '^TestWindows.*' '-test.timeout' 120s 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/codex-check.log"
+          $results = & $test '-test.v' '-test.run' '^(TestWindows.*|TestDSHTransfer.*|TestDraftMasksBeforeClipping|TestDraftLanguagePreservesConversation)$' '-test.timeout' 120s 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/codex-check.log"
           $results
           if ($LASTEXITCODE -or !($results -match '^--- PASS: TestWindowsCodexImportLive ')) {
             throw "Codex did not verify the imported thread"

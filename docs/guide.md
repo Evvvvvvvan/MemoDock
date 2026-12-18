@@ -12,9 +12,9 @@
 
 ## Install the desktop preview
 
-Sign in to GitHub with an account that can access this repository. Download [macOS 14+ on Apple silicon](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.2/MemoDock-1.0.0-viva-arm64.zip) or [Windows x64](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.2/MemoDock-1.0.0-windows-x64.zip). The Mac app has an ad hoc signature and no Apple notarization. The Windows executable is unsigned.
+Sign in to GitHub with an account that can access this repository. Download [macOS 14+ on Apple silicon](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/MemoDock-1.0.0-viva-arm64.zip) or [Windows x64](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/MemoDock-1.0.0-windows-x64.zip). The Mac app has an ad hoc signature and no Apple notarization. The Windows executable is unsigned.
 
-Run the command for your system in the download folder. Compare the hash with the entry for that filename in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.2/SHA256SUMS.txt), ignoring capitalization. If the values differ, don't run the app.
+Run the command for your system in the download folder. Compare the hash with the entry for that filename in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/SHA256SUMS.txt), ignoring capitalization. If the values differ, don't run the app.
 
 - macOS Terminal — `shasum -a 256 MemoDock-1.0.0-viva-arm64.zip`
 - Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-1.0.0-windows-x64.zip).Hash`
@@ -23,7 +23,7 @@ Quit any running copy, extract the ZIP and launch `MemoDock.app` or `MemoDock.ex
 
 The desktop app follows your system language. Select English or Simplified Chinese in **Settings &amp; data** and restart the app to override it.
 
-[Windows Preview 2](windows-build.md#which-windows-build-do-you-have) supports offline formula formatting and direct import into an initialized local Codex sessions folder.
+The ZIP filenames are the same across previews. Use the checksums from **Preview 3**. [Check your Windows build](windows-build.md#which-windows-build-do-you-have) if you don't see **Review messages**.
 
 ## Try Atlas
 
@@ -31,9 +31,10 @@ The [Atlas example](examples/atlas-en.json) is a fictional Antigravity conversat
 
 1. Open the JSON file on GitHub and choose **Download raw file**. Keep the `.json` extension.
 2. Open **Import to MemoDock** in the sidebar. Drop in the file or click **Choose file…**. Leave the format on automatic detection. The import runs immediately. Importing the same example again updates the existing example.
-3. Choose **View chats** and search for `Atlas`. The conversation has four messages. In **Attachments**, search for `route-test.txt` and click **Source** to return to the third message about the zoom level.
-4. Open **Import &amp; continue → Handoff draft**. Choose **Custom**, click **Clear** and select the last two messages. Add a test request and review the preview. Check that only those two messages appear in the excerpts. You can stop here without sharing anything.
-5. To try **Import chat → Codex**, choose an existing local project folder. The sample has no working directory. The `/Projects/Atlas` path in the [walkthrough](../README.md#from-antigravity-to-codex) illustrates a target folder. A full import includes all four messages, even after selecting two for the draft. The attachment stays in MemoDock.
+3. Choose **Back to all chats** and search for `Atlas`. The conversation has four messages. In **Attachments**, [search for `route-test.txt`](images/attachment-en.png) and click **Source** to return to the third message about the zoom level.
+4. Open **Import &amp; continue → Handoff draft**. Choose **Custom**, click **Clear** and select the last two messages. Add a test request. Check that only those two messages appear in the excerpts.
+5. Switch to **Import chat → Review messages**. The [read-only preview](images/review-en.png) shows all four messages. The attachment stays in MemoDock. You can stop here without sharing anything.
+6. To try a direct import, choose **Back to import → Codex** and select an existing local project folder. The example has no working directory. The `/Projects/Atlas` path in the [walkthrough](../README.md#from-antigravity-to-codex) illustrates a target folder. Follow the [Codex steps](#import-chat) to create the local thread.
 
 The sample contains no application code. It demonstrates what the next assistant can read. To run a real test, point the destination at your own working copy.
 
@@ -117,22 +118,30 @@ Use these shortcuts to switch between search and reading. Focus mode hides the l
 | Return to chats | `⌘ 1` | `Ctrl+1` |
 | Sync enabled sources | `⌘ Shift S` | `Ctrl+Shift+S` |
 
-Search attachments by **filename or MIME type**, then jump to the source message. Attachment search does not index text inside a PDF or recognize text in a screenshot. If a chat only mentions a path, the archive may have a filename without a copy of the file.
+**Quick actions** searches separately from the chat list. For example, leave the list filtered to Codex, then use Quick actions to look up `tunnel` in the English Atlas example. Use ↑ or ↓ and Enter to open a result. Returning to Quick actions restores the query. Leave the query blank to open a recent chat at the latest message.
+
+Search **Attachments** by filename or MIME type, then choose **Source** on the matching row. You can jump to the message without opening the file. For a saved file, click **Preview** on an image or **Details** on a document. Attachment search doesn't read text inside PDFs or screenshots. A path in a log can leave a filename without a copy of the file.
 
 Local media collection accepts up to 10 MiB per file and 32 MiB or 32 files per message, whichever limit comes first. For an eligible missing file, open its details and choose a nonempty original with the same name, up to 32 MiB. Existing files are left intact. HTML attachments can only be saved, with a `.bin` suffix by default.
 
+**Reading formulas.** Both platforms format supported math offline. The reader can show `$x^2$` as x² even when a price like `$19` or a shell variable like `$HOME` appears before it. It skips code spans and fenced code blocks. Unsupported expressions stay in source form. Copying the original message preserves the formula text.
+
 ## Continue one conversation
 
-Open the conversation first. The **Import &amp; continue** panel offers two ways to carry work forward. Check the original text for private material before sharing anything. The latest exchange shown in the panel is a short preview.
+Open **Import &amp; continue** in the conversation. Choose **Import chat** to transfer the full exchange or **Handoff draft** to select and edit excerpts.
 
 ### Import chat
 
-The three destinations below use the full nonempty text of the user and assistant messages available in the archive. Check the text before transferring it. Automatic masking can miss credentials or hide too much, especially if a private key has no closing marker. Paths, links or pasted logs in the body can still be included. Attachments, separate reasoning fields and tool records stay behind. If an assistant spoke first, confirm that the opening replies can be quoted before the first user question. Use a draft when there's no user question or you need to omit part of the history.
+For all three destinations, **Latest exchange** shows only an excerpt. Choose **Review messages** to read the masked text in order, up to eight messages per page. Check the first question and the last reply, then choose **Back to import**. If the source has changed, refresh and select the chat again.
+
+The import includes all nonempty user and assistant text in the archive. Attachments, separate reasoning fields and tool records stay behind. If the assistant spoke first, the preview quotes its opening replies with the first question. Confirm that choice before importing. Use a draft when there's no user question or you need to omit part of the history.
+
+Automatic masking can miss credentials or hide too much, especially if a private key has no closing marker. Paths, links and pasted logs may still appear. If you need to edit the text, [use a draft](#handoff-draft).
 
 **Codex**
 
-1. Choose Codex and select an existing local project folder. Check the message count and last exchange. If the source has changed since you opened it, refresh and reselect the conversation.
-2. Click **Import into Codex…** and confirm. MemoDock creates a local session or reuses a matching import for the same project. It checks the written history. If verification fails, look in the target project before trying again.
+1. Choose Codex and select an existing local project folder. Check the path and the message count. On Windows, create a local Codex chat first and click **Check again** if needed.
+2. Click **Import into Codex…** and confirm. MemoDock checks the saved history. It can reuse an existing session when the source chat, masked text and project folder match. A different project or changed text may create a new thread. If verification fails, check the target project before trying again.
 3. Choose **Open in Codex**. Check that the conversation opens in the intended working copy. Importing sends no new message. Once you continue, Codex may send the history to its model.
 
 On macOS, MemoDock looks for a compatible Codex executable inside the ChatGPT or Codex app in `/Applications`. It launches a local app server with networking denied and uses the experimental Codex protocol. On Windows, use the same Codex home directory and model provider for import and resume. MemoDock reads the top-level `model_provider` in `config.toml` and defaults to `openai`. A profile or command-line override can hide the chat from your list. [Check your version and session directory](windows-build.md#which-windows-build-do-you-have). If Codex is unavailable, use **Copy draft** and paste it into the destination yourself.
@@ -149,8 +158,9 @@ Check the project folder and choose **Save JSONL…**. The file includes the pro
 
 1. Select the last 6, 12 or 24 messages, or choose **Custom** to pick individual ones. **Key messages** selects the user messages and the last assistant reply.
 2. Fill in **Next goal**. To leave out the folder and source link from the header, select **Hide project path and original link in the header**. The title and message text can still contain private information.
-3. Check the counts for skipped or shortened messages. Long messages can lose their middle section. Use **Edit draft** to revise the text last. Changing the selection, goal or privacy setting regenerates the draft and replaces your edits.
-4. **Copy draft** copies the preview. **Copy and open** also tries to launch Antigravity or one of the listed websites. Paste and send the text yourself. A website can read anything in its input field before you send it.
+3. Check for skipped and shortened messages. MemoDock masks common credentials before shortening long passages, which can lose their middle section. Use **Edit draft** to check for missed or over-masked text and make corrections.
+4. If you change the goal or privacy options after editing, the preview keeps your edits. If the same conversation syncs, select any custom messages again. To apply the new options or use the latest messages, choose **Regenerate** and confirm. Your text stays in place until generation succeeds. Check the preview again, especially if you changed a privacy option.
+5. **Copy draft** copies the current preview. Save a copy before switching conversations or quitting. **Copy and open** also tries to launch Antigravity or one of the listed websites. Paste and send the text yourself. A website can read anything in its input field before you send it.
 
 These options affect only the draft. If you switch back to **Import chat**, the whole conversation is in scope again.
 

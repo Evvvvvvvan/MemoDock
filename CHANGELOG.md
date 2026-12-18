@@ -1,3 +1,18 @@
+## MemoDock 1.0.0 Preview 3
+
+**See what the next agent will read.** In **Import &amp; continue → Import chat**, choose **Review messages**. Read the masked text in pages of up to eight messages before importing into Codex or saving a DeepSeek Harness ZIP or Claude Code JSONL. If a private detail remains, switch to **Handoff draft** and edit it out.
+
+- Find a file by name in **Attachments** and choose **Source** right in the results. The [Atlas walkthrough](https://github.com/Evvvvvvvan/MemoDock/blob/v1.0.0-preview.3/README.md#from-antigravity-to-codex) shows why the test instructions in `route-test.txt` stay behind when you transfer all four messages.
+- Keep a hand-edited draft when the same chat syncs or the options change. **Regenerate** asks before replacing it. Check the text before copying, especially after changing a privacy option.
+- Open a search result with the arrow keys and Enter in **Quick actions**. Return to the query without changing your chat list filters.
+- Read supported formulas offline even when the message also contains prices or shell variables. Copy the original to keep the formula source.
+
+**中文示例** · 打开[Atlas离线地图](https://github.com/Evvvvvvvan/MemoDock/blob/v1.0.0-preview.3/README.zh-CN.md#在antigravity停下换codex接着做)，从测试附件回到第3条消息。点「核对正文」能看到整段4条问答。只想分享最后两条，可以改用续聊稿。手改过的稿子不会因同一对话同步或选项变化而被替换。
+
+Save a [database snapshot and a conversation ZIP](https://github.com/Evvvvvvvan/MemoDock/blob/v1.0.0-preview.3/docs/guide.md#backup-and-restore) before upgrading, then quit the old app. Download the ZIP for your platform and compare its SHA-256 with this release's `SHA256SUMS.txt`. Earlier previews use the same filenames. Keep the unsigned Windows x64 executable next to `Resources`. The Apple silicon build requires macOS 14 or later and has an ad hoc signature without notarization.
+
+On first launch, MemoDock reads supported local histories automatically. Importing into Codex sends no new message. Continuing the chat may send its history to the model.
+
 ## MemoDock 1.0.0 Preview 2
 
 **Pick up an interrupted chat in Codex on Windows.** Open an archived conversation, choose **Import & continue → Import chat → Codex**, and check the destination folder and the last exchange. Once you confirm, MemoDock saves a local conversation. Repeating the same import into the same project reuses it. You decide when to send the next message.

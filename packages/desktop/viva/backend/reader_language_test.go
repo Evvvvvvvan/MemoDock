@@ -18,3 +18,18 @@ func TestDraftLanguagePreservesConversation(t *testing.T) {
 		}
 	}
 }
+
+func TestDraftMasksBeforeClipping(t *testing.T) {
+	body := "问题 password=" + strings.Repeat("dummy", 950) + " 结尾"
+	c := M{"title": "token=demo-title", "platform": "custom", "url": "https://invalid.example/?token=demo-url", "messages": []M{{"role": "user", "content": body}}}
+	for _, english := range []bool{true, false} {
+		d := continuation(c, M{"english": english, "userGoal": "密码：demo-goal"})
+		message := str(d["prompt"])
+		if d["masked"] != 4 || d["truncated"] != 0 || strings.Contains(message, "demo-") || strings.Contains(message, "dummy") || !strings.Contains(message, "问题 〔已遮盖〕 结尾") {
+			t.Fatal("续聊稿应在截断前按字段遮盖，且不能遗漏标题、目标或链接")
+		}
+		if maps(c["messages"])[0]["content"] != body {
+			t.Fatal("不能改动归档原文")
+		}
+	}
+}

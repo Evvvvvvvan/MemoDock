@@ -85,7 +85,7 @@ func (m *model) menuAction(tag int) {
 		case "relay":
 			m.relayChanged()
 		case "commands":
-			m.commandSearch()
+			m.commandSearch("")
 		}
 	case 6, 7, 8:
 		delta := map[int]int{6: 0, 7: 1, 8: -1}[tag]

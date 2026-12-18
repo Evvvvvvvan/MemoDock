@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -51,6 +52,47 @@ func TestReaderScopeAndMessageMatching(t *testing.T) {
 	}
 }
 
+func TestReaderFormulaBoundaries(t *testing.T) {
+	for _, raw := range []string{
+		"预算 $19-$29，公式 $x^2$",
+		"费用 $10，见 $x^2$",
+		"echo $HOME/bin:$PATH; $x^2$",
+		"printf \"$HOME\" \"$PWD\"，$x^2$",
+		"$bad \n$x^2$",
+		"\x60$a$\x60 和 \\$5，$x^2$",
+	} {
+		matches := readerEquations(raw)
+		if len(matches) != 1 || matches[0].source != "x^2" || raw[matches[0].start:matches[0].end] != "$x^2$" {
+			t.Fatalf("金额、命令或代码影响了公式边界 %q %+v", raw, matches)
+		}
+	}
+	if matches := readerEquations("$$y$$ $|x|$ $a/b$ \\(\\beta\\)"); len(matches) != 4 {
+		t.Fatal("遗漏有效公式", matches)
+	}
+}
+
+func TestSyncKeepsEditedDraft(t *testing.T) {
+	m := &model{}
+	m.reader.summary = summary{ID: "same", SyncedAt: "v1"}
+	m.reader.Messages = []message{{ID: "a", Seq: 1, Role: "user", Content: "第一问"}}
+	m.prepareReaderDetails()
+	m.reading.panel = "continue"
+	d := &continueDraft{mode: 0, selected: map[int]bool{99: true}, draftReady: true, prompt: "编辑后", original: "原始预览", goal: "保留目标", hideSource: true}
+	d.tab, d.info.Cwd, d.thread, d.editing = "续聊稿", "/project", "old", true
+	m.reading.draft = d
+	m.reader.SyncedAt = "v2"
+	m.prepareReaderDetails()
+	got := m.reading.draft
+	if got == nil || got == d || got.thread != "" || !got.preserved || !got.editing || got.prompt != "编辑后" || got.goal != d.goal || !got.hideSource || got.info.Cwd != "/project" || got.selected[99] || m.reading.panel != "continue" {
+		t.Fatal("需保留手写稿，不能沿用旧目标会话或选择序号")
+	}
+	m.reader.ID = "other"
+	m.prepareReaderDetails()
+	if m.reading.draft != nil || m.reading.panel != "" {
+		t.Fatal("其他会话不应看到上次的草稿")
+	}
+}
+
 func TestReaderFormulaAndLinks(t *testing.T) {
 	raw := "\x60$x$\x60 \n\x60\x60\x60js\n$ignored$\n\x60\x60\x60\n$x^2$ + \\(\\frac{a}{b}\\) + $broken$"
 	equations := readerEquations(raw)
@@ -66,6 +108,41 @@ func TestReaderFormulaAndLinks(t *testing.T) {
 	}
 	if !safeReaderLink("https://example.test/") || safeReaderLink("file:///private/tmp") || safeReaderLink("javascript:void(0)") {
 		t.Fatal("消息链接仅允许 http(s)")
+	}
+}
+
+func TestDraftChangesNeedReview(t *testing.T) {
+	m := &model{requests: make(chan []byte, 2), pending: map[int64]callback{}}
+	d := &continueDraft{mode: 0, prompt: "仅两条", original: "仅两条", goal: "继续", draftReady: true, selected: map[int]bool{1: true, 2: true}}
+	fresh := d.afterSync([]message{{Seq: 1}, {Seq: 2}, {Seq: 3}})
+	if len(fresh.selected) != 0 || fresh.prompt != d.prompt || !fresh.preserved {
+		t.Fatal("同步后不可自动扩大自选范围")
+	}
+	m.reading.draft = fresh
+	fresh.selected[2] = true
+	fresh.prompt = "保留编辑"
+	m.updateContinue(false)
+	if len(m.requests) != 0 || fresh.prompt != "保留编辑" {
+		t.Fatal("修改选项不能直接覆盖编辑")
+	}
+	m.generateContinue(false)
+	if fresh.prompt != "保留编辑" || !fresh.loading {
+		t.Fatal("成功之前须保留原稿")
+	}
+	fresh.hideSource = true
+	m.updateContinue(false)
+	m.pending[1].done(json.RawMessage(`{"prompt":"旧请求"}`), nil)
+	if fresh.prompt != "保留编辑" || fresh.loading {
+		t.Fatal("旧请求覆盖了手写稿")
+	}
+	m.generateContinue(false)
+	m.pending[2].done(json.RawMessage(`{"prompt":"新预览","included":1,"masked":2}`), nil)
+	if fresh.prompt != "新预览" || fresh.preserved || !strings.Contains(fresh.status, "遮盖 2 处") {
+		t.Fatal("已确认的预览应显示遮盖数量")
+	}
+	pending := (&continueDraft{mode: 0, loading: true}).afterSync(nil)
+	if pending.preserved || len(pending.selected) != 0 {
+		t.Fatal("同步打断的空预览不应锁定后续生成")
 	}
 }
 
@@ -212,6 +289,15 @@ func TestNativeReader(t *testing.T) {
 	}
 	m.pending[4].done(json.RawMessage(`{"prompt":"当前","included":6}`), nil)
 	paint()
+	paint()
+	check("第 800 条消息", false)
+	check("‹", true)
+	paint()
+	if d.page != 38 || len(d.selected) != 6 || !d.selected[1598] {
+		t.Fatal("翻页不应改变末页的选中消息")
+	}
+	check("›", true)
+	paint()
 	check("复制并打开", false)
 	d.prompt = "已编辑"
 	check("导入会话", true)
@@ -225,6 +311,31 @@ func TestNativeReader(t *testing.T) {
 	check("返回阅读", true)
 	if m.reading.panel != "" || d.prompt != "已编辑" {
 		t.Fatal("续聊状态异常")
+	}
+}
+
+func TestReopenTransfer(t *testing.T) {
+	m := &model{requests: make(chan []byte, 3), pending: map[int64]callback{}}
+	m.reader.summary = summary{ID: "a", SyncedAt: "v1"}
+	m.openContinue()
+	m.pending[1].done(json.RawMessage(`{"count":21,"codex":false}`), nil)
+	d := m.reading.draft
+	d.info.Cwd, d.target, d.prompt = "/chosen", "codex", "手写内容"
+	m.exitReader()
+	m.openContinue()
+	m.openContinue()
+	if !d.checking || d.info.Count != 0 || m.nextID != 2 {
+		t.Fatal("重新打开应复查不可用的目标，且不能重复发送请求")
+	}
+	m.pending[2].done(nil, fmt.Errorf("检查失败"))
+	if d.problem == "" || d.info.Count != 0 {
+		t.Fatal("检查失败时不可继续使用旧预览")
+	}
+	m.exitReader()
+	m.openContinue()
+	m.pending[3].done(json.RawMessage(`{"count":21,"codex":true,"cwd":"/default"}`), nil)
+	if !d.info.Codex || d.problem != "" || d.info.Cwd != "/chosen" || d.target != "codex" || d.prompt != "手写内容" {
+		t.Fatal("重新检测应保留选定的项目、平台和手写稿")
 	}
 }
 
@@ -339,6 +450,65 @@ func TestNativeReaderKeyboard(t *testing.T) {
 	}
 }
 
+func TestCommandResultNavigation(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	m := &model{ctx: t.Context(), connected: make(chan struct{}), delivery: new(app.Delivery), query: "列表词", filter: "codex", pane: "commands"}
+	d := detail{summary: summary{ID: "chat", Title: "从快速命令打开"}}
+	for i := range readerPageSize + 3 {
+		d.Messages = append(d.Messages, message{ID: fmt.Sprint(i), Seq: i, Role: "user", Content: "命令词"})
+	}
+	m.commandFrom = "import"
+	m.commands = []summary{d.summary}
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		if m.pane == "commands" {
+			ui.Row().Fill().Children(m.commandsPage)
+		}
+	}})
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 800, Height: 610, Invalidator: &m.wake}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+	for _, term := range []string{"命令词", ""} {
+		m.command, m.commandPending = term, false
+		if err := driver.Paint(); err != nil {
+			t.Fatal(err)
+		}
+		for _, h := range driver.Snapshot().Hits {
+			if h.Label == d.Title && !h.IsLabel {
+				if err := driver.Click(h.Bounds.X+8, h.Bounds.Y+8); err != nil {
+					t.Fatal(err)
+				}
+				break
+			}
+		}
+		if m.pane != "" || m.back != "commands" || m.selected != d.ID {
+			t.Fatal("未打开命令结果")
+		}
+		m.reader = d
+		m.prepareReader()
+		m.prepareReader()
+		if m.reading.text != term || m.query != "列表词" || m.filter != "codex" {
+			t.Fatal("命令词与列表筛选串用")
+		}
+		if term == "" && (!m.reading.position.latest || m.reading.start != 3 || m.reading.searching) {
+			t.Fatal("最近对话应直接定位到末尾并取消上一次检索")
+		}
+		m.goBack()
+		if m.pane != "commands" || m.command != term || !m.commandPending || m.commandFrom != "import" {
+			t.Fatal("返回时丢失快速命令搜索或来源")
+		}
+		if m.stopCommand != nil {
+			m.stopCommand()
+		}
+	}
+	m.goBack()
+	if m.pane != "import" {
+		t.Fatal("再次返回应回到打开快速命令前的页面")
+	}
+}
+
 func mathTestAssets() string {
 	if assets := os.Getenv("MEMODOCK_TEST_ASSETS"); assets != "" {
 		return assets
@@ -417,6 +587,16 @@ func TestArchivePreview(t *testing.T) {
 	m.query, r.Snippet = "搜索", "搜索命中原文"
 	if m.listPreview(r, title) != r.Snippet {
 		t.Fatal("搜索结果应优先显示命中原文")
+	}
+	defer useEnglish.Store(useEnglish.Load())
+	useEnglish.Store(true)
+	r.Snippet, r.MatchedField = "附件命中：route.txt", "attachment"
+	if m.listPreview(r, title) != "Attachment: route.txt" {
+		t.Fatal("英文界面未翻译附件命中提示")
+	}
+	r.MatchedField = "content"
+	if m.listPreview(r, title) != r.Snippet {
+		t.Fatal("不应翻译用户消息里的相同前缀")
 	}
 }
 
@@ -520,6 +700,20 @@ func TestArchiveLayout(t *testing.T) {
 		t.Fatal("日期不可见")
 	}
 	checkDate()
+	func() {
+		defer useEnglish.Store(useEnglish.Load())
+		useEnglish.Store(true)
+		m.rows[0].UpdatedAt = time.Now().AddDate(0, 0, -1).Format(time.RFC3339)
+		check(driver.Paint())
+		snap := driver.Snapshot()
+		for i, text := range snap.Texts {
+			if text.Value == "Yesterday" && text.Bounds.X+snap.TextWidths[i] <= m.sidebarWidth()+m.listSplit.Pos-8 {
+				return
+			}
+		}
+		t.Fatal("窄窗列表未能完整显示英文日期")
+	}()
+	check(driver.Paint())
 	click("选择对话：第二条")
 	if !m.manage.selection["b"] || m.selected != "a" {
 		t.Fatal("多选点击与打开对话的区域重叠")

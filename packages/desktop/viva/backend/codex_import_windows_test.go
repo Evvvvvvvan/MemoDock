@@ -183,7 +183,7 @@ func TestWindowsCodexImportLinks(t *testing.T) {
 	}
 }
 
-// 只接受显式提供的测试程序。子进程使用空白目录和独立环境，协议仅初始化、列举和回读。
+// 只接受显式提供的测试程序。子进程使用空白目录和独立环境，协议仅初始化、列举、回读和恢复。
 func TestWindowsCodexImportLive(t *testing.T) {
 	exe := os.Getenv("MEMODOCK_TEST_CODEX_EXE")
 	if exe == "" {
@@ -193,11 +193,27 @@ func TestWindowsCodexImportLive(t *testing.T) {
 		t.Fatal("请指定本地官方Codex程序的绝对路径")
 	}
 	s, opts, home := windowsCodexFixture(t)
-	id := checkWindowsCodex(t, exe, home, s, opts, "")
-	checkWindowsCodex(t, exe, home, s, opts, id)
+	page, err := s.transferInfo(M{"id": opts["id"], "syncedAt": opts["syncedAt"], "reviewStart": 0})
+	rows := maps(page["review"])
+	if err != nil || page["reviewStart"] != 0 || page["count"] != 4 || page["turns"] != 2 || page["masked"] != 1 || len(rows) != 4 {
+		t.Fatal("核对页的消息数、轮次或遮盖数有误", err)
+	}
+	want := []codexText{
+		{role: "user", text: "离线导入第一问"},
+		{role: "assistant", text: "第一段回复"},
+		{role: "user", text: "第二问 〔已遮盖〕"},
+		{role: "assistant", text: "第二段回复"},
+	}
+	for i, line := range want {
+		if rows[i]["role"] != line.role || rows[i]["text"] != line.text {
+			t.Fatalf("核对页第%d条消息的角色或正文有误", i+1)
+		}
+	}
+	id := checkWindowsCodex(t, exe, home, s, opts, want, "")
+	checkWindowsCodex(t, exe, home, s, opts, want, id)
 }
 
-func checkWindowsCodex(t *testing.T, exe, home string, s *service, opts M, expectedID string) string {
+func checkWindowsCodex(t *testing.T, exe, home string, s *service, opts M, want []codexText, expectedID string) string {
 	t.Helper()
 	cwd := str(opts["cwd"])
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
@@ -243,7 +259,8 @@ func checkWindowsCodex(t *testing.T, exe, home string, s *service, opts M, expec
 		}
 		return maps(page["data"])
 	}
-	if expectedID == "" {
+	restarted := expectedID != ""
+	if !restarted {
 		if len(list(false)) != 0 {
 			t.Fatal("测试目录非空")
 		}
@@ -263,11 +280,19 @@ func checkWindowsCodex(t *testing.T, exe, home string, s *service, opts M, expec
 			t.Fatalf("Codex thread/list 未唯一返回目标会话，useStateDbOnly=%t，数量=%d", onlyDB, len(found))
 		}
 	}
-	read, err := client.call("thread/read", M{"threadId": expectedID, "includeTurns": true})
-	thread := obj(read["thread"])
-	source, e := s.transferSource(opts)
-	if err != nil || e != nil || thread["id"] != expectedID || !matchesHistory(thread, source.lines, false) {
-		t.Fatal("Codex thread/read 历史不匹配", err, e)
+	checkHistory := func(method string, params M) {
+		t.Helper()
+		result, err := client.call(method, params)
+		thread := obj(result["thread"])
+		if err != nil || thread["id"] != expectedID || len(maps(thread["turns"])) != 2 || !matchesHistory(thread, want, false) {
+			t.Fatalf("Codex %s 与导入前核对的两轮正文不符，错误 %v", method, err)
+		}
+	}
+	checkHistory("thread/read", M{"threadId": expectedID, "includeTurns": true})
+	if restarted {
+		// 仅恢复已有历史，不发送续聊消息或发起模型调用。
+		checkHistory("thread/resume", M{"threadId": expectedID})
+		t.Log("Codex重启后thread/resume恢复两轮四条消息，角色、顺序和遮盖正文与核对页一致")
 	}
 	return expectedID
 }

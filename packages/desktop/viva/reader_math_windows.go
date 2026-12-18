@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"runtime"
 	"unsafe"
 
@@ -19,7 +20,7 @@ const mathRenderer = `
             return '';
         }
     }));
-})`
+})(memoDockInput)`
 
 var chakra = windows.NewLazySystemDLL("Chakra.dll")
 
@@ -27,6 +28,10 @@ var chakra = windows.NewLazySystemDLL("Chakra.dll")
 func jsOK(code, _ uintptr, _ error) bool { return code == 0 }
 
 func renderWindowsMath(script, data []byte) []byte {
+	var values []string
+	if json.Unmarshal(data, &values) != nil || values == nil {
+		return nil
+	}
 	create := chakra.NewProc("JsCreateRuntime")
 	dispose := chakra.NewProc("JsDisposeRuntime")
 	limit := chakra.NewProc("JsSetRuntimeMemoryLimit")
@@ -36,13 +41,14 @@ func renderWindowsMath(script, data []byte) []byte {
 	run := chakra.NewProc("JsRunScript")
 	global := chakra.NewProc("JsGetGlobalObject")
 	toString := chakra.NewProc("JsPointerToString")
-	call := chakra.NewProc("JsCallFunction")
+	propertyID := chakra.NewProc("JsGetPropertyIdFromName")
+	setProperty := chakra.NewProc("JsSetProperty")
 	toPointer := chakra.NewProc("JsStringToPointer")
 	addRef := chakra.NewProc("JsAddRef")
 	release := chakra.NewProc("JsRelease")
 	clearException := chakra.NewProc("JsGetAndClearException")
 	for _, proc := range []*windows.LazyProc{create, dispose, limit, createContext, getContext, setContext,
-		run, global, toString, call, toPointer, addRef, release, clearException} {
+		run, global, toString, propertyID, setProperty, toPointer, addRef, release, clearException} {
 		if proc.Find() != nil {
 			return nil
 		}
@@ -73,25 +79,17 @@ func renderWindowsMath(script, data []byte) []byte {
 	}
 	defer setContext.Call(previous)
 
-	// 只编译固定脚本。第一项为this，公式JSON通过第二项按UTF-16代码单元传递。
-	var render, result, exception uintptr
-	if !jsOK(run.Call(uintptr(unsafe.Pointer(source)), 0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&render)))) {
-		clearException.Call(uintptr(unsafe.Pointer(&exception)))
+	// 只编译固定脚本。输入仅作为当前上下文中的UTF-16字符串，由脚本按JSON解析。
+	key, _ := windows.UTF16PtrFromString("memoDockInput")
+	var object, property, value, result, exception uintptr
+	if !jsOK(global.Call(uintptr(unsafe.Pointer(&object)))) ||
+		!jsOK(propertyID.Call(uintptr(unsafe.Pointer(key)), uintptr(unsafe.Pointer(&property)))) ||
+		!jsOK(toString.Call(uintptr(unsafe.Pointer(&input[0])), uintptr(len(input)-1), uintptr(unsafe.Pointer(&value)))) ||
+		!jsOK(setProperty.Call(object, property, value, 1)) {
 		return nil
 	}
 	// JSRT无法扫描Go堆，在跨调用使用的值上显式持有引用。
-	if !jsOK(addRef.Call(render, 0)) {
-		return nil
-	}
-	defer release.Call(render, 0)
-	var args [2]uintptr
-	if !jsOK(global.Call(uintptr(unsafe.Pointer(&args[0])))) ||
-		!jsOK(toString.Call(uintptr(unsafe.Pointer(&input[0])), uintptr(len(input)-1), uintptr(unsafe.Pointer(&args[1])))) ||
-		!jsOK(addRef.Call(args[1], 0)) {
-		return nil
-	}
-	defer release.Call(args[1], 0)
-	if !jsOK(call.Call(render, uintptr(unsafe.Pointer(&args[0])), uintptr(len(args)), uintptr(unsafe.Pointer(&result)))) {
+	if !jsOK(run.Call(uintptr(unsafe.Pointer(source)), 0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&result)))) {
 		clearException.Call(uintptr(unsafe.Pointer(&exception)))
 		return nil
 	}

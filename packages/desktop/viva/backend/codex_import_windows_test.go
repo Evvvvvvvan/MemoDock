@@ -251,3 +251,19 @@ func TestWindowsCodexImportLive(t *testing.T) {
 		t.Fatal("Codex thread/read 历史不匹配", err, e)
 	}
 }
+
+func TestWindowsCodexProvider(t *testing.T) {
+	home := t.TempDir()
+	for input, want := range map[string]string{
+		"# model_provider = 'ignore'\n[profiles.demo]\nmodel_provider='ignore'": "openai",
+		"model_provider = \"local-1\" # current\n[model_providers.local-1]":     "local-1",
+		"model_provider='example.ai'":                                           "example.ai",
+	} {
+		if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(input), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := codexProvider(home); err != nil || got != want {
+			t.Fatalf("提供方不匹配 %s, %v", got, err)
+		}
+	}
+}

@@ -1,11 +1,13 @@
 package backend
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -90,6 +92,44 @@ func codexAvailable() bool {
 	return localTransferDirectory(filepath.Join(codexHome(), "sessions"))
 }
 
+var providerLine = regexp.MustCompile(`^model_provider\s*=\s*(?:"([A-Za-z0-9_.-]+)"|'([A-Za-z0-9_.-]+)')\s*(?:#.*)?$`)
+
+// Codex的索引列表按当前提供方过滤。只取本机顶层的提供方标识，不拷贝配置内容。
+func codexProvider(home string) (string, error) {
+	root, err := openCodexDirectory(home, "")
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	const name = "config.toml"
+	info, err := root.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return "openai", nil
+	}
+	if err != nil || !info.Mode().IsRegular() || isReparsePoint(info) {
+		return "", errCodexFolder
+	}
+	file, err := root.Open(name)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	if opened, err := file.Stat(); err != nil || !os.SameFile(info, opened) {
+		return "", errCodexFolder
+	}
+	lines := bufio.NewScanner(file)
+	for lines.Scan() {
+		line := strings.TrimSpace(strings.TrimPrefix(lines.Text(), "\ufeff"))
+		if strings.HasPrefix(line, "[") {
+			break
+		}
+		if match := providerLine.FindStringSubmatch(line); match != nil {
+			return match[1] + match[2], nil
+		}
+	}
+	return "openai", lines.Err()
+}
+
 // 回读时核对模型上下文和可见消息，已有会话允许在导入段之后继续追加用户对话。
 func verifyCodexRollout(dir *os.Root, name, id, cwd string, source transferTranscript) error {
 	info, err := dir.Lstat(name)
@@ -155,6 +195,10 @@ func importLocalCodex(ctx context.Context, cwd string, source transferTranscript
 	id := key[:8] + "-" + key[8:12] + "-8" + key[13:16] + "-8" + key[17:20] + "-" + key[20:32]
 	name := "rollout-" + created.UTC().Format("2006-01-02T15-04-05-") + id + ".jsonl"
 	home := codexHome()
+	provider, err := codexProvider(home)
+	if err != nil {
+		return nil, err
+	}
 	dir, err := openCodexDirectory(filepath.Join(home, "sessions"), filepath.FromSlash(created.UTC().Format("2006/01/02")))
 	if err != nil {
 		return nil, err
@@ -179,7 +223,7 @@ func importLocalCodex(ctx context.Context, cwd string, source transferTranscript
 	}
 	defer dir.Remove(tmp)
 	meta := M{"id": id, "session_id": id, "timestamp": now(), "cwd": cwd, "originator": source.origin,
-		"source": "cli", "cli_version": version, "history_mode": "legacy", "memodock_import": true}
+		"source": "cli", "model_provider": provider, "cli_version": version, "history_mode": "legacy", "memodock_import": true}
 	err = encodeRollout(f, meta, source.lines)
 	if err = errors.Join(err, f.Sync(), f.Close(), ctx.Err()); err != nil {
 		return nil, err

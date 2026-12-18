@@ -9,7 +9,7 @@ import (
 
 func TestWindowsMathJSRT(t *testing.T) {
 	assets := mathTestAssets()
-	// 非法JSON会使脚本抛出异常，下一批仍应正常排版。
+	// 非法JSON不得进入脚本引擎，下一批仍应正常排版。
 	if got := mathLayout(assets, []byte("[")); got != nil {
 		t.Fatal("脚本异常时不应生成排版结果")
 	}

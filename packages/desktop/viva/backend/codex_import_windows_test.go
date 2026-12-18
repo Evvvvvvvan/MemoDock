@@ -49,6 +49,41 @@ func windowsCodexFixture(t *testing.T) (*service, M, string) {
 	return s, opts, home
 }
 
+func TestWindowsCodexSyncRoots(t *testing.T) {
+	s, _, home := windowsCodexFixture(t)
+	defaultRoot := filepath.Join(filepath.Dir(home), ".codex", "sessions")
+	writeCollectFixture(t, filepath.Join(defaultRoot, "default.jsonl"), []byte(`{"type":"event_msg","payload":{"type":"user_message","message":"默认目录"}}`), 100)
+	check := func(want string, files int) {
+		t.Helper()
+		rows, err := s.Detect()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			if row["agent"] == "codex" {
+				if row["rootPath"] != want || row["exists"] != (want != "") || row["detectedFiles"] != files {
+					t.Fatal("会话目录探测不符", row)
+				}
+				return
+			}
+		}
+		t.Fatal("未探测 Codex")
+	}
+	check(filepath.Join(home, "sessions"), 0)
+	for _, invalid := range []string{filepath.Join(home, "missing"), "relative"} {
+		t.Setenv("CODEX_HOME", invalid)
+		check("", 0)
+		if result, err := s.Sync("codex", s.Config()); err != nil || result["totalSynced"] != 0 {
+			t.Fatal("无效目录不应回退同步默认目录", err)
+		}
+	}
+	t.Setenv("CODEX_HOME", "")
+	check(defaultRoot, 1)
+	if result, err := s.Sync("codex", s.Config()); err != nil || result["totalSynced"] != 1 {
+		t.Fatal("未设置 CODEX_HOME 时应同步默认目录", err)
+	}
+}
+
 func TestWindowsCodexImportFiles(t *testing.T) {
 	s, opts, home := windowsCodexFixture(t)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -84,6 +119,9 @@ func TestWindowsCodexImportFiles(t *testing.T) {
 	if len(c.messages) != 0 {
 		t.Fatal("重复采集了导入的历史")
 	}
+	if result, err := s.Sync("codex", s.Config()); err != nil || result["totalSynced"] != 0 {
+		t.Fatal("仅含导入历史时不应生成新归档", err)
+	}
 	next := M{"type": "response_item", "payload": M{"type": "message", "role": "user", "content": []M{{"type": "input_text", "text": "继续查证"}}}}
 	full := append(raw, []byte(jsonText(next)+"\n")...)
 	c = collectChat{agent: "codex"}
@@ -91,8 +129,16 @@ func TestWindowsCodexImportFiles(t *testing.T) {
 	if len(c.messages) != 1 || c.messages[0]["content"] != "继续查证" {
 		t.Fatal("漏采了继续的消息")
 	}
-	if err := os.WriteFile(path, full, 0600); err != nil {
-		t.Fatal(err)
+	writeCollectFixture(t, path, full, 101)
+	for _, count := range []int{1, 0} {
+		if result, err := s.Sync("codex", s.Config()); err != nil || result["totalSynced"] != count {
+			t.Fatal("续聊内容应只同步一次", err)
+		}
+	}
+	thread, err := s.Conversation(StableID("codex", str(results[0]["id"])))
+	messages := maps(thread["messages"])
+	if err != nil || thread["sourcePath"] != path || len(messages) != 1 || messages[0]["content"] != "继续查证" {
+		t.Fatal("自定义目录应仅归档用户续聊", err)
 	}
 	if result, err := s.importCodex(ctx, opts); err != nil || !truth(result["existing"]) {
 		t.Fatal("已有会话应可继续使用", err)

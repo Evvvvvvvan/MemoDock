@@ -1,0 +1,44 @@
+{
+  "conversations": [
+    {
+      "externalId": "memodock-example-atlas-en",
+      "platform": "antigravity",
+      "title": "Atlas · Offline maps",
+      "createdAt": "2026-12-01T08:00:00Z",
+      "updatedAt": "2026-12-01T08:03:00Z",
+      "messages": [
+        {
+          "externalId": "atlas-1",
+          "role": "user",
+          "content": "The train loses signal in the tunnel. Can the map keep showing the route?",
+          "createdAt": "2026-12-01T08:00:00Z"
+        },
+        {
+          "externalId": "atlas-2",
+          "role": "assistant",
+          "content": "We can cache the last route. The map should refresh in the background when the train comes back online.",
+          "createdAt": "2026-12-01T08:01:00Z"
+        },
+        {
+          "externalId": "atlas-3",
+          "role": "user",
+          "content": "Can we keep the same zoom level when the connection returns? I've attached the test steps.",
+          "createdAt": "2026-12-01T08:02:00Z",
+          "attachments": [
+            {
+              "filename": "route-test.txt",
+              "mimeType": "text/plain",
+              "dataUrl": "data:text/plain;base64,T3BlbiBhIHNhdmVkIHJvdXRlLiBHbyBvZmZsaW5lLiBab29tIGluIHR3aWNlLiBSZWNvbm5lY3QuIENoZWNrIHRoYXQgdGhlIHJvdXRlIHVwZGF0ZXMgd2l0aG91dCBjaGFuZ2luZyB0aGUgem9vbSBvciBjZW50ZXIuCg=="
+            }
+          ]
+        },
+        {
+          "externalId": "atlas-4",
+          "role": "assistant",
+          "content": "The map now stores its view separately. Next, simulate a lost connection and check that the map stays put when the route refreshes.",
+          "createdAt": "2026-12-01T08:03:00Z"
+        }
+      ]
+    }
+  ]
+}

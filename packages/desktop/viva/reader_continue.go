@@ -3,8 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"os/exec"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -199,7 +197,7 @@ func (m *model) continuePanel() {
 				if !copyText(d.prompt) {
 					m.notice(tr("无法写入剪贴板"))
 				} else if d.destination == "Antigravity" {
-					if runtime.GOOS != "darwin" || exec.Command("/usr/bin/open", "-b", "com.google.antigravity").Run() != nil {
+					if openAntigravity() != nil {
 						m.notice(tr("已复制，请手动打开 Antigravity"))
 					} else {
 						m.notice(tr("已复制，请在 Antigravity 新会话中粘贴"))

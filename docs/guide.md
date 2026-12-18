@@ -2,20 +2,40 @@
 
 [Home](../README.md) · [简体中文](guide.zh-CN.md) · [MCP reference](mcp.md)
 
+| I want to… | Start here |
+| --- | --- |
+| Find work from another tool | [Sync local history](#local-sources), [import a file](#import-files) or [pair the browser extension](#browser-extension). |
+| Try MemoDock with sample data | [Import the Atlas example](#try-atlas) and find the message that contains the test notes. |
+| Continue an existing conversation | Choose [a full import or a draft](#continue-one-conversation) in the reader. |
+| Pick up a project spread across several chats | [Group messages by folder and save decisions with sources](#project-handoff). |
+| Move my archive to another computer | Check [what the two backup formats include](#backup-and-restore). |
+
 ## Install the desktop preview
 
-Sign in to GitHub with an account that can access this repository. Download [macOS 14+ on Apple silicon](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.1/MemoDock-1.0.0-viva-arm64.zip) or [Windows x64](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.1/MemoDock-1.0.0-windows-x64.zip). The Mac app has an ad hoc signature and no Apple notarization. The Windows executable is unsigned.
+Sign in to GitHub with an account that can access this repository. Download [macOS 14+ on Apple silicon](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.2/MemoDock-1.0.0-viva-arm64.zip) or [Windows x64](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.2/MemoDock-1.0.0-windows-x64.zip). The Mac app has an ad hoc signature and no Apple notarization. The Windows executable is unsigned.
 
-Run the command for your system in the download folder. Compare the hash with the entry for that filename in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.1/SHA256SUMS.txt), ignoring capitalization. If the values differ, don't run the app.
+Run the command for your system in the download folder. Compare the hash with the entry for that filename in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.2/SHA256SUMS.txt), ignoring capitalization. If the values differ, don't run the app.
 
 - macOS Terminal — `shasum -a 256 MemoDock-1.0.0-viva-arm64.zip`
 - Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-1.0.0-windows-x64.zip).Hash`
 
-Quit any running copy, extract the ZIP and launch `MemoDock.app` or `MemoDock.exe`. Keep the Windows executable with its resources. Only the Mac version can import directly into Codex.
+Quit any running copy, extract the ZIP and launch `MemoDock.app` or `MemoDock.exe`. Keep the Windows executable with its resources. On first launch MemoDock reads supported local histories automatically. To try the sample without collecting personal chats, use a separate OS account with no personal histories. Changing the archive location alone still leaves the source folders in scope.
 
-The desktop app follows your system language. Select English or Simplified Chinese in settings and restart the app to override it.
+The desktop app follows your system language. Select English or Simplified Chinese in **Settings &amp; data** and restart the app to override it.
 
-To bring history **into MemoDock**, sync local tools, import a file or pair the browser extension. To take a chat **into another tool**, open the archived conversation and choose **Import &amp; continue**. To combine work from several chats, use [project handoff](#project-handoff).
+[Windows Preview 2](windows-build.md#which-windows-build-do-you-have) supports offline formula formatting and direct import into an initialized local Codex sessions folder.
+
+## Try Atlas
+
+The [Atlas example](examples/atlas-en.json) is a fictional Antigravity conversation about an offline map. You can try the archive and draft without installing Antigravity or Codex.
+
+1. Open the JSON file on GitHub and choose **Download raw file**. Keep the `.json` extension.
+2. Open **Import to MemoDock** in the sidebar. Drop in the file or click **Choose file…**. Leave the format on automatic detection. The import runs immediately. Importing the same example again updates the existing example.
+3. Choose **View chats** and search for `Atlas`. The conversation has four messages. In **Attachments**, search for `route-test.txt` and click **Source** to return to the third message about the zoom level.
+4. Open **Import &amp; continue → Handoff draft**. Choose **Custom**, click **Clear** and select the last two messages. Add a test request and review the preview. Check that only those two messages appear in the excerpts. You can stop here without sharing anything.
+5. To try **Import chat → Codex**, choose an existing local project folder. The sample has no working directory. The `/Projects/Atlas` path in the [walkthrough](../README.md#from-antigravity-to-codex) illustrates a target folder. A full import includes all four messages, even after selecting two for the draft. The attachment stays in MemoDock.
+
+The sample contains no application code. It demonstrates what the next assistant can read. To run a real test, point the destination at your own working copy.
 
 ## Local sources
 
@@ -103,10 +123,36 @@ Local media collection accepts up to 10 MiB per file and 32 MiB or 32 files per 
 
 ## Continue one conversation
 
-- **Full message text.** In [the handoff panel](../README.md#from-antigravity-to-codex), select a destination. Check the project folder for Codex or Claude Code. If an assistant spoke first, confirm that those opening messages can be quoted before the first user question. Only user and assistant text transfers. Draft selections do not limit a full import.
-- **Selected excerpts.** Switch to the draft to choose the last 6, 12 or 24 messages, or select individual messages. Set the next goal and decide whether to hide the folder and source link in the header. Check the preview for omissions or truncation. Changing these settings regenerates the preview and replaces manual edits. Copy it, open the destination and paste.
-- **If direct import is unavailable**, use the draft. On macOS, MemoDock looks for a compatible Codex executable inside the installed ChatGPT or Codex app in `/Applications`. It starts a local app server with networking denied, forks the thread and checks the history it reads back. If that check fails, inspect the target project before trying again.
-- **DeepSeek Harness** groups consecutive messages of the same role and keeps an unanswered last question. Import the saved ZIP through its DeepSeek conversation import option under data management. **Claude Code** needs a compatible CLI. The JSONL contains the selected project path. Review the generated `claude --resume` command before running it.
+Open the conversation first. The **Import &amp; continue** panel offers two ways to carry work forward. Check the original text for private material before sharing anything. The latest exchange shown in the panel is a short preview.
+
+### Import chat
+
+The three destinations below use the full nonempty text of the user and assistant messages available in the archive. MemoDock masks common credentials, but it can miss some. Paths, links or pasted logs in the body can still be included. Attachments, separate reasoning fields and tool records stay behind. If an assistant spoke first, confirm that the opening replies can be quoted before the first user question. Use a draft when there's no user question or you need to omit part of the history.
+
+**Codex**
+
+1. Choose Codex and select an existing local project folder. Check the message count and last exchange. If the source has changed since you opened it, refresh and reselect the conversation.
+2. Click **Import into Codex…** and confirm. MemoDock creates a local session or reuses a matching import for the same project. It checks the written history. If verification fails, look in the target project before trying again.
+3. Choose **Open in Codex**. Check that the conversation opens in the intended working copy. Importing sends no new message. Once you continue, Codex may send the history to its model.
+
+On macOS, MemoDock looks for a compatible Codex executable inside the ChatGPT or Codex app in `/Applications`. It launches a local app server with networking denied and uses the experimental Codex protocol. For Windows, [check your version and session directory](windows-build.md#which-windows-build-do-you-have). If Codex is unavailable, use **Copy draft** and paste it into the destination yourself.
+
+**DeepSeek Harness**
+
+Choose **Save ZIP…**. In Harness, go to data management under general settings, choose the DeepSeek conversation import option, then select the v3 ZIP and a workspace. Adjacent messages from the same role are grouped in order. A last question with no reply stays unanswered. Importing the ZIP twice creates a duplicate. This file is for Harness. To migrate your MemoDock archive, use a [full conversation ZIP](#backup-and-restore).
+
+**Claude Code**
+
+Check the project folder and choose **Save JSONL…**. The file includes the project path. Click **Copy command**, review the folder and file in the generated `claude --resume` command, then run it with a compatible Claude Code CLI in Terminal or Windows PowerShell. The command uses `--fork-session` to resume in a new session.
+
+### Handoff draft
+
+1. Select the last 6, 12 or 24 messages, or choose **Custom** to pick individual ones. **Key messages** selects the user messages and the last assistant reply.
+2. Fill in **Next goal**. To leave out the folder and source link from the header, select **Hide project path and original link in the header**. The title and message text can still contain private information.
+3. Check the counts for skipped or shortened messages. Long messages can lose their middle section. Use **Edit draft** to revise the text last. Changing the selection, goal or privacy setting regenerates the draft and replaces your edits.
+4. **Copy draft** copies the preview. **Copy and open** also tries to launch Antigravity or one of the listed websites. Paste and send the text yourself. A website can read anything in its input field before you send it.
+
+These options affect only the draft. If you switch back to **Import chat**, the whole conversation is in scope again.
 
 ## Project handoff
 
@@ -117,6 +163,14 @@ Local media collection accepts up to 10 MiB per file and 32 MiB or 32 files per 
 5. Review a memory suggestion against its source. You can review up to 40 distinct user requirements at once. Agent proposals have their own queue. Confirm or ignore nonconflicting items together and review conflicts separately. Forgetting a summary leaves the conversation intact.
 
 The memory overview shows sources, seven days of activity, confirmed rules, facts and procedures. Preview and save a procedure as a local skill file. MemoDock does not install or execute it. Project retrieval uses keywords by default. An optional [local embedding model](local-memory-search.md) can rank matches for a specific project. The setup and evaluation notes are in Chinese.
+
+### Retrieve a decision later
+
+For the Atlas example, link the conversation to a project first. Save the requirement to show the last saved route as a decision. Keep the reconnect test under **To verify** until someone runs it. Only confirm a memory summary if the original supports it.
+
+After [connecting a trusted MCP client](mcp.md), ask it to use `read_project_memory` for the full project path and show the sources for the offline requirement. This tool returns confirmed summaries with valid source locations. It skips a summary if its source changes or the decision is superseded. To check the original wording, ask for excerpts with `recall` and set `includeThinking` to `false` to exclude separate reasoning fields.
+
+**Access scope matters.** The project path filters this lookup. Other MCP tools can still search the entire archive. Browsers must pair with the desktop service. Turn on **Strict pairing** to require a token from other local HTTP clients too. Downloading a missing remote image contacts its host.
 
 ## Backup and restore
 

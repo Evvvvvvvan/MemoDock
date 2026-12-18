@@ -76,7 +76,7 @@ func localTransferDirectory(path string) bool {
 }
 
 func codexHome() string {
-	if dir := os.Getenv("CODEX_HOME"); dir != "" {
+	if dir := customCodexHome(); dir != "" {
 		return dir
 	}
 	home, err := os.UserHomeDir()

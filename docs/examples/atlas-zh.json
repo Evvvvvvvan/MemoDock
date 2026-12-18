@@ -1,0 +1,44 @@
+{
+  "conversations": [
+    {
+      "externalId": "memodock-example-atlas-zh",
+      "platform": "antigravity",
+      "title": "Atlas · 离线地图",
+      "createdAt": "2026-12-01T08:00:00Z",
+      "updatedAt": "2026-12-01T08:03:00Z",
+      "messages": [
+        {
+          "externalId": "atlas-1",
+          "role": "user",
+          "content": "列车进隧道就没信号了，能让地图继续显示路线吗？",
+          "createdAt": "2026-12-01T08:00:00Z"
+        },
+        {
+          "externalId": "atlas-2",
+          "role": "assistant",
+          "content": "可以缓存上次的路线，出隧道后在后台刷新。",
+          "createdAt": "2026-12-01T08:01:00Z"
+        },
+        {
+          "externalId": "atlas-3",
+          "role": "user",
+          "content": "恢复联网时能保留用户放大的位置吗？测试步骤见附件。",
+          "createdAt": "2026-12-01T08:02:00Z",
+          "attachments": [
+            {
+              "filename": "route-test.txt",
+              "mimeType": "text/plain",
+              "dataUrl": "data:text/plain;base64,5omT5byA5bey5L+d5a2Y55qE6Lev57q/77yM5pat572R77yM5pS+5aSn5Lik5qyh5ZCO5oGi5aSN6IGU572R44CC5qOA5p+l6Lev57q/5piv5ZCm5pu05paw77yM57yp5pS+5q+U5L6L5ZKM5Zyw5Zu+5Lit5b+D5piv5ZCm5L+d5oyB5LiN5Y+Y44CCCg=="
+            }
+          ]
+        },
+        {
+          "externalId": "atlas-4",
+          "role": "assistant",
+          "content": "地图视角已经单独保存。下一步模拟断网再重连，确认路线刷新时地图不会跳回起点。",
+          "createdAt": "2026-12-01T08:03:00Z"
+        }
+      ]
+    }
+  ]
+}

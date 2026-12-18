@@ -78,7 +78,7 @@ func (m *model) transferPanel(d *continueDraft) {
 				case id == "codex" && !info.Codex:
 					label = tr("未检测到应用")
 					if runtime.GOOS == "windows" {
-						label = tr("未找到本地会话目录")
+						label = tr("会话目录尚未就绪")
 					}
 				case id == "codex" && d.thread != "":
 					label = tr("会话已就绪")

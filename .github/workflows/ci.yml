@@ -90,12 +90,14 @@ jobs:
       - name: Verify the extracted program, window and Stdio
         run: ./scripts/check-windows.ps1
       - name: Exercise the packaged math renderer and Windows controls
+        if: ${{ !cancelled() }}
         run: |
           $env:MEMODOCK_TEST_ASSETS = (Resolve-Path "Preview build/MemoDock/Resources/assets").Path
-          ./tests-bin/filelock.test.exe -test.v
+          ./tests-bin/filelock.test.exe '-test.v'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./tests-bin/desktop.test.exe -test.v -test.run '^(TestOfflineMathLayout|TestWindows.*|TestDesktopLanguage|TestArchiveLayoutFile)$' -test.timeout 90s
+          ./tests-bin/desktop.test.exe '-test.v' '-test.run' '^(TestOfflineMathLayout|TestWindows.*|TestDesktopLanguage|TestArchiveLayoutFile)$' '-test.timeout' 90s
       - name: Read the imported conversation in Codex with an empty profile
+        if: ${{ !cancelled() }}
         run: |
           $cli = Join-Path $env:RUNNER_TEMP 'codex.exe'
           curl.exe -fsSL --retry 3 https://github.com/openai/codex/releases/download/rust-v0.179.0/codex-x86_64-pc-windows-msvc.exe -o $cli
@@ -106,7 +108,7 @@ jobs:
           $env:MEMODOCK_TEST_CODEX_EXE = $cli
           $test = Resolve-Path ./tests-bin/backend.test.exe
           Set-Location packages/desktop/viva/backend
-          $results = & $test -test.v -test.run '^TestWindows.*' -test.timeout 120s 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/codex-check.log"
+          $results = & $test '-test.v' '-test.run' '^TestWindows.*' '-test.timeout' 120s 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/codex-check.log"
           $results
           if ($LASTEXITCODE -or !($results -match '^--- PASS: TestWindowsCodexImportLive ')) {
             throw "Codex did not verify the imported thread"

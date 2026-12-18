@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"memodock/desktop/backend"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -38,7 +39,7 @@ func TestHandoffScreens(t *testing.T) {
 				}
 				return zh
 			}
-			m := &model{ctx: t.Context(), assets: "../dist/native-assets", pending: map[int64]callback{}, requests: make(chan []byte, 4)}
+			m := &model{ctx: t.Context(), assets: "../dist/native-assets", pending: map[int64]callback{}, requests: make(chan []byte, 12)}
 			check(m.loadAssets())
 			m.service.Port = 1
 			m.palette = ui.LightTheme()
@@ -58,10 +59,33 @@ func TestHandoffScreens(t *testing.T) {
 				m.rows = append(m.rows, summary{ID: strconv.Itoa(i + 1), Title: row[1], Preview: row[2], Platform: row[0]})
 			}
 			m.total, m.stats.TotalConversations = len(data), len(data)
-			m.selected, m.reader.summary = m.rows[0].ID, m.rows[0]
-			q := copyFor("离线模式下先显示上次保存的路线。恢复联网后，能保留用户放大的位置吗？", "Show the last saved route offline. Can we keep the same zoom level when the connection returns?")
-			a := copyFor("可以。地图视角已单独保存。下一步是在地铁里模拟断网，确认重新连接后地图不会跳回起点。", "The map now stores its view separately. Next, simulate a dropped connection and check that the map stays put when the route refreshes.")
-			m.reader.Messages = []message{{ID: "q", Role: "user", Content: q}, {ID: "a", Role: "assistant", Content: a}}
+			// 与README共用可下载的示例。入库和附件关联必须真实成功，才能展示结果。
+			m.filename = "atlas-" + code + ".json"
+			sample, err := os.ReadFile(filepath.Join("../../../docs/examples", m.filename))
+			check(err)
+			db, err := backend.OpenStore(t.TempDir())
+			check(err)
+			defer db.Close()
+			counts, err := db.Import(m.filename, "auto", sample)
+			check(err)
+			dataJSON, err := json.Marshal(counts)
+			check(err)
+			check(json.Unmarshal(dataJSON, &m.imported))
+			if m.imported.Imported != 1 || m.imported.DetectedFormat != "memodock" {
+				t.Fatalf("样例归档导入失败 %+v", m.imported)
+			}
+			conv, err := db.Conversation(backend.StableID("antigravity", "memodock-example-atlas-"+code))
+			check(err)
+			raw, err := json.Marshal(conv)
+			check(err)
+			check(json.Unmarshal(raw, &m.reader))
+			messages := m.reader.Messages
+			if len(messages) != 4 || len(messages[2].Attachments) != 1 {
+				t.Fatal("样例必须保留四条消息和第三条消息的附件")
+			}
+			m.stats.TotalAttachments = 1
+			m.selected, m.rows[0] = m.reader.ID, m.reader.summary
+			q, a := messages[2].Content, messages[3].Content
 			m.resetReader()
 			page := ui.NewPage(ui.PageConfig{Theme: &m.palette, View: func() {
 				if m.service.Theme == "" {
@@ -96,9 +120,26 @@ func TestHandoffScreens(t *testing.T) {
 				}
 				t.Fatalf("未找到 %s", label)
 			}
+			capture := func(name string) {
+				t.Helper()
+				if out := os.Getenv("MEMODOCK_DOC_IMAGES"); out != "" {
+					check(session.Screenshot(filepath.Join(out, name+"-"+code+".png")))
+				}
+			}
 			paint()
+			var file attachment
+			check(json.Unmarshal(messages[2].Attachments[0], &file))
+			if file.Filename != "route-test.txt" || file.LocalPath == "" {
+				t.Fatal("示例缺少附件原件")
+			}
+			m.showAttachmentSource(file)
+			if m.reading.target != 2 {
+				t.Fatal("示例附件未定位到第三条消息")
+			}
+			paint()
+			capture("source")
 			control(tr("导入与续聊"), true)
-			raw, err := json.Marshal(transferInfo{Cwd: "/Projects/Atlas", Count: 2, Users: 1, Turns: 1, LastUser: q, LastReply: a, Codex: true})
+			raw, err = json.Marshal(transferInfo{Cwd: "/Projects/Atlas", Count: 4, Users: 2, Turns: 2, LastUser: q, LastReply: a, Codex: true})
 			check(err)
 			m.dispatch(packet{ID: m.nextID, Result: raw})
 			paint()
@@ -113,18 +154,40 @@ func TestHandoffScreens(t *testing.T) {
 					}
 				}
 			}
-			if out := os.Getenv("MEMODOCK_DOC_IMAGES"); out != "" {
-				check(session.Screenshot(filepath.Join(out, "handoff-"+code+".png")))
-			}
+			capture("handoff")
 			check(session.Resize(980, 610))
 			paint()
 			control(tr("导入目标 · ")+"DeepSeek Harness", true)
 			control(tr("保存 ZIP…"), false)
 			control(tr("导入目标 · ")+"Claude Code", true)
 			control(tr("保存 JSONL…"), false)
+			d := m.reading.draft
+			d.mode = 0
 			control(tr("续聊稿"), true)
 			control(tr("复制续聊稿"), false)
+			check(session.Resize(1280, 808))
+			d.selected = map[int]bool{messages[2].Seq: true, messages[3].Seq: true}
+			d.goal = copyFor("补一条断网重连的回归测试", "Write a regression test for reconnecting offline maps")
+			d.hideSource = true
+			m.updateContinue(false)
+			raw, err = json.Marshal(map[string]any{"included": 2, "prompt": q + "\n\n" + a})
+			check(err)
+			m.dispatch(packet{ID: m.nextID, Result: raw})
+			paint()
+			control(tr("编辑预览"), true)
+			d.prompt = copyFor("Atlas · 离线地图\n\n", "Atlas · Offline maps\n\n") + q + "\n\n" + a + "\n\n" + d.goal
+			paint()
+			control(tr("完成编辑"), true)
+			capture("draft")
 			control(tr("返回阅读"), true)
+			control(tr("导入到记忆坞"), true)
+			control(tr("查看对话"), false)
+			capture("archive")
+			again, err := db.Import(m.filename, "auto", sample)
+			check(err)
+			if again["updated"] != 1 || again["imported"] != 0 {
+				t.Fatalf("示例重复导入不应新增对话 %+v", again)
+			}
 		})
 	}
 }

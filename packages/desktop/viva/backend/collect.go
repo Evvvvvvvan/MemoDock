@@ -26,6 +26,13 @@ func collectFilePath(path string) string {
 	return filepath.FromSlash(path)
 }
 
+func customCodexHome() string {
+	if runtime.GOOS == "windows" {
+		return os.Getenv("CODEX_HOME")
+	}
+	return ""
+}
+
 func collectRoots() (map[string][]string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -35,9 +42,17 @@ func collectRoots() (map[string][]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	codex := filepath.Join(home, ".codex/sessions")
+	if custom := customCodexHome(); custom != "" {
+		// 直导和同步使用同一份本机会话。自定义目录不可用时，不能退回其他用户配置。
+		codex = filepath.Join(custom, "sessions")
+		if !localTransferDirectory(codex) {
+			codex = ""
+		}
+	}
 	return map[string][]string{
 		"antigravity":      {filepath.Join(home, ".gemini/antigravity/brain")},
-		"codex":            {filepath.Join(home, ".codex/sessions")},
+		"codex":            {codex},
 		"claude_code":      {filepath.Join(home, ".claude/projects")},
 		"gemini_cli":       {filepath.Join(home, ".gemini/tmp")},
 		"cursor":           {filepath.Join(cursor, "Cursor/User/workspaceStorage")},
@@ -61,6 +76,9 @@ func collectFiles(agent string, roots []string) ([]string, error) {
 		}
 	}
 	root := roots[0]
+	if root == "" {
+		return nil, nil
+	}
 	switch agent {
 	case "zcode":
 		add(root)
@@ -197,6 +215,9 @@ func (s *Store) Detect() ([]M, error) {
 		root := dirs[0]
 		exists := false
 		for _, dir := range dirs {
+			if dir == "" {
+				continue
+			}
 			if _, e := os.Stat(dir); e == nil {
 				root = dir
 				exists = true

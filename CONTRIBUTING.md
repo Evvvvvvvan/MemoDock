@@ -17,11 +17,11 @@ python3 -B scripts/check-desktop.py packages/desktop/release/viva/mac-arm64/Memo
 )
 ```
 
-The build prepares the platform icons and packages the app without Viva’s optional web host. `scripts/check-desktop.py` uses a disposable profile, checks packaged resources and asks the Stdio server for its tools. The Viva driver opens the handoff panel in both languages at two window sizes. To regenerate the guide images, export `MEMODOCK_DOC_IMAGES="$PWD/docs/images"` from the repository root before running the driver test.
+The build prepares the platform icons and packages the app without Viva’s optional web host. `scripts/check-desktop.py` uses a disposable profile, checks packaged resources and asks the Stdio server for its tools. The Viva driver imports both Atlas examples into temporary archives, checks the attachment jump and reimport, then exercises the handoff panel at several window sizes. To regenerate the guide images, export `MEMODOCK_DOC_IMAGES="$PWD/docs/images"` from the repository root before running the driver test.
 
 The desktop reads local histories on launch. For manual tests, use a separate OS user with sample histories. Changing `MEMODOCK_DATA_DIR` moves the archive but does not isolate the source folders.
 
-For the Windows preview, follow the [cross-build guide](docs/windows-build.md). On a Windows test account, run `python -B scripts/check-desktop.py .\MemoDock\MemoDock.exe --launch` from a checkout containing the extracted folder. Verify the tray, keyboard commands, file dialogs and language switch by hand. The automated smoke test checks the service process only.
+For the Windows preview, follow the [cross-build guide](docs/windows-build.md). On a Windows test account, run `python -B scripts/check-desktop.py .\MemoDock\MemoDock.exe --launch` from a checkout containing the extracted folder. Verify the tray, keyboard commands, file dialogs and language switch by hand. The automated smoke test checks the service, window responsiveness and single-instance behavior. The Windows job also checks the packaged KaTeX script and uses a temporary Codex profile to verify local imports.
 
 ## Browser extension and TypeScript tools
 

@@ -395,6 +395,19 @@ func TestReaderOpenLatest(t *testing.T) {
 	if start, y := m.readingPosition(); start != 0 || y != 0 {
 		t.Fatalf("回到开头后仍吸附在末尾 %d/%v", start, y)
 	}
+	m.query, m.reading.inherited, m.reading.text = "列表词", "列表词", "原文"
+	m.reading.searching = true
+	cancelled := false
+	m.reading.stopSearch = func() { cancelled = true }
+	check(driver.Paint())
+	click("回到最新")
+	assertEnd()
+	if !cancelled || m.reading.searching || m.reading.text != "" || m.query != "列表词" {
+		t.Fatal("回到最新应结束未完成的检索并保留列表条件")
+	}
+	m.query, m.reading.inherited = "", ""
+	click("回到开头")
+	check(driver.Paint())
 	click(d.Title)
 	assertEnd()
 

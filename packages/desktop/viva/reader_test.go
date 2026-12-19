@@ -42,8 +42,14 @@ func TestReaderScopeAndMessageMatching(t *testing.T) {
 		{Seq: 5, Attachments: []json.RawMessage{json.RawMessage(`{"filename":"FOO.pdf"}`)}, Role: "user"},
 		{Seq: 6, Role: "assistant"},
 	}
-	if got := readerHits(messages, "foo", []int{6}); !slices.Equal(got, []int{0, 1, 2, 3}) {
-		t.Fatalf("匹配正文、思考、文件名和索引 %v", got)
+	if got := readerHits(messages, "foo", nil); !slices.Equal(got, []int{0, 1, 2}) {
+		t.Fatalf("索引不可用时应按正文、思考和文件名查找 %v", got)
+	}
+	if got := readerHits(messages, "foo pdf", []int{5}); !slices.Equal(got, []int{2}) {
+		t.Fatalf("不应把只包含部分关键词的消息加回定位结果 %v", got)
+	}
+	if got := readerHits(messages, "foo bar", []int{}); len(got) != 0 {
+		t.Fatalf("索引正常返回空结果时不应按任一词查找 %v", got)
 	}
 	d := &continueDraft{}
 	d.selectMessages(messages, "关键消息")

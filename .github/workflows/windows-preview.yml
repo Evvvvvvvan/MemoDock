@@ -7,7 +7,7 @@ on:
       tag:
         description: Release tag
         required: true
-        default: v1.0.0-preview.3
+        default: v1.0.0-preview.4
 
 permissions:
   contents: read
@@ -27,5 +27,5 @@ jobs:
         run: |
           if ($env:TAG -cnotmatch '^v\d+\.\d+\.\d+(-preview\.\d+)?$') { throw "Invalid tag" }
           gh release download "$env:TAG" --repo "$env:GITHUB_REPOSITORY" --pattern "*-windows-x64.zip" --pattern "SHA256SUMS.txt" --dir bundle
-      - name: Verify checksum, Stdio and service startup
+      - name: Verify checksum, window, Stdio and Atlas handoff
         run: ./scripts/check-windows.ps1

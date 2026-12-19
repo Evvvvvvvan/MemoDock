@@ -138,6 +138,15 @@ func TestHandoffScreens(t *testing.T) {
 					check(session.Screenshot(filepath.Join(out, name+"-"+code+".png")))
 				}
 			}
+			visible := func(value string) {
+				t.Helper()
+				for _, text := range session.Snapshot().Texts {
+					if text.Value == value {
+						return
+					}
+				}
+				t.Fatalf("配图未显示预期文字 %q", value)
+			}
 			paint()
 			var file attachment
 			check(json.Unmarshal(messages[2].Attachments[0], &file))
@@ -193,6 +202,14 @@ func TestHandoffScreens(t *testing.T) {
 			paint()
 			control(tr("完成编辑"), true)
 			capture("draft")
+			edited := d.prompt
+			control(tr("全选"), true)
+			if len(d.selected) != len(messages) || !d.preserved || d.prompt != edited {
+				t.Fatal("从末两条切换到全部消息时应保留手写稿")
+			}
+			visible(tr("选项已变，预览仍是原稿"))
+			control(tr("重新生成"), false)
+			capture("preserved")
 			control(tr("返回阅读"), true)
 			control(tr("导入到记忆坞"), true)
 			control(tr("返回全部对话"), false)
@@ -214,6 +231,30 @@ func TestHandoffScreens(t *testing.T) {
 			capture("attachment")
 			control(tr("详情"), true)
 			control(tr("另存为…"), false)
+			m.clearImage()
+			m.attachKind, m.attachList = "image", nil
+			paint()
+			control(tr("清除筛选"), true)
+			if m.attachQuery != "" || m.attachKind != "all" || !m.attachLoading {
+				t.Fatal("附件无结果时应能一次清除文件类型和查询词")
+			}
+			m.pane, m.command = "commands", file.Filename
+			result, err = db.Search(backend.M{"q": m.command, "limit": 8})
+			check(err)
+			raw, err = json.Marshal(result["items"])
+			check(err)
+			check(json.Unmarshal(raw, &m.commands))
+			if len(m.commands) != 1 || m.commands[0].ID != m.reader.ID || m.commands[0].MatchedField != "attachment" {
+				t.Fatal("快速命令应按文件名找到示例对话")
+			}
+			paint()
+			visible(tr("附件命中：") + file.Filename)
+			control(m.reader.Title, false)
+			capture("commands")
+			control(tr("清除"), true)
+			if m.command != "" || !m.commandPending {
+				t.Fatal("清除命令搜索后应重新加载最近对话")
+			}
 			again, err := db.Import(m.filename, "auto", sample)
 			check(err)
 			if again["updated"] != 1 || again["imported"] != 0 {

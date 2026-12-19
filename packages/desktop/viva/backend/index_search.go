@@ -9,6 +9,19 @@ var storeEscape = strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_")
 
 func storeLike(value string) string { return "%" + storeEscape.Replace(value) + "%" }
 
+// 无可索引词时按整段原文查找，避免把符号当成通配符或空查询。
+const literalMessage = `(m.content LIKE ? ESCAPE '\' OR m.thinking LIKE ? ESCAPE '\' OR EXISTS (
+	SELECT 1 FROM attachments a WHERE a.message_id=m.id AND a.filename LIKE ? ESCAPE '\'))`
+
+func useLiteralSearch(q string) bool {
+	// 单独搜索 C++、C# 等名称时，去掉运算符会误命中所有以 C 开头的单词。
+	if strings.ContainsAny(q, "+#") && len(strings.Fields(q)) == 1 {
+		return true
+	}
+	// 标识符可以带下划线，但SQLite的unicode61不会为单独的下划线建词。
+	return !indexParts.MatchString(strings.ReplaceAll(indexLower(q), "_", ""))
+}
+
 type archiveQuery struct {
 	from  string
 	where []string
@@ -50,12 +63,19 @@ func (s *Store) Search(params M) (M, error) {
 	q := archiveQuery{from: "conversations c"}
 	projection, order := "c.*", "c.updated_at DESC,c.rowid ASC"
 	raw := strings.TrimSpace(str(params["q"]))
-	full := BuildFtsMatchQuery(raw)
-	if full != "" {
+	var groups [][]string
+	if raw != "" && useLiteralSearch(raw) {
+		like := storeLike(raw)
+		q.add(`(c.title LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(c.tags_json) THEN c.tags_json END) WHERE value LIKE ? ESCAPE '\')
+			OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND `+literalMessage+`))`,
+			like, like, like, like, like)
+		groups = [][]string{{indexLower(raw)}}
+	} else if raw != "" {
 		q.from = "search_fts f JOIN conversations c ON c.id=f.conversation_id"
-		q.add("search_fts MATCH ?", full)
+		q.add("search_fts MATCH ?", BuildFtsMatchQuery(raw))
 		projection += ", bm25(search_fts, 0.0, 10.0, 2.0, 4.0) AS rank"
 		order = "rank ASC, " + order
+		groups = snippetGroups(raw)
 	}
 	if platform := str(params["platform"]); platform != "" && platform != "all" {
 		q.add("c.platform=?", platform)
@@ -71,8 +91,6 @@ func (s *Store) Search(params M) (M, error) {
 	if params["limit"] != nil {
 		limit = integer(params["limit"])
 	}
-	terms, parts := indexTerms(raw)
-	needles := storeUnique(append(slices.Clone(terms), parts...))
 	var result M
 	err := s.View(func(tx *Store) error {
 		page, err := q.run(tx, projection, order, limit, integer(params["offset"]))
@@ -84,8 +102,8 @@ func (s *Store) Search(params M) (M, error) {
 			item := storeSummary(row)
 			item["snippet"] = item["preview"]
 			item["matchedField"] = "none"
-			if full != "" {
-				if err := tx.bestSnippet(item, raw, needles); err != nil {
+			if len(groups) > 0 {
+				if err := tx.bestSnippet(item, raw, groups); err != nil {
 					return err
 				}
 			}
@@ -120,25 +138,45 @@ func containsIndex(text string, needles []string, all bool) bool {
 	return all
 }
 
-func (s *Store) bestSnippet(item M, q string, terms []string) error {
-	needles := terms[:min(8, len(terms))]
+// 单词查询只取一次。组合查询先找完整短语和同条消息中的全部词，最后一组允许任一分词命中。
+func snippetGroups(q string) [][]string {
+	terms, parts := indexTerms(q)
+	needles := storeUnique(append(slices.Clone(terms), parts...))
+	if len(needles) == 1 {
+		return [][]string{needles}
+	}
+	groups := [][]string{{indexLower(q)}}
+	if len(terms) > 1 {
+		groups = append(groups, terms)
+	}
+	if len(parts) > 1 && !slices.Equal(parts, terms) {
+		groups = append(groups, parts)
+	}
+	return append(groups, needles)
+}
+
+func (s *Store) bestSnippet(item M, q string, groups [][]string) error {
 	set := func(text, field string) {
 		if text != "" {
 			item["snippet"] = text
 		}
 		item["matchedField"] = field
 	}
-	if len(needles) > 0 {
+	for i, terms := range groups {
+		needles := terms[:min(8, len(terms))]
+		join := " AND "
+		if i == len(groups)-1 {
+			join = " OR "
+		}
 		msgArgs := []any{item["id"]}
 		fileArgs := []any{item["id"]}
 		for _, needle := range needles {
-			v := storeLike(needle)
-			msgArgs = append(msgArgs, v, v)
-			fileArgs = append(fileArgs, v)
+			msgArgs = append(msgArgs, needle, needle)
+			fileArgs = append(fileArgs, needle)
 		}
-		match := `LOWER(content) LIKE ? ESCAPE '\' OR LOWER(thinking) LIKE ? ESCAPE '\'`
+		match := `(instr(lower(content),?) OR instr(lower(thinking),?))`
 		hit, err := s.One("SELECT content,thinking FROM messages WHERE conversation_id=? AND ("+
-			strings.Repeat(match+" OR ", len(needles)-1)+match+") ORDER BY seq LIMIT 1", msgArgs...)
+			strings.Repeat(match+join, len(needles)-1)+match+") ORDER BY seq LIMIT 1", msgArgs...)
 		if err != nil {
 			return err
 		}
@@ -153,9 +191,9 @@ func (s *Store) bestSnippet(item M, q string, terms []string) error {
 			}
 		}
 		if integer(item["attachmentCount"]) > 0 {
-			match = `LOWER(filename) LIKE ? ESCAPE '\'`
+			match = `instr(lower(filename),?)`
 			hit, err = s.One("SELECT filename FROM attachments WHERE conversation_id=? AND ("+
-				strings.Repeat(match+" OR ", len(needles)-1)+match+") LIMIT 1", fileArgs...)
+				strings.Repeat(match+join, len(needles)-1)+match+") LIMIT 1", fileArgs...)
 			if err != nil {
 				return err
 			}
@@ -166,6 +204,7 @@ func (s *Store) bestSnippet(item M, q string, terms []string) error {
 		}
 	}
 	preview, title := str(item["preview"]), str(item["title"])
+	terms := groups[len(groups)-1]
 	if containsIndex(indexLower(title), terms, false) {
 		if preview != "" {
 			title += " · " + preview
@@ -178,10 +217,23 @@ func (s *Store) bestSnippet(item M, q string, terms []string) error {
 }
 
 func (s *Store) Matches(id, q string) ([]int, error) {
-	terms, parts := indexTerms(q)
-	if len(terms) == 0 {
+	q = strings.TrimSpace(q)
+	if q == "" {
 		return []int{}, nil
 	}
+	if useLiteralSearch(q) {
+		like := storeLike(q)
+		rows, err := s.Query("SELECT seq FROM messages m WHERE conversation_id=? AND "+literalMessage+" ORDER BY seq", id, like, like, like)
+		if err != nil {
+			return nil, err
+		}
+		seqs := make([]int, len(rows))
+		for i, row := range rows {
+			seqs[i] = integer(row["seq"])
+		}
+		return seqs, nil
+	}
+	terms, parts := indexTerms(q)
 	rows, err := s.Query(`SELECT seq,content,thinking,
 		(SELECT group_concat(a.filename,' ') FROM attachments a WHERE a.message_id=m.id) AS files
 		FROM messages m WHERE conversation_id=? ORDER BY seq`, id)

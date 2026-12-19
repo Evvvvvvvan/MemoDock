@@ -1,3 +1,16 @@
+## MemoDock 1.0.0 Preview 4
+
+**Find the message that went with a file.** In [the Atlas example](https://github.com/Evvvvvvvan/MemoDock/blob/v1.0.0-preview.4/README.md#find-a-chat-by-its-attachment), look up `route-test.txt` in **Quick actions**. Its filename appears under the chat title. In **Attachments**, choose **Source** to open message 3. **Go back** restores your search and file type. In a long chat, **Jump to latest** takes you to the end.
+
+- Fixed a crash when switching to **Custom** and selecting a message after an edited draft synced. A sync keeps your edits, destination, privacy settings and chosen project folder. Reselect custom messages before regenerating. [See what gets copied](https://github.com/Evvvvvvvan/MemoDock/blob/v1.0.0-preview.4/README.md#share-just-the-messages-that-matter).
+- Multiword searches prioritize messages that contain all the terms together. Searching for `C++`, `++` or an emoji on its own keeps the symbols in the search.
+
+**中文示例** · 在[Atlas离线地图](https://github.com/Evvvvvvvan/MemoDock/blob/v1.0.0-preview.4/README.zh-CN.md#从附件找回当时的对话)里搜「列车 路线」回到最初的问题，搜 `route-test.txt` 找到测试步骤。手写续聊稿后，同一段对话同步或跳回附件原文都会保留编辑。本版修复了同步后切到「自选消息」再勾选时可能崩溃的问题。
+
+Before upgrading, [back up your database and attachments](https://github.com/Evvvvvvvan/MemoDock/blob/v1.0.0-preview.4/docs/guide.md#backup-and-restore) and quit the old app. Compare your ZIP's SHA-256 with this release's `SHA256SUMS.txt`. Earlier previews use the same filenames. Keep the unsigned Windows x64 executable next to `Resources`. The Apple silicon build requires macOS 14 or later and has an ad hoc signature without notarization.
+
+On first launch, MemoDock reads supported local histories automatically. Importing into Codex sends no new message. Continuing the chat may send its history to the model.
+
 ## MemoDock 1.0.0 Preview 3
 
 **See what the next agent will read.** In **Import &amp; continue → Import chat**, choose **Review messages**. Read the masked text in pages of up to eight messages before importing into Codex or saving a DeepSeek Harness ZIP or Claude Code JSONL. If a private detail remains, switch to **Handoff draft** and edit it out.

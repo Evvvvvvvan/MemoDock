@@ -278,7 +278,9 @@ func (m *model) showLoadedMessage(d detail, seq int) {
 		m.stopRead()
 	}
 	m.readID++
-	m.resetReader()
+	if m.reader.ID != d.ID {
+		m.resetReader()
+	}
 	m.selected, m.reader = d.ID, d
 	m.focusReader(seq)
 }

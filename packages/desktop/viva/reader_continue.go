@@ -35,12 +35,13 @@ func (d *continueDraft) afterSync(messages []message) *continueDraft {
 	if d.mode == 0 || d.prompt != d.original || d.preserved {
 		fresh.draftReady, fresh.preserved = true, d.original != ""
 		fresh.original, fresh.prompt, fresh.editing = d.original, d.prompt, d.editing
-		fresh.status = tr("原文已更新，保留了你的编辑")
-	}
-	if fresh.mode == 0 {
+		// 保留手写稿会跳过首次初始化，之后切到自选时仍需可写的空选区。
 		fresh.selected = map[int]bool{}
 		fresh.page = (len(messages) - 1) / continuePageSize
 		fresh.revealLatest = true
+		fresh.status = tr("原文已更新，保留了你的编辑")
+	}
+	if fresh.mode == 0 {
 		fresh.status = tr("原文已更新，请重新选取消息")
 	}
 	return fresh

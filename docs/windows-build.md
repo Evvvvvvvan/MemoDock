@@ -9,17 +9,18 @@
 | [Preview 1](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.1) | Choose **Handoff draft → Copy draft** and paste it into Codex. | Shows the original formula text. |
 | [Preview 2](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.2) | Import a chat directly into a local Codex sessions folder, or use a draft. | Formats supported formulas offline. Falls back to the original text. |
 | [Preview 3](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.3) | Review masked messages before import. Keep draft edits when a chat syncs or you change options. | Recognizes formulas next to prices and shell variables. Skips code spans and fenced blocks. |
+| [Preview 4](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.4) | Keeps the selected project folder across syncs. Fixes a crash when picking individual messages after editing and syncing. | Same offline formula support as Preview 3. |
 
-All three previews use the same ZIP filename. Check the release tag or the commit you built. For a release ZIP, [verify the checksum](guide.md#install-the-desktop-preview) against that release before extracting it. Keep `MemoDock.exe` and `Resources` together. The executable is unsigned.
+All four previews use the same ZIP filename. Check the release tag or the commit you built. For a release ZIP, [verify the checksum](guide.md#install-the-desktop-preview) against that release before extracting it. Keep `MemoDock.exe` and `Resources` together. The executable is unsigned.
 
 ### Direct Codex import
 
 1. Create a local session in Codex first. MemoDock looks for `%CODEX_HOME%\sessions` if `CODEX_HOME` is set, otherwise `%USERPROFILE%\.codex\sessions`. Use a fixed local drive. The session store needs hard-link support, such as NTFS. Avoid network paths, junctions and symbolic links in the session and project paths.
-2. In MemoDock, open the archived chat and select **Import &amp; continue → Import chat → Codex**. Choose the same working folder you plan to open in Codex. In Preview 3, click **Review messages** to check the masked text, up to eight messages per page. In Preview 2, check the original conversation. The small panel shows only the latest exchange. [Check what transfers](guide.md#import-chat).
+2. In MemoDock, open the archived chat and select **Import &amp; continue → Import chat → Codex**. Choose the same working folder you plan to open in Codex. In Preview 3 or later, click **Review messages** to check the masked text, up to eight messages per page. In Preview 2, check the original conversation. The small panel shows only the latest exchange. [Check what transfers](guide.md#import-chat).
 3. Confirm the import. MemoDock writes a local JSONL session and reads it back to check the history. If the source chat, masked text and project folder match, it can reuse a previous import, including a session you've since continued in Codex. It leaves the Codex database and settings alone. This step runs offline without launching Codex or asking the model a question.
 4. Choose **Open in Codex**. If the `codex://` link doesn't open the thread, click **Copy command**. In PowerShell, open the target project directory and run the copied `codex resume` command with a compatible Codex CLI. When you continue, the model may receive the imported history.
 
-If the session folder is missing, create a local Codex chat and click **Check again** in Preview 3. If you see a history mismatch or a warning about an archived session, check your existing Codex chats before retrying. A [handoff draft](guide.md#handoff-draft) also works without writing any session files.
+If the session folder is missing, create a local Codex chat and click **Check again** in Preview 3 or later. If you see a history mismatch or a warning about an archived session, check your existing Codex chats before retrying. A [handoff draft](guide.md#handoff-draft) also works without writing any session files.
 
 Use the same `CODEX_HOME` and model provider in both applications. MemoDock reads a simple top-level `model_provider` identifier from `config.toml`, defaulting to `openai`. Profiles and command-line overrides can filter the imported chat out of the list. If you change the configured provider, switch back to the original one to reopen a previous import.
 
@@ -63,7 +64,9 @@ python -B scripts/check-desktop.py .\MemoDock\MemoDock.exe --launch
 
 Check the following in the actual Windows app as well.
 
-- Import the [Atlas example](guide.md#try-atlas). Search for `route-test.txt`, open its source and compare the four-message review with a two-message draft. Edit the draft, then change its goal. Check that your text stays in the preview until you confirm regeneration. Check that a full conversation ZIP opens.
+- Import the [English Atlas example](guide.md#try-atlas). Press `Ctrl+K`, search for `route-test.txt` and check the filename below the Atlas title. Search for `tunnel route` and verify that the reader finds message 1.
+- In **Attachments**, set the type to **Docs**, search for the same filename and choose **Source**. Check that message 3 opens and that **Go back** restores the filename and filter. Try **Jump to latest** from an earlier message in a long conversation.
+- Compare the four-message review with a two-message draft. Edit the draft, click **Done editing**, then **Select all**. The preview should still show your edits. In a synced test chat, try switching from **Last 12** to **Custom** after a source update. Selecting a message should keep the edited text until you confirm regeneration. Check that a full conversation ZIP opens.
 - Try a Codex import with a disposable project and local Codex profile. Reopen the conversation in Codex and verify the last exchange. Repeat the import and check that it reuses the same thread.
 - Open a sample chat with a price and a formula, such as `Budget $19-$29, area $x^2$`. Check that the price stays intact, the exponent displays and copying the original message preserves the source.
 - Check the platform icons, Chinese search, file dialogs and tray. Verify that launching a second instance restores the first window.

@@ -323,13 +323,13 @@ func (m *model) commandsPage() {
 		ui.Text(tr("↑ ↓ 选择     ↩ 打开     Esc 返回")).FontSize(12).Muted()
 	}, func() {
 		ui.Column().FillWidth().Grow(1).Pad(20).Gap(12).Children(func() {
-			input := ui.TextField(&m.command, tr("搜索对话或命令"), tr("搜索对话标题、正文或操作名")).FillWidth().Small()
+			input := ui.TextField(&m.command, tr("搜索对话或命令"), tr("搜索对话标题、正文或操作名")).Icon(m.symbol("magnifyingglass")).FillWidth().Small()
 			input.OnKey(m.commandKey)
 			if m.commandFocus {
 				input.RequestFocus()
 				m.commandFocus = false
 			}
-			if input.Changed() {
+			if m.searchChanged(input, &m.command) {
 				m.commandSearch("")
 			}
 			if m.commandPending {
@@ -365,19 +365,27 @@ func (m *model) commandsPage() {
 			m.revealCommand(results)
 			results.Children(func() {
 				index := 0
-				row := func(title, icon, sub string, fn func()) {
+				row := func(title, icon, sub, snippet string, fn func()) {
 					active := index == m.commandCursor
 					index++
 					r := hit(ui.Row().FillWidth().Height(commandRowHeight).PadX(11).Gap(11).Items(ui.Center), title, active)
 					r.Children(func() {
 						m.icon(icon, 17)
-						text := ui.Text(conversationTitle(title)).Width(0).Grow(1).FontSize(13).Ellipsis().EllipsisTooltip(true)
-						if active {
-							text.Bold()
-						}
-						if sub != "" {
-							ui.Text(sub).Muted().FontSize(12)
-						}
+						name := conversationTitle(title)
+						ui.Column().Width(0).Grow(1).Children(func() {
+							ui.Row().FillWidth().Items(ui.Center).Gap(11).Children(func() {
+								text := ui.Text(name).Width(0).Grow(1).FontSize(13).LineHeight(17).Ellipsis().EllipsisTooltip(true)
+								if active {
+									text.Bold()
+								}
+								if sub != "" {
+									ui.Text(sub).Muted().FontSize(12).Shrink(0)
+								}
+							})
+							if snippet != "" && snippet != name {
+								ui.Text(snippet).FillWidth().Muted().FontSize(11.5).LineHeight(15).Ellipsis().EllipsisTooltip(true)
+							}
+						})
 						if active {
 							ui.Text("↩").Width(18).TextCenter().FontSize(14).Color(t.Info)
 						}
@@ -397,7 +405,14 @@ func (m *model) commandsPage() {
 					})
 				}
 				for _, c := range m.commands {
-					row(c.Title, c.Platform, m.platformName(c.Platform), func() {
+					snippet := ""
+					if query != "" && c.MatchedField != "none" {
+						snippet = c.searchSnippet()
+						if c.MatchedField == "title" {
+							snippet = strings.TrimPrefix(snippet, conversationTitle(c.Title)+" · ")
+						}
+					}
+					row(c.Title, c.Platform, m.platformName(c.Platform), snippet, func() {
 						m.showMessage(c.ID, -1)
 						m.reading.openCommand = true
 					})
@@ -411,7 +426,7 @@ func (m *model) commandsPage() {
 					})
 				}
 				for _, cmd := range filtered {
-					row(cmd[0], cmd[1], "", func() { m.runCommand(cmd[2]) })
+					row(cmd[0], cmd[1], "", "", func() { m.runCommand(cmd[2]) })
 				}
 			})
 		})

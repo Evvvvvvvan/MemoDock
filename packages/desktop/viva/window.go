@@ -458,14 +458,18 @@ func (m *model) emptyLibrary() bool {
 		m.query == "" && m.filter == "" && m.manage.tag == "" && m.manage.timeRange == "" && !m.starred
 }
 
+func (r summary) searchSnippet() string {
+	if r.MatchedField == "attachment" {
+		if name, ok := strings.CutPrefix(r.Snippet, "附件命中："); ok {
+			return tr("附件命中：") + singleLine(name)
+		}
+	}
+	return singleLine(r.Snippet)
+}
+
 func (m *model) listPreview(r summary, title string) string {
 	if strings.TrimSpace(m.query) != "" && r.Snippet != "" {
-		if r.MatchedField == "attachment" {
-			if name, ok := strings.CutPrefix(r.Snippet, "附件命中："); ok {
-				return tr("附件命中：") + singleLine(name)
-			}
-		}
-		return singleLine(r.Snippet)
+		return r.searchSnippet()
 	}
 	preview := singleLine(r.Preview)
 	// 本地工具常以首条提问作标题。同一行已经展示的内容无需再读一次。
@@ -484,6 +488,15 @@ func (m *model) listPreview(r summary, title string) string {
 	return source + "  ·  " + count
 }
 
+func (m *model) searchChanged(field ui.Box, query *string) bool {
+	if *query != "" && field.Action(m.symbol("xmark.circle.fill"), tr("清除")).ActionClicked() {
+		*query = ""
+		field.RequestFocus()
+		return true
+	}
+	return field.Changed()
+}
+
 func (m *model) list() {
 	if m.listSplit.Pos == 0 {
 		m.listSplit.Pos = listWidth
@@ -496,12 +509,7 @@ func (m *model) list() {
 			field := ui.TextField(&m.query, tr("搜索"), tr("搜索标题、原文或附件")).Icon(m.symbol("magnifyingglass")).Grow(1).OnKey(m.readerKey)
 			field.Background(t.Muted).Border(0, t.Border).Radius(9).Shadow(gfx.ShadowNone)
 			searchFocused = field.State().Focused
-			changed := field.Changed()
-			if m.query != "" && field.Action(m.symbol("xmark.circle.fill"), tr("清除")).ActionClicked() {
-				m.query = ""
-				changed = true
-			}
-			if changed {
+			if m.searchChanged(field, &m.query) {
 				m.searchList(0, true)
 			}
 		})

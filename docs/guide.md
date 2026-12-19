@@ -12,9 +12,9 @@
 
 ## Install the desktop preview
 
-Sign in to GitHub with an account that can access this repository. Download [macOS 14+ on Apple silicon](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/MemoDock-1.0.0-viva-arm64.zip) or [Windows x64](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/MemoDock-1.0.0-windows-x64.zip). The Mac app has an ad hoc signature and no Apple notarization. The Windows executable is unsigned.
+Sign in to GitHub with an account that can access this repository. Download [macOS 14+ on Apple silicon](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.4/MemoDock-1.0.0-viva-arm64.zip) or [Windows x64](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.4/MemoDock-1.0.0-windows-x64.zip). The Mac app has an ad hoc signature and no Apple notarization. The Windows executable is unsigned.
 
-Run the command for your system in the download folder. Compare the hash with the entry for that filename in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/SHA256SUMS.txt), ignoring capitalization. If the values differ, don't run the app.
+Run the command for your system in the download folder. Compare the hash with the entry for that filename in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.4/SHA256SUMS.txt), ignoring capitalization. If the values differ, don't run the app.
 
 - macOS Terminal — `shasum -a 256 MemoDock-1.0.0-viva-arm64.zip`
 - Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-1.0.0-windows-x64.zip).Hash`
@@ -23,7 +23,7 @@ Quit any running copy, extract the ZIP and launch `MemoDock.app` or `MemoDock.ex
 
 The desktop app follows your system language. Select English or Simplified Chinese in **Settings &amp; data** and restart the app to override it.
 
-The ZIP filenames are the same across previews. Use the checksums from **Preview 3**. [Check your Windows build](windows-build.md#which-windows-build-do-you-have) if you don't see **Review messages**.
+The ZIP filenames are the same across previews. Use the checksums from **Preview 4**. [Check your Windows build](windows-build.md#which-windows-build-do-you-have) if you don't see a matching filename in Quick actions.
 
 ## Try Atlas
 
@@ -118,9 +118,19 @@ Use these shortcuts to switch between search and reading. Focus mode hides the l
 | Return to chats | `⌘ 1` | `Ctrl+1` |
 | Sync enabled sources | `⌘ Shift S` | `Ctrl+Shift+S` |
 
-**Quick actions** searches separately from the chat list. For example, leave the list filtered to Codex, then use Quick actions to look up `tunnel` in the English Atlas example. Use ↑ or ↓ and Enter to open a result. Returning to Quick actions restores the query. Leave the query blank to open a recent chat at the latest message.
+**Quick actions** searches separately from the chat list. Leave the list filtered to Codex and search for [`route-test.txt`](images/commands-en.png) in Quick actions. The Atlas chat from Antigravity appears with the filename below its title. Use ↑ or ↓ and Enter to open it. Returning to Quick actions restores the query. Leave the query blank to open a recent chat at the latest message.
+
+| Try this in chat search | What to expect |
+| --- | --- |
+| `tunnel route` | In the English Atlas example, both words appear in message 1. The reader goes there and skips messages that only mention the route. When the words occur in separate messages, you may see partial matches instead. |
+| `C++` or `C#` | Search for the name on its own. The symbols count, so a mention of Codex alone won't match. |
+| `++`, `%`, `_` or an emoji | MemoDock looks for the actual characters. A symbol by itself can take longer to find in a large archive. |
+
+In a long chat, choose **Jump to latest** to leave the in-chat search and go to the newest message. The chat list keeps its filters.
 
 Search **Attachments** by filename or MIME type, then choose **Source** on the matching row. You can jump to the message without opening the file. For a saved file, click **Preview** on an image or **Details** on a document. Attachment search doesn't read text inside PDFs or screenshots. A path in a log can leave a filename without a copy of the file.
+
+**Go back** restores the attachment search and type filter. Use the × in the search field to clear the text and keep the type. If the results are empty, **Clear filters** resets both.
 
 Local media collection accepts up to 10 MiB per file and 32 MiB or 32 files per message, whichever limit comes first. For an eligible missing file, open its details and choose a nonempty original with the same name, up to 32 MiB. Existing files are left intact. HTML attachments can only be saved, with a `.bin` suffix by default.
 
@@ -159,10 +169,12 @@ Check the project folder and choose **Save JSONL…**. The file includes the pro
 1. Select the last 6, 12 or 24 messages, or choose **Custom** to pick individual ones. **Key messages** selects the user messages and the last assistant reply.
 2. Fill in **Next goal**. To leave out the folder and source link from the header, select **Hide project path and original link in the header**. The title and message text can still contain private information.
 3. Check for skipped and shortened messages. MemoDock masks common credentials before shortening long passages, which can lose their middle section. Use **Edit draft** to check for missed or over-masked text and make corrections.
-4. If you change the goal or privacy options after editing, the preview keeps your edits. If the same conversation syncs, select any custom messages again. To apply the new options or use the latest messages, choose **Regenerate** and confirm. Your text stays in place until generation succeeds. Check the preview again, especially if you changed a privacy option.
+4. Click **Done editing**. Changing the selection, goal or privacy options [keeps the previous draft](images/preserved-en.png) until you choose **Regenerate**, confirm and the new draft is ready. Check the text again after changing privacy options. A path may still be visible in the previous draft.
 5. **Copy draft** copies the current preview. Save a copy before switching conversations or quitting. **Copy and open** also tries to launch Antigravity or one of the listed websites. Paste and send the text yourself. A website can read anything in its input field before you send it.
 
-These options affect only the draft. If you switch back to **Import chat**, the whole conversation is in scope again.
+**When a sync updates this chat**, your edits, destination, goal and privacy settings stay in place. A sync can change message positions, so select any custom messages again before regenerating. Visiting an attachment's source in this same conversation keeps your draft too.
+
+These options affect only the draft. If you switch back to **Import chat**, the whole conversation is in scope again. After a sync, MemoDock checks the updated chat again and keeps your chosen project folder.
 
 ## Project handoff
 

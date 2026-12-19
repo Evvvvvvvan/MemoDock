@@ -143,11 +143,9 @@ func (m *model) attachPage() {
 	}
 	t := ui.PageTheme()
 	toolPane(tr("附件"), func() {
-		if ui.Choice(&m.attachKind, []string{"all", "image", "doc"}, func(k string) string { return kinds[k] }).Small().Changed() {
-			m.locatingAttachment = nil
-			m.attachSearch(0)
-		}
-		if ui.TextField(&m.attachQuery, tr("搜索附件"), tr("搜索文件名或文件类型")).Small().Width(234).Changed() {
+		kind := ui.Choice(&m.attachKind, []string{"all", "image", "doc"}, func(k string) string { return kinds[k] }).Small()
+		field := ui.TextField(&m.attachQuery, tr("搜索附件"), tr("搜索文件名或文件类型")).Icon(m.symbol("magnifyingglass")).Small().Width(234)
+		if m.searchChanged(field, &m.attachQuery) || kind.Changed() {
 			m.locatingAttachment = nil
 			m.attachSearch(0)
 		}
@@ -167,7 +165,16 @@ func (m *model) attachPage() {
 		}
 		if len(m.attachList) == 0 {
 			if m.attachKind != "all" || strings.TrimSpace(m.attachQuery) != "" {
-				m.toolEmpty("tool:magnifyingglass", tr("没有匹配的附件"), tr("尝试其他关键词，或选择全部类型。"))
+				ui.Column().FillWidth().Grow(1).Items(ui.Center).Justify(ui.Center).Gap(10).Children(func() {
+					m.icon("tool:magnifyingglass", 25)
+					ui.Text(tr("没有匹配的附件")).FontSize(16).Bold()
+					ui.Text(tr("尝试其他关键词，或选择全部类型。")).Muted()
+					if ui.Button(tr("清除筛选")).Small().Clicked() {
+						m.attachQuery, m.attachKind = "", "all"
+						m.locatingAttachment = nil
+						m.attachSearch(0)
+					}
+				})
 			} else {
 				m.toolEmpty("paperclip", tr("暂无附件"), tr("对话中已归档的图片和文档会显示在这里。"))
 			}

@@ -87,7 +87,7 @@ jobs:
         with:
           name: windows-tests
           path: tests-bin
-      - name: Verify the extracted program, window and Stdio
+      - name: Exercise the packaged EXE, Atlas import, search, attachments and drafts
         run: ./scripts/check-windows.ps1
       - name: Exercise the packaged math renderer, navigation, drafts and Windows controls
         if: ${{ !cancelled() }}
@@ -99,7 +99,10 @@ jobs:
             'TestOfflineMathLayout', 'TestReaderFormulaBoundaries', 'TestReaderFormulaAndLinks',
             'TestDesktopLanguage', 'TestArchiveLayoutFile', 'TestArchivePreview',
             'TestSyncKeepsEditedDraft', 'TestDraftChangesNeedReview', 'TestReopenTransfer',
-            'TestTransferScope', 'TestCommandResultNavigation', 'TestAttachmentListSource'
+            'TestTransferScope', 'TestCommandResultNavigation', 'TestCommandPreview',
+            'TestDraftSyncAndSourceJump', 'TestDraftSyncOptionsOnly', 'TestHandoffNavigation',
+            'TestReaderScopeAndMessageMatching', 'TestReaderOpenLatest',
+            'TestAttachmentListSource', 'TestAttachmentRecoveryAndSource', 'TestAttachmentRecoverySwitch'
           )
           $pattern = '^(TestWindows.*|' + ($cases -join '|') + ')$'
           $results = & ./tests-bin/desktop.test.exe '-test.v' '-test.run' $pattern '-test.timeout' 90s
@@ -120,8 +123,14 @@ jobs:
           $env:MEMODOCK_TEST_CODEX_EXE = $cli
           $test = Resolve-Path ./tests-bin/backend.test.exe
           Set-Location packages/desktop/viva/backend
-          $results = & $test '-test.v' '-test.run' '^(TestWindows.*|TestDSHTransfer.*|TestDraftMasksBeforeClipping|TestDraftLanguagePreservesConversation)$' '-test.timeout' 120s 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/codex-check.log"
+          $cases = @(
+            'TestWindowsCodexImportLive', 'TestSearchLiteral', 'TestSearchPrefersCompleteSnippet',
+            'TestDraftMasksBeforeClipping', 'TestDraftLanguagePreservesConversation'
+          )
+          $pattern = '^(TestWindows.*|TestDSHTransfer.*|' + ($cases -join '|') + ')$'
+          $results = & $test '-test.v' '-test.run' $pattern '-test.timeout' 120s 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/codex-check.log"
           $results
-          if ($LASTEXITCODE -or !($results -match '^--- PASS: TestWindowsCodexImportLive ')) {
-            throw "Codex did not verify the imported thread"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($case in $cases) {
+            if (!($results -match "^--- PASS: $case ")) { throw "Missing backend check $case" }
           }

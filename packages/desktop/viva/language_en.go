@@ -208,6 +208,7 @@ var englishText = map[string]string{
 	"启动端口":          "Startup port",
 	"启用":            "On",
 	"回到开头":          "Back to start",
+	"回到最新":          "Jump to latest",
 	"图片":            "Images",
 	"在 Google Takeout 中选择 Gemini 应用活动，导出 JSON": "Export Gemini Apps activity as JSON from Google Takeout.",
 	"在%s显示": "Show in %s",

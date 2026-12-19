@@ -1,11 +1,64 @@
 """Check a packaged MemoDock desktop app with a disposable profile."""
 import argparse
+import base64
+import http.client
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import time
+from urllib.parse import urlencode
+
+
+def verify_handoff(port):
+    # 在刚启动的临时实例里跑通归档、搜索、原文和续聊，避免只测到独立的测试程序。
+    def request(path, params=None, body=None, binary=False):
+        if params:
+            path += "?" + urlencode(params)
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=12)
+        try:
+            conn.request("GET" if body is None else "POST", "/api/" + path, body,
+                         {"Content-Type": "application/octet-stream"} if body is not None else {})
+            response = conn.getresponse()
+            if response.status != 200:
+                raise RuntimeError(f"Atlas check failed with HTTP {response.status} on {path}")
+            data = response.read()
+            return data if binary else json.loads(data)
+        finally:
+            conn.close()
+
+    fixture = (Path(__file__).resolve().parents[1] / "docs/examples/atlas-zh.json").read_bytes()
+    source = json.loads(fixture)["conversations"][0]["messages"]
+    file = source[2]["attachments"][0]
+    for action in ("imported", "updated"):
+        if request("import", body=fixture)["summary"][action] != 1:
+            raise RuntimeError(f"Expected one Atlas conversation {action}")
+    result = request("search", {"q": file["filename"]})
+    if result["total"] != 1 or result["items"][0]["matchedField"] != "attachment":
+        raise RuntimeError("File name did not match the Atlas attachment")
+    chat = result["items"][0]["id"]
+    path = "conversations/" + chat
+    messages = request(path)["conversation"]["messages"]
+    if [m["content"] for m in messages] != [m["content"] for m in source]:
+        raise RuntimeError("Imported history differs from the Atlas fixture")
+    for query, expected in [(file["filename"], [2]), ("路线 重连", [3]), ("☃☃☃", [])]:
+        if request(path + "/matches", {"q": query})["seqs"] != expected:
+            raise RuntimeError("Search did not locate the expected messages")
+    if request("search", {"q": "☃☃☃"})["total"] != 0:
+        raise RuntimeError("A symbol-only query returned unrelated chats")
+    attachment, = request("attachments", {"q": file["filename"], "kind": "doc"})["items"]
+    if (attachment["conversationId"] != chat or attachment["messageId"] != messages[2]["id"]
+            or attachment["id"] != messages[2]["attachments"][0]["id"]):
+        raise RuntimeError("Attachment points to the wrong message")
+    if request("attachments/" + attachment["id"], binary=True) != base64.b64decode(file["dataUrl"].split(",")[1]):
+        raise RuntimeError("Attachment bytes changed")
+    goal = "验证重连后的视角"
+    draft = request(path + "/continue-prompt", {"seqs": "3,2", "goal": goal})["prompt"]
+    if (goal not in draft or any(m["content"] in draft for m in source[:2])
+            or not 0 <= draft.find(source[2]["content"]) < draft.find(source[3]["content"])):
+        raise RuntimeError("Draft selection, order or goal changed")
+    print("Atlas OK, import and reuse, search, source #3, attachment bytes, selected draft #3-4")
 
 
 def wait_for_main_window(app, timeout):
@@ -66,28 +119,31 @@ def verify(executable, launch):
         print("Stdio OK,", len(tools), "tools")
         if not launch:
             return
-        if os.name != "nt":
-            raise RuntimeError("--launch is for a Windows test runner")
         with subprocess.Popen([executable], cwd=home, env=env) as app:
             try:
                 for _ in range(150):
                     if app.poll() is not None:
                         raise RuntimeError("Desktop exited during startup")
                     state = data / "runtime.json"
-                    if state.exists() and json.loads(state.read_text(encoding="utf-8"))["pid"] == app.pid:
-                        break
+                    if state.exists():
+                        info = json.loads(state.read_text(encoding="utf-8"))
+                        if info["pid"] == app.pid and Path(info["dataDir"]).samefile(data):
+                            break
                     time.sleep(0.2)
                 else:
                     raise RuntimeError("Desktop service did not start")
-                hwnd = wait_for_main_window(app, 30)
-                print(f"Desktop ready, PID {app.pid}, visible MemoDock window {hwnd:#x} responded to WM_NULL")
+                if os.name == "nt":
+                    hwnd = wait_for_main_window(app, 30)
+                    print(f"Desktop ready, PID {app.pid}, visible MemoDock window {hwnd:#x} responded to WM_NULL")
+                verify_handoff(info["port"])
                 second = subprocess.run([executable], cwd=home, env=env, timeout=10, check=True)
                 time.sleep(3)
                 if app.poll() is not None or json.loads(state.read_text(encoding="utf-8"))["pid"] != app.pid:
                     raise RuntimeError("Second launch did not preserve the original desktop service")
-                hwnd = wait_for_main_window(app, 5)
+                if os.name == "nt":
+                    wait_for_main_window(app, 5)
                 print(f"Single instance OK, second launch exited {second.returncode}, original PID {app.pid} "
-                      f"and window {hwnd:#x} still responsive after three seconds")
+                      "still running after three seconds")
             finally:
                 if app.poll() is None:
                     app.terminate()
@@ -97,6 +153,6 @@ def verify(executable, launch):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
-    parser.add_argument("--launch", action="store_true", help="Check Windows service, main window and single instance")
+    parser.add_argument("--launch", action="store_true", help="Check desktop service, Atlas handoff and single instance")
     args = parser.parse_args()
     verify(args.executable.resolve(strict=True), args.launch)

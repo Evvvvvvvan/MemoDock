@@ -10,8 +10,8 @@
 
 <p align="center">
   <a href="README.md">English</a> · 简体中文 &nbsp; / &nbsp;
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/MemoDock-1.0.0-viva-arm64.zip">下载macOS版</a> ·
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/MemoDock-1.0.0-windows-x64.zip">下载Windows预览版</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.4/MemoDock-1.0.0-viva-arm64.zip">下载macOS版</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.4/MemoDock-1.0.0-windows-x64.zip">下载Windows预览版</a> ·
   <a href="docs/guide.zh-CN.md">使用指南</a> ·
   <a href="docs/mcp.md">MCP接入</a>
 </p>
@@ -58,7 +58,11 @@ Mac版通过本机Codex的实验性协议导入。在Windows上，先用Codex创
 2. 在「接下来的目标」里写「补一条断网重连的回归测试」。按需隐藏页眉中的工作目录和原始链接，再点「编辑预览」删去正文里的私密内容。
 3. 点「复制续聊稿」，粘贴到目标会话。用「复制并打开」时，记忆坞会尝试打开所选应用或网站，仍需你自己粘贴和发送。
 
-**改选项时，手写的内容会保留。** 记忆坞先遮盖常见凭据，再截短长消息。预览里会提示省略或截断了几条。手改过稿子后，即使调整选项或同步到这段对话的新消息，也要等你确认「重新生成」才会用新稿替换。复制前请检查预览，尤其是改过隐私选项时。切换对话前，记得复制想保留的内容。
+**复制出去的是预览里的文字。** 试着改几句，点「完成编辑」，再点「全选」。这时4条消息都勾上了，预览里仍是你用第3、4条写的稿子。想把前两条也放进来，点「重新生成」并确认。新稿生成成功后才会替换原稿。
+
+![Atlas的4条消息都已勾选，预览里仍是用最后两条写的稿子，右侧可点「重新生成」。](docs/images/preserved-zh.png)
+
+同一段对话同步后，手写的内容、目标平台和隐私选项都会保留，自选消息需要重新勾选。中途去看这段对话里的附件原文，再打开续聊稿，刚才写的内容还在。**改过隐私选项后，复制前请再核对预览。** 切换对话或退出前，记得复制要保留的内容。[了解遮盖和重新生成规则](docs/guide.zh-CN.md#续聊稿)
 
 **勾选和编辑只对续聊稿生效。** 切回「导入会话」，示例里全部4条消息都会带过去。为DeepSeek Harness保存ZIP、为Claude Code保存JSONL时也是如此。
 
@@ -84,7 +88,13 @@ Mac版通过本机Codex的实验性协议导入。在Windows上，先用Codex创
 
 ### 从附件找回当时的对话
 
-记得测试文件叫什么，忘了发给哪个AI了？在「附件」里搜 `route-test.txt`，就能看到它来自哪个工具、哪段对话。点「详情」可以另存文件，点「查看原文」可以回到发文件时的那句话。
+记得测试文件叫什么，忘了发给哪个AI了？在Mac上按 `⌘ K`，在Windows上按 `Ctrl+K`，搜 `route-test.txt`。「快速命令」会在Atlas的标题下列出命中的文件名，按回车就能读到发文件时的那句话。
+
+![在快速命令里输入route-test.txt，Atlas对话标题下显示附件名。](docs/images/commands-zh.png)
+
+如果只记得当时问了什么，可以试试搜「列车 路线」。阅读器会定位到同时提到这两个词的第一条消息。也可以单独搜 `++` 或 `C++`。[查看搜索规则](docs/guide.zh-CN.md#搜索对话和附件)
+
+**想把文件另存一份？** 在「附件」里搜 `route-test.txt`，点「详情」。同一行的「查看原文」可以直接回到对话。
 
 ![附件列表中搜到route-test.txt，旁边列出Atlas对话、查看原文和详情。](docs/images/attachment-zh.png)
 
@@ -92,7 +102,9 @@ Mac版通过本机Codex的实验性协议导入。在Windows上，先用Codex创
 
 ![阅读区定位到Atlas第3条消息，能看到测试文件和当时的回复。](docs/images/source-zh.png)
 
-附件搜索按文件名和文件类型匹配，也可以直接搜 `png`。暂不识别截图里的字或PDF正文。如果当时只记录了文件路径，还可以在支持补全的记录里选回同名原件。[查看附件限制](docs/guide.zh-CN.md#搜索对话和附件)
+长对话里点「回到最新」就能读到最后一条。点「返回上一页」会回到附件列表，刚才搜的文件名和选的类型都还在。列表为空时可以点「清除筛选」。
+
+附件支持按文件名或类型查找，例如 `png`，暂不识别截图里的字或PDF正文。如果当时只记录了文件路径，还可以在支持补全的记录里选回同名原件。[查看附件限制](docs/guide.zh-CN.md#搜索对话和附件)
 
 ### 过两周再回来，分清哪些已决定，哪些还没测
 
@@ -104,12 +116,12 @@ Mac版通过本机Codex的实验性协议导入。在Windows上，先用Codex创
 
 ## 下载安装
 
-用有仓库访问权限的账号登录GitHub，下载[桌面预览版Preview 3](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.3)。几个预览版的ZIP文件名相同，解压前请用[校验命令](docs/guide.zh-CN.md#安装桌面预览版)核对本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/SHA256SUMS.txt)。升级前请先[备份](docs/guide.zh-CN.md#备份与恢复)并退出旧版。
+用有仓库访问权限的账号登录GitHub，下载[桌面预览版Preview 4](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.4)。几个预览版的ZIP文件名相同，解压前请用[校验命令](docs/guide.zh-CN.md#安装桌面预览版)核对本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.4/SHA256SUMS.txt)。升级前请先[备份](docs/guide.zh-CN.md#备份与恢复)并退出旧版。
 
 | 系统 | 安装包 | 启动方式 |
 | --- | --- | --- |
-| 搭载Apple芯片的Mac，macOS 14及以上 | [下载Mac版](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/MemoDock-1.0.0-viva-arm64.zip) | 打开 `MemoDock.app`。应用采用本机临时签名，未经Apple公证。 |
-| Windows x64 | [下载Windows预览版](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/MemoDock-1.0.0-windows-x64.zip) | 保留解压后的完整目录，运行 `MemoDock.exe`。预览版未签名。 |
+| 搭载Apple芯片的Mac，macOS 14及以上 | [下载Mac版](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.4/MemoDock-1.0.0-viva-arm64.zip) | 打开 `MemoDock.app`。应用采用本机临时签名，未经Apple公证。 |
+| Windows x64 | [下载Windows预览版](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.4/MemoDock-1.0.0-windows-x64.zip) | 保留解压后的完整目录，运行 `MemoDock.exe`。预览版未签名。 |
 
 桌面端默认跟随系统首选语言。在「数据与设置」里可以选简体中文或英文，重启后生效。两个平台都可以离线排版公式，例如把 `$x^2$` 显示为x²，同一段里的变量 `$HOME` 和金额 `$19` 保留原样。公式解析失败时显示原文。
 

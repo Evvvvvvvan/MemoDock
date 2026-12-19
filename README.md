@@ -10,8 +10,8 @@
 
 <p align="center">
   English · <a href="README.zh-CN.md">简体中文</a> &nbsp; / &nbsp;
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/MemoDock-1.0.0-viva-arm64.zip">macOS</a> ·
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/MemoDock-1.0.0-windows-x64.zip">Windows preview</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.4/MemoDock-1.0.0-viva-arm64.zip">macOS</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.4/MemoDock-1.0.0-windows-x64.zip">Windows preview</a> ·
   <a href="docs/guide.md">User guide</a> ·
   <a href="docs/mcp.md">MCP</a>
 </p>
@@ -58,7 +58,11 @@ Suppose you want help writing a regression test, but the rest of the chat contai
 2. Set the next goal to “Write a regression test for reconnecting offline maps”. Hide the project path and original link in the header if needed. Choose **Edit draft** to remove private details from the text.
 3. Choose **Copy draft** and paste it into the next chat. **Copy and open** also tries to launch the selected app or website. You still paste and send the text yourself.
 
-**The draft is yours to edit.** MemoDock masks common credentials before shortening long passages. Check the counts for skipped or shortened messages. If you change an option or the same chat syncs while you're editing, the preview keeps your text. **Regenerate** asks before replacing it. Check the preview again after changing privacy options. Copy the draft to keep your edits before leaving the chat.
+**What ends up on the clipboard?** Edit the draft above, click **Done editing**, then **Select all**. All four messages are checked, but **Copy draft** still copies the two-message preview with your edits. To include the first two messages as well, choose **Regenerate** and confirm. Your edits stay in place until the new draft is ready.
+
+![All four Atlas messages are selected. The two-message draft remains in the preview next to Regenerate.](docs/images/preserved-en.png)
+
+If this chat syncs, your edits, destination and privacy settings stay in place. Select any custom messages again. You can also open an attachment's source in this chat and return to your draft. **Check the preview after changing privacy options.** Copy anything you want to keep before switching chats or quitting. [How masking and regeneration work](docs/guide.md#handoff-draft).
 
 **Your selection applies only to the draft.** Switching back to **Import chat** brings all four Atlas messages back into scope. That distinction also applies when you save a ZIP for DeepSeek Harness or a JSONL file for Claude Code.
 
@@ -84,7 +88,13 @@ Suppose you want help writing a regression test, but the rest of the chat contai
 
 ### Find a chat by its attachment
 
-Remember the test file but not which agent you sent it to? Search **Attachments** for `route-test.txt`. The result shows the source app and chat title. Click **Details** to save a copy of the file, or **Source** to see what you asked.
+You remember the filename but forget which agent you sent it to. Press `⌘ K` on Mac or `Ctrl+K` on Windows and search for `route-test.txt`. **Quick actions** shows the matching filename under the Atlas title. Press Enter to read the message.
+
+![Quick actions finds the Atlas conversation by its attachment, route-test.txt](docs/images/commands-en.png)
+
+If you remember the question instead, try `tunnel route`. The reader takes you to the first Atlas message, which contains both words. You can also [search for symbols](docs/guide.md#search-and-attachments) such as `++` or a name like `C++`.
+
+**Need the file itself?** Open **Attachments** and search for `route-test.txt`. Choose **Details** to save a copy or **Source** to read the question that went with it.
 
 ![One attachment matches route-test.txt, with the Atlas conversation and actions for Source and Details](docs/images/attachment-en.png)
 
@@ -92,7 +102,9 @@ Remember the test file but not which agent you sent it to? Search **Attachments*
 
 ![The reader opens on message 3, with the file and the next reply in context](docs/images/source-en.png)
 
-Search by filename or file type, such as `png`. Text inside screenshots and PDFs isn't indexed. If a log only recorded a path, you may be able to supply the missing file by name. [See attachment limits](docs/guide.md#search-and-attachments).
+In a long conversation, **Jump to latest** takes you back to the end. **Go back** returns to your attachment results with the search and file type still selected. If the list is empty, try **Clear filters**.
+
+You can search by name or type, such as `png`. Text inside screenshots and PDFs isn't indexed. If a log only recorded a path, you may be able to supply the missing file by name. [See attachment limits](docs/guide.md#search-and-attachments).
 
 ### Come back two weeks later
 
@@ -104,12 +116,12 @@ For a decision you'll need again, click **Remember** and compare the suggested s
 
 ## Get started
 
-Sign in to GitHub with an account that has access to this repository. Download [Preview 3](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.3). Earlier previews use the same filenames. Before extracting the ZIP, [check its SHA-256](docs/guide.md#install-the-desktop-preview) against this release's [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/SHA256SUMS.txt). [Back up your archive](docs/guide.md#backup-and-restore) and quit the old app before upgrading.
+Sign in to GitHub with an account that has access to this repository. Download [Preview 4](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.4). Earlier previews use the same filenames. Before extracting the ZIP, [check its SHA-256](docs/guide.md#install-the-desktop-preview) against this release's [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.4/SHA256SUMS.txt). [Back up your archive](docs/guide.md#backup-and-restore) and quit the old app before upgrading.
 
 | Platform | Download | Launch |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | [Mac ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/MemoDock-1.0.0-viva-arm64.zip) | Open `MemoDock.app`. The build has an ad hoc signature and no Apple notarization. |
-| Windows x64 | [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.3/MemoDock-1.0.0-windows-x64.zip) | Extract the entire folder. Keep `Resources` next to `MemoDock.exe`. The executable is unsigned. |
+| macOS 14+ on Apple silicon | [Mac ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.4/MemoDock-1.0.0-viva-arm64.zip) | Open `MemoDock.app`. The build has an ad hoc signature and no Apple notarization. |
+| Windows x64 | [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.4/MemoDock-1.0.0-windows-x64.zip) | Extract the entire folder. Keep `Resources` next to `MemoDock.exe`. The executable is unsigned. |
 
 The desktop app follows your system language. To switch between English and Simplified Chinese, choose a language in settings and restart MemoDock. Both platforms format supported math offline. You can read `$x^2$` as x² alongside shell variables like `$HOME` and prices like `$19`. Unrecognized formulas stay readable as source text.
 

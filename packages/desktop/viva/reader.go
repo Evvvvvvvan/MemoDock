@@ -115,9 +115,9 @@ func (m *model) prepareReaderDetails() {
 		draft, panel := r.draft, r.panel
 		m.resetReader()
 		r.stamp = stamp
-		if same && draft != nil && draft.draftReady && (draft.prompt != draft.original || draft.goal != "" || draft.preserved || draft.mode == 0) {
+		if same && draft != nil {
 			r.draft = draft.afterSync(d.Messages)
-			if panel == "continue" && draft.tab == "续聊稿" {
+			if panel == "continue" {
 				r.panel = panel
 			}
 		}
@@ -167,12 +167,21 @@ func (m *model) prepareReader() {
 		r.inherited = m.query
 		m.searchInside(query, false)
 	}
-	if n := len(m.reader.Messages); latest && n > 0 && strings.TrimSpace(query) == "" && r.text == "" {
-		m.turnReaderPage(n - readerPageSize)
-		r.expanded[m.reader.Messages[n-1].ID] = true
-		r.scrollTop = false
-		r.position.latest = true
+	if latest && strings.TrimSpace(query) == "" && r.text == "" {
+		m.readLatest()
 	}
+}
+
+func (m *model) readLatest() {
+	n := len(m.reader.Messages)
+	if n == 0 {
+		return
+	}
+	r := &m.reading
+	m.turnReaderPage(n - readerPageSize)
+	r.expanded[m.reader.Messages[n-1].ID] = true
+	r.scrollTop = false
+	r.position.latest = true
 }
 
 func (m *model) turnReaderPage(start int) {
@@ -218,14 +227,23 @@ func containsReaderTerm(value string, terms []string) bool {
 }
 
 func readerHits(messages []message, query string, seqs []int) []int {
-	terms := strings.Fields(strings.ToLower(query))
-	included := make(map[int]bool, len(seqs))
-	for _, seq := range seqs {
-		included[seq] = true
-	}
 	var hits []int
+	// 索引已经按完整命中、分词命中筛选过。局部命中不能抢占首个定位点。
+	if seqs != nil {
+		included := make(map[int]bool, len(seqs))
+		for _, seq := range seqs {
+			included[seq] = true
+		}
+		for i, msg := range messages {
+			if included[msg.Seq] {
+				hits = append(hits, i)
+			}
+		}
+		return hits
+	}
+	terms := strings.Fields(strings.ToLower(query))
 	for i, msg := range messages {
-		hit := included[msg.Seq] || containsReaderTerm(msg.Content, terms) || containsReaderTerm(msg.Thinking, terms)
+		hit := containsReaderTerm(msg.Content, terms) || containsReaderTerm(msg.Thinking, terms)
 		if !hit {
 			for _, raw := range msg.Attachments {
 				var a attachment
@@ -274,6 +292,11 @@ func (m *model) searchInside(query string, debounce bool) {
 			err := m.request(ctx, "GET", readerPath(d.ID)+"/matches?q="+url.QueryEscape(query), &result)
 			if ctx.Err() != nil {
 				return
+			}
+			if err != nil {
+				result.Seqs = nil
+			} else if result.Seqs == nil {
+				result.Seqs = []int{}
 			}
 			hits := readerHits(d.Messages, query, result.Seqs)
 			m.post(func() {
@@ -336,6 +359,7 @@ func (m *model) read() {
 	r := &m.reading
 	ui.Container().Width(0).Grow(1).FillHeight().Children(func() {
 		canReturn := r.start > 0
+		canReadLatest := r.start+readerPageSize < len(d.Messages)
 		if d.ID == "" {
 			m.readerEmpty()
 		} else {
@@ -367,6 +391,7 @@ func (m *model) read() {
 				scroll := area.ScrollState()
 				m.beginReaderScroll(scroll)
 				canReturn = canReturn || scroll.Offset > 0
+				canReadLatest = canReadLatest || scroll.Viewport > 0 && scroll.Offset+scroll.Viewport+1 < scroll.Content
 				area.DrawOver(func(c *ui.DrawContext) {
 					if r.page != page {
 						return
@@ -412,6 +437,12 @@ func (m *model) read() {
 			ui.Row().Size(7, 7).Radius(4).Background(color)
 			ui.Text(label).FontSize(12).Muted().Width(0).Grow(1).Ellipsis().EllipsisTooltip(true)
 			if n := len(d.Messages); n > 0 && r.panel != "continue" {
+				if canReadLatest && ui.Button(tr("回到最新")).XSmall().Ghost().Clicked() {
+					// 只结束会话内检索，保留左栏搜索条件和返回入口。
+					m.searchInside("", false)
+					r.panel = ""
+					m.readLatest()
+				}
 				if canReturn && m.tool("arrow.up.to.line", tr("回到开头")).Clicked() {
 					if r.start != 0 {
 						m.turnReaderPage(0)

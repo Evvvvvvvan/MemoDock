@@ -15,7 +15,7 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-const readerPageSize = 10
+const readerExpansionLimit = 16
 const readerWidth = 820
 
 type readerState struct {
@@ -40,6 +40,9 @@ type readerSession struct {
 	documents                                   map[string]*readerDocument
 	draft                                       *continueDraft
 	page                                        *readerPage
+	list                                        ui.ListState
+	targetID                                    string
+	jumpMatch                                   bool
 	jumpY                                       float32
 	position                                    readerPosition
 }
@@ -113,9 +116,10 @@ func (m *model) prepareReaderDetails() bool {
 		same := d.ID != "" && strings.HasPrefix(r.stamp, d.ID+"\n")
 		previous, expanded := r.position, r.expanded
 		draft, panel := r.draft, r.panel
-		text, inherited, target := r.text, r.inherited, r.target
+		text, inherited, targetID := r.text, r.inherited, r.targetID
 		m.resetReader()
 		r.stamp = stamp
+		r.list.ScrollTo(0, ui.ListStart)
 		if same && draft != nil {
 			r.draft = draft.afterSync(d.Messages)
 			if panel == "continue" {
@@ -133,8 +137,9 @@ func (m *model) prepareReaderDetails() bool {
 			if i >= 0 {
 				r.expanded = expanded
 				m.restoreReadingPosition(i, previous.offset)
-				if target >= 0 && text != "" {
-					r.target = i
+				if targetID != "" {
+					r.targetID = targetID
+					r.target = slices.IndexFunc(d.Messages, func(msg message) bool { return msg.ID == targetID })
 				}
 			}
 		}
@@ -195,16 +200,18 @@ func (m *model) readLatest() {
 		return
 	}
 	r := &m.reading
-	m.turnReaderPage(n - readerPageSize)
+	m.seekReader(n - 1)
+	r.list.ScrollToEnd()
 	r.expanded[m.reader.Messages[n-1].ID] = true
 	r.scrollTop = false
 	r.position.latest = true
 }
 
-func (m *model) turnReaderPage(start int) {
+func (m *model) seekReader(start int) {
 	r := &m.reading
 	r.start = max(0, min(start, len(m.reader.Messages)-1))
-	r.target = -1
+	r.target, r.targetID, r.jumpMatch = -1, "", false
+	r.list.ScrollTo(r.start, ui.ListStart)
 	if p := r.page; p != nil && p.cancel != nil {
 		p.cancel()
 	}
@@ -220,11 +227,12 @@ func (m *model) jumpReader(index int) {
 	if index < 0 || index >= len(m.reader.Messages) {
 		return
 	}
-	m.turnReaderPage(index)
+	m.seekReader(index)
 	r := &m.reading
 	r.target = index
 	msg := m.reader.Messages[index]
 	r.position.firstID = msg.ID
+	r.targetID, r.jumpMatch = msg.ID, r.text != ""
 	r.expanded[msg.ID] = true
 	if msg.Thinking != "" && (r.text == "" || containsReaderTerm(msg.Thinking, strings.Fields(strings.ToLower(r.text)))) {
 		r.thoughts[msg.ID] = true
@@ -282,7 +290,7 @@ func readerPath(id string) string { return "/api/conversations/" + url.PathEscap
 
 func (m *model) searchInside(query string, debounce bool) {
 	m.reading.text = query
-	m.reading.target = -1
+	m.reading.target, m.reading.targetID, m.reading.jumpMatch = -1, "", false
 	m.loadReaderMatches(debounce)
 }
 
@@ -344,7 +352,7 @@ func (m *model) finishReaderSearch(hits []int) {
 	r.searching = false
 	r.matches = hits
 	if len(hits) == 0 {
-		r.target = -1
+		r.target, r.targetID, r.jumpMatch = -1, "", false
 	} else if r.target < 0 || !slices.Contains(hits, r.target) {
 		m.jumpReader(hits[0])
 	}
@@ -390,8 +398,7 @@ func (m *model) read() {
 	}
 	r := &m.reading
 	ui.Container().Width(0).Grow(1).FillHeight().Children(func() {
-		canReturn := r.start > 0
-		canReadLatest := r.start+readerPageSize < len(d.Messages)
+		var canReturn, canReadLatest bool
 		if d.ID == "" {
 			m.readerEmpty()
 		} else {
@@ -409,47 +416,11 @@ func (m *model) read() {
 				if r.panel == "meta" {
 					m.readerSettings()
 				}
-				start := min(r.start, len(d.Messages))
-				end := min(len(d.Messages), start+readerPageSize)
-				if r.page == nil {
-					m.prepareReaderPage(d.Messages[start:end])
+				if len(d.Messages) == 0 {
+					ui.Text(tr("这段对话没有可显示的消息")).Muted().Grow(1)
+				} else {
+					canReturn, canReadLatest = m.readerStream()
 				}
-				page := r.page
-				ui.Key(d.ID + ":" + strconv.Itoa(start) + ":" + strconv.Itoa(r.target))
-				area := ui.Scroll().Grow(1).FillWidth().Items(ui.Center).PadX(12).PadY(12).Gap(10).Scrollbars()
-				if ui.AtLeast(ui.Width(640)) {
-					area.PadX(20)
-				}
-				scroll := area.ScrollState()
-				m.beginReaderScroll(scroll)
-				canReturn = canReturn || scroll.Offset > 0
-				canReadLatest = canReadLatest || scroll.Viewport > 0 && scroll.Offset+scroll.Viewport+1 < scroll.Content
-				area.DrawOver(func(c *ui.DrawContext) {
-					if r.page != page {
-						return
-					}
-					if r.jumpY > 0 {
-						scroll.ScrollTo(scroll.Offset + r.jumpY - c.Rect.Y - scroll.Viewport/3)
-						r.jumpY = 0
-						m.wake.Invalidate()
-						return
-					}
-					m.finishReaderScroll(scroll)
-				}).Children(func() {
-					if len(d.Messages) == 0 {
-						ui.Text(tr("这段对话没有可显示的消息")).Muted()
-					}
-					now := time.Now()
-					for i := start; i < end; {
-						next := i + 1
-						for next < end && readerAdjacent(d.Messages[next-1], d.Messages[next]) {
-							next++
-						}
-						ui.Key(d.Messages[i].ID)
-						m.readerGroup(i, next, now)
-						i = next
-					}
-				})
 			}
 		}
 		divider()
@@ -476,22 +447,9 @@ func (m *model) read() {
 					m.readLatest()
 				}
 				if canReturn && m.tool("arrow.up.to.line", tr("回到开头")).Clicked() {
-					if r.start != 0 {
-						m.turnReaderPage(0)
-					}
-					r.scrollTop = true
+					m.seekReader(0)
 				}
-				if n <= readerPageSize && r.start == 0 {
-					ui.Textf(tr("%d 条消息"), n).Muted().FontSize(12)
-					return
-				}
-				if m.tool("chevron.left", tr("上段")).Disabled(r.start == 0).Clicked() {
-					m.turnReaderPage(r.start - readerPageSize)
-				}
-				ui.Textf("%d–%d / %d", r.start+1, min(n, r.start+readerPageSize), n).Muted().FontSize(12)
-				if m.tool("chevron.right", tr("下段")).Disabled(r.start+readerPageSize >= n).Clicked() {
-					m.turnReaderPage(r.start + readerPageSize)
-				}
+				ui.Textf(tr("%d 条消息"), n).Muted().FontSize(12)
 			}
 		})
 	})
@@ -689,11 +647,13 @@ func readerAdjacent(a, b message) bool {
 	return start.Year() == end.Year() && start.YearDay() == end.YearDay()
 }
 
-func (m *model) readerGroup(first, end int, now time.Time) {
+func (m *model) readerMessage(first int, now time.Time) {
 	r := &m.reading
 	t := ui.PageTheme()
 	msg := m.reader.Messages[first]
-	single := end == first+1
+	head := first == 0 || !readerAdjacent(m.reader.Messages[first-1], msg)
+	tail := first+1 == len(m.reader.Messages) || !readerAdjacent(msg, m.reader.Messages[first+1])
+	single := head && tail
 	label, icon := m.platformName(m.reader.Platform), m.reader.Platform
 	switch msg.Role {
 	case "user":
@@ -705,43 +665,47 @@ func (m *model) readerGroup(first, end int, now time.Time) {
 			label = tr("助手")
 		}
 	}
-	box := ui.Column().FillWidth().MaxWidth(readerWidth).Gap(7).PadX(12).PadY(9).Radius(12)
+	box := ui.Column().FillWidth().MaxWidth(readerWidth).Gap(7).PadX(12).PadY(3).Radius(12)
+	if head {
+		box.PadTop(9)
+	}
+	if tail {
+		box.PadBottom(9)
+	}
 	if single && first == r.target {
 		box.Background(t.Selection)
 	} else if msg.Role == "user" {
 		box.Background(t.Info.WithAlpha(0.055))
 	}
 	box.Children(func() {
-		ui.Row().FillWidth().Gap(7).Items(ui.Center).Children(func() {
-			m.icon(icon, 19)
-			ui.Text(label).Bold().FontSize(14)
-			ui.Text(localStamp(msg.CreatedAt, now, true)).Muted().FontSize(12).Width(0).Grow(1).Ellipsis().EllipsisTooltip(true)
-			if single {
-				m.readerActions(msg, first, now)
-			}
-		})
+		if head {
+			ui.Row().FillWidth().Gap(7).Items(ui.Center).Children(func() {
+				m.icon(icon, 19)
+				ui.Text(label).Bold().FontSize(14)
+				ui.Text(localStamp(msg.CreatedAt, now, true)).Muted().FontSize(12).Width(0).Grow(1).Ellipsis().EllipsisTooltip(true)
+				if single {
+					m.readerActions(msg, first, now)
+				}
+			})
+		}
 		if single {
 			m.readerBody(msg)
 			return
 		}
-		for i := first; i < end; i++ {
-			item := m.reader.Messages[i]
-			ui.Key(item.ID)
-			row := ui.Row().FillWidth().Gap(6).Items(ui.Start).HitWith(ui.ID(), "", gfx.HitOptions{Presentational: true})
-			if i == r.target {
-				row.Background(t.Selection).Radius(7)
-			}
-			var tools ui.Box
-			row.Children(func() {
-				ui.Column().Width(0).Grow(1).Gap(6).Children(func() {
-					m.readerBody(item)
-				})
-				tools = m.readerActions(item, i, now)
+		row := ui.Row().FillWidth().Gap(6).Items(ui.Start).HitWith(ui.ID(), "", gfx.HitOptions{Presentational: true})
+		if first == r.target {
+			row.Background(t.Selection).Radius(7)
+		}
+		var tools ui.Box
+		row.Children(func() {
+			ui.Column().Width(0).Grow(1).Gap(6).Children(func() {
+				m.readerBody(msg)
 			})
-			// 分组中的单条操作在悬停或键盘聚焦时显示，正文宽度保持稳定。
-			if !row.StateWithin().Interacting() {
-				tools.Opacity(0)
-			}
+			tools = m.readerActions(msg, first, now)
+		})
+		// 分组中的单条操作在悬停或键盘聚焦时显示，正文宽度保持稳定。
+		if !row.StateWithin().Interacting() {
+			tools.Opacity(0)
 		}
 	})
 }

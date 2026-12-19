@@ -33,7 +33,7 @@ func TestHandoffNavigation(t *testing.T) {
 			{"filename": filename, "mimeType": "text/plain", "dataUrl": "data:text/plain;base64,T0s="},
 		}},
 	}
-	for range readerPageSize {
+	for range 10 {
 		messages = append(messages, backend.M{"role": "assistant", "content": "测试中"})
 	}
 	messages = append(messages, backend.M{"role": "assistant", "content": "Atlas 重连完成"})

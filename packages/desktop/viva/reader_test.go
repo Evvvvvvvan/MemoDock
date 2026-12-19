@@ -293,7 +293,7 @@ func TestNativeReader(t *testing.T) {
 	}
 	m.focusReader(1596)
 	paint()
-	if m.reading.target != 798 || m.reading.start != 798 || len(m.reading.documents) > readerPageSize {
+	if m.reading.target != 798 || m.reading.start != 798 || len(m.reading.documents) > 10 {
 		t.Fatalf("长对话定位错误 %d", m.reading.target)
 	}
 	m.reading.text = "唯一目标"
@@ -533,7 +533,7 @@ func TestCommandResultNavigation(t *testing.T) {
 	defer runtime.UnlockOSThread()
 	m := &model{ctx: t.Context(), connected: make(chan struct{}), delivery: new(app.Delivery), query: "列表词", filter: "codex", pane: "commands"}
 	d := detail{summary: summary{ID: "chat", Title: "从快速命令打开"}}
-	for i := range readerPageSize + 3 {
+	for i := range 13 {
 		d.Messages = append(d.Messages, message{ID: fmt.Sprint(i), Seq: i, Role: "user", Content: "命令词"})
 	}
 	m.commandFrom = "import"
@@ -570,7 +570,7 @@ func TestCommandResultNavigation(t *testing.T) {
 		if m.reading.text != term || m.query != "列表词" || m.filter != "codex" {
 			t.Fatal("命令词与列表筛选串用")
 		}
-		if term == "" && (!m.reading.position.latest || m.reading.start != 3 || m.reading.searching) {
+		if term == "" && (!m.reading.position.latest || m.reading.start != len(d.Messages)-1 || m.reading.searching) {
 			t.Fatal("最近对话应直接定位到末尾并取消上一次检索")
 		}
 		m.goBack()

@@ -10,8 +10,8 @@
 
 <p align="center">
   <a href="README.md">English</a> · 简体中文 &nbsp; / &nbsp;
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-macos-arm64.zip">Mac应用ZIP</a> ·
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-windows-x64.exe">Windows单文件EXE</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-macos-arm64.zip">Mac应用ZIP</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-windows-x64.exe">Windows单文件EXE</a> ·
   <a href="docs/guide.zh-CN.md">使用指南</a> ·
   <a href="docs/mcp.md">MCP接入</a>
 </p>
@@ -20,7 +20,7 @@
 
 **记忆坞把这些对话收在本机。** 找到原来的问答，可以先看一遍Codex会收到哪些内容，再导入整段正文。也可以只挑几条，写清下一步，交给另一个AI。过一阵子想查当初怎么定的，还能从项目记忆或附件回到原文。归档和检索免费，不用注册记忆坞账号，也不用安装模型。
 
-**0.0.3有什么变化** · 忘了截图的文件名？到「附件」里[搜对话标题](docs/guide.zh-CN.md#搜索对话和附件)。在[续聊稿](docs/guide.zh-CN.md#续聊稿)里隐藏页眉中的目录和链接，也能保留改过的正文。[从0.0.2升级](docs/guide.zh-CN.md#在应用内升级) · [从0.0.1手动安装](#下载安装)
+**0.0.4有什么变化** · 长对话可以连续上下滚动，不用每读10条就翻页。从[搜索结果或附件](docs/guide.zh-CN.md#搜索对话和附件)跳到原文后，往上看前面聊了什么，往下接着读回复。[从0.0.2或0.0.3升级](docs/guide.zh-CN.md#在应用内升级) · [从0.0.1手动安装](#下载安装)
 
 ## 在Antigravity停下，换Codex接着做
 
@@ -118,18 +118,18 @@ Mac版通过本机Codex的实验性协议导入。在Windows上，先用Codex创
 
 ## 下载安装
 
-[MemoDock 0.0.3](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.3) 可直接下载，无需登录GitHub。从下表选一个文件即可。请跳过GitHub自动生成的 **Source code**，里面只有源码。
+[MemoDock 0.0.4](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.4) 可直接下载，无需登录GitHub。从下表选一个文件即可。请跳过GitHub自动生成的 **Source code**，里面只有源码。
 
 | 系统 | 免安装 | 其他下载 |
 | --- | --- | --- |
-| 搭载Apple芯片的Mac，macOS 14及以上 | 解压[Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-macos-arm64.zip)，打开 `MemoDock.app`。 | 打开[DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-macos-arm64.dmg)，把MemoDock拖到「应用程序」。 |
-| Windows x64 | 下载[单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-windows-x64.exe)，双击运行。 | 想从开始菜单启动，可选[安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-windows-x64-setup.exe)。也可下载[便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-windows-x64.zip)。 |
+| 搭载Apple芯片的Mac，macOS 14及以上 | 解压[Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-macos-arm64.zip)，打开 `MemoDock.app`。 | 打开[DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-macos-arm64.dmg)，把MemoDock拖到「应用程序」。 |
+| Windows x64 | 下载[单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-windows-x64.exe)，双击运行。 | 想从开始菜单启动，可选[安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-windows-x64-setup.exe)。也可下载[便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-windows-x64.zip)。 |
 
-打开前请按[校验步骤](docs/guide.zh-CN.md#安装桌面应用)对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/SHA256SUMS.txt)核对文件。Mac版采用临时签名，未经Apple公证。Windows程序均未签名。系统可能会拦截首次启动，请保持安全防护开启。
+打开前请按[校验步骤](docs/guide.zh-CN.md#安装桌面应用)对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/SHA256SUMS.txt)核对文件。Mac版采用临时签名，未经Apple公证。Windows程序均未签名。系统可能会拦截首次启动，请保持安全防护开启。
 
 **还在用0.0.1？** 这个版本没有更新按钮。先[备份数据库和附件](docs/guide.zh-CN.md#备份与恢复)，另存没写完的稿子，退出记忆坞，再用上面的下载链接手动换到新版。
 
-**正在用0.0.2？** 打开「数据与设置 → 常规」，点「检查更新」。Mac用户请先把[备份](docs/guide.zh-CN.md#备份与恢复)放在 `MemoDock.app` 外。如果数据目录也在应用包里，请先移出来再升级。到了0.0.3，更新按钮在「常规」页的「软件更新」分组。[Mac首次打开](docs/guide.zh-CN.md#安装桌面应用) · [升级和回退](docs/guide.zh-CN.md#在应用内升级)
+**正在用0.0.2或0.0.3？** 打开「数据与设置 → 常规」，点「检查更新」。Mac用户请先把[备份](docs/guide.zh-CN.md#备份与恢复)放在 `MemoDock.app` 外。如果数据目录也在应用包里，请先移出来再升级。从0.0.3起，更新按钮在「常规」页的「软件更新」分组。[Mac首次打开](docs/guide.zh-CN.md#安装桌面应用) · [升级和回退](docs/guide.zh-CN.md#在应用内升级)
 
 桌面端默认跟随系统首选语言。在「数据与设置」里可以选简体中文或英文，重启后生效。两个平台都可以离线排版公式，例如把 `$x^2$` 显示为x²，同一段里的变量 `$HOME` 和金额 `$19` 保留原样。公式解析失败时显示原文。
 

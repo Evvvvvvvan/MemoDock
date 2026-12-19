@@ -168,7 +168,7 @@ func TestReaderMessageFlow(t *testing.T) {
 		t.Fatal("分组后无法按原序号定位")
 	}
 	m.reader.Messages[0].Content = strings.Repeat("滚动后返回原文开头。\n", 40)
-	m.turnReaderPage(0)
+	m.seekReader(0)
 	for range 2 {
 		if err := driver.Paint(); err != nil {
 			t.Fatal(err)
@@ -293,12 +293,20 @@ func TestReaderResumeLongPage(t *testing.T) {
 	if i, y := m.readingPosition(); i != 0 || y != 0 || m.readingExpanded() != 0 {
 		t.Fatalf("切换会话后仍沿用旧位置 %d/%v", i, y)
 	}
+	// 旧布局从一段的第一条开始记录偏移，可能落在多条消息之后。
+	m.restoreReadingPosition(0, 260)
+	for range 20 {
+		check(driver.Paint())
+	}
+	if i, y := m.readingPosition(); i < 2 || m.reading.position.restoring || m.reading.list.RowOffset(i)+y < 259 || m.reading.list.RowOffset(i)+y > 261 {
+		t.Fatalf("跨消息偏移未换算为当前阅读位置 %d/%v", i, y)
+	}
 	// 原文缩短后只能滚到新的内容末尾，不持续重试或锁住后续滚动。
 	m.restoreReadingPosition(len(m.reader.Messages)-1, offset)
 	for range 3 {
 		check(driver.Paint())
 	}
-	if _, y := m.readingPosition(); y != 0 || m.reading.position.restoring {
+	if !m.reading.list.AtEnd() || m.reading.position.restoring {
 		t.Fatal("原文缩短后未按可用高度停止恢复")
 	}
 	m.restoreReadingPosition(len(m.reader.Messages)+1, offset)
@@ -377,7 +385,7 @@ func TestReaderOpenLatest(t *testing.T) {
 		}
 		r := &m.reading
 		doc := r.documents["31"]
-		if doc == nil || r.start != max(0, len(m.reader.Messages)-readerPageSize) || r.target != -1 || r.thoughts["31"] || r.position.latest {
+		if doc == nil || r.start != len(m.reader.Messages)-1 || r.target != -1 || r.thoughts["31"] || r.position.latest {
 			t.Fatalf("未按顺序打开最后一段 %d/%d，位置 %+v", r.start, r.target, r.position)
 		}
 		pos := strings.Index(doc.view.PlainText(), marker)
@@ -446,5 +454,80 @@ func TestReaderOpenLatest(t *testing.T) {
 	check(driver.Paint())
 	if _, y := m.readingPosition(); y != 260 {
 		t.Fatalf("恢复阅读时既有位置被末尾覆盖 %v", y)
+	}
+}
+
+func TestReaderWheelHistory(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	m := &model{ctx: t.Context()}
+	m.reader.summary = summary{ID: "wheel", Platform: "codex"}
+	for i := 1; i <= 36; i++ {
+		role := "assistant"
+		if i%4 == 1 {
+			role = "user"
+		}
+		id := strconv.Itoa(i)
+		body := "row-" + id
+		if i%6 == 0 || i == 17 {
+			body += strings.Repeat("\n\nlong reply", 10)
+		}
+		m.reader.Messages = append(m.reader.Messages, message{ID: id, Seq: i, Role: role, Content: body})
+	}
+	m.prepareReader()
+	m.readLatest()
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	page := ui.NewPage(ui.PageConfig{View: func() { ui.Row().Fill().Children(m.read) }})
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 670, Height: 610, Invalidator: &m.wake}), nil)
+	check(err)
+	defer driver.Close()
+	paint := func() {
+		for range 4 {
+			check(driver.Paint())
+		}
+	}
+	paint()
+	if !m.reading.list.AtEnd() {
+		t.Fatal("应先看到末尾消息")
+	}
+	// 只统计视口内实际绘出的正文，不能把屏外预排版或尚在缓存的消息算成已读到。
+	for _, delta := range []float32{-91, 97} {
+		seen := map[string]bool{}
+		for step := 0; step < 120; step++ {
+			for _, text := range driver.Snapshot().Texts {
+				y := text.Bounds.Y + text.Bounds.Height/2
+				if strings.HasPrefix(text.Value, "row-") && (!text.HasClip || y >= text.ClipOf.Y && y < text.ClipOf.Y+text.ClipOf.Height) {
+					seen[text.Value] = true
+				}
+			}
+			i, y := m.readingPosition()
+			if delta < 0 && i == 0 && y == 0 || delta > 0 && m.reading.list.AtEnd() {
+				break
+			}
+			check(driver.Scroll(gfx.ScrollEvent{X: 270, Y: 302, DeltaY: delta, Precise: true}))
+			paint()
+		}
+		for i := 1; i <= 36; i++ {
+			if !seen["row-"+strconv.Itoa(i)] {
+				t.Errorf("滚动方向 %v 时未看到第 %d 条消息", delta, i)
+			}
+		}
+	}
+	m.focusReader(11)
+	paint()
+	check(driver.Scroll(gfx.ScrollEvent{X: 270, Y: 302, DeltaY: -200, Precise: true}))
+	paint()
+	if r := &m.reading; r.target != 10 || r.start >= 10 {
+		t.Fatalf("定位第11条后不能向上阅读，目标 %d，首行 %d", r.target, r.start)
+	}
+	for _, hit := range driver.Snapshot().Hits {
+		if hit.Label == tr("上段") || hit.Label == tr("下段") {
+			t.Fatal("对话中仍显示分页操作")
+		}
 	}
 }

@@ -1,7 +1,7 @@
 {
   "name": "@memodock/desktop",
-  "version": "0.0.3",
-  "buildNumber": 8,
+  "version": "0.0.4",
+  "buildNumber": 9,
   "description": "MemoDock (记忆坞) desktop app for macOS and Windows",
   "author": "MemoDock",
   "type": "module",

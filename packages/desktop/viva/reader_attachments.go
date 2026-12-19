@@ -10,10 +10,11 @@ import (
 )
 
 type readerPage struct {
-	files   map[string][]attachment
-	images  map[string]gfx.Bitmap
-	clipped map[string]string
-	cancel  context.CancelFunc
+	start, end int
+	files      map[string][]attachment
+	images     map[string]gfx.Bitmap
+	clipped    map[string]string
+	cancel     context.CancelFunc
 }
 
 func (m *model) refreshReaderAttachment(a attachment, raw json.RawMessage) {
@@ -49,10 +50,20 @@ func (m *model) refreshReaderAttachment(a attachment, raw json.RawMessage) {
 // 每页只解析一次附件和超长消息。会话切换后不再保留前页的位图。
 func (m *model) prepareReaderPage(messages []message) {
 	page := &readerPage{files: map[string][]attachment{}, images: map[string]gfx.Bitmap{}, clipped: map[string]string{}}
-	m.reading.page = page
-	m.reading.documents = map[string]*readerDocument{}
+	r := &m.reading
+	previous, docs := r.page, r.documents
+	if previous != nil && previous.cancel != nil {
+		previous.cancel()
+	}
+	r.page = page
+	r.documents = map[string]*readerDocument{}
 	var work []attachment
 	for _, msg := range messages {
+		for _, key := range []string{msg.ID, msg.ID + ":thought"} {
+			if doc := docs[key]; doc != nil {
+				r.documents[key] = doc
+			}
+		}
 		if preview := short(msg.Content, 6000); preview != msg.Content {
 			page.clipped[msg.ID] = preview
 		}
@@ -68,7 +79,9 @@ func (m *model) prepareReaderPage(messages []message) {
 			a.ConversationTitle = m.reader.Title
 			a.Platform = m.reader.Platform
 			page.files[msg.ID] = append(page.files[msg.ID], a)
-			if a.image() && len(work) < 24 {
+			if previous != nil && previous.images[a.ID].Width > 0 {
+				page.images[a.ID] = previous.images[a.ID]
+			} else if a.image() && len(work) < 24 {
 				work = append(work, a)
 			}
 		}

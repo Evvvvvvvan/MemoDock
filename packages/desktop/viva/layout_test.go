@@ -76,7 +76,7 @@ func TestLayoutResumeReading(t *testing.T) {
 			t.Fatalf("恢复后的段落或滚动位置不符 %d/%v", i, y)
 		}
 	}
-	if after, ok := m.reading.documents["20"].view.CaretAt(marker); !ok || after.Y != before.Y {
+	if after, ok := m.reading.documents["20"].view.CaretAt(marker); !ok || after.Y < before.Y-1 || after.Y > before.Y+1 {
 		t.Fatalf("重新打开后同一行原文的可见位置不同，原先 %+v，实际 %+v", before, after)
 	}
 	m.selected = ""

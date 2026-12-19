@@ -15,15 +15,15 @@ import (
 )
 
 type readerDocument struct {
-	raw, query   string
-	selectedCode int
-	view         md.State
-	dragging     bool
-	handlers     ui.Handlers
-	parsed       markdown.Document
-	source       string
-	width, size  float32
-	indent       float32
+	raw, query        string
+	selectedCode      int
+	view              md.State
+	dragging, hasCode bool
+	handlers          ui.Handlers
+	parsed            markdown.Document
+	source            string
+	width, size       float32
+	indent            float32
 }
 
 // 中文标点不能放在行首。把标点前的汉字或英文单词单列为一个排版片段，
@@ -78,28 +78,43 @@ func readerParse(doc *markdown.Document, source string) {
 	}
 }
 
-func (d *readerDocument) draw(c *ui.DrawContext) {
+// 虚拟列表在安排行位置前需要真实行高，先按可用宽度排版，避免向上滚动时新出现的长消息推走正文。
+func (d *readerDocument) MeasureWidth(*ui.LayoutContext) float32 { return 0 }
+
+func (d *readerDocument) PlaceWidth(ctx *ui.LayoutContext, bounds ui.Rect) {
+	ctx.SetWidth(0, bounds.Width)
+}
+
+func (d *readerDocument) PlaceHeight(ctx *ui.LayoutContext, bounds ui.Rect) {
+	ctx.SetHeight(0, bounds.Height)
+}
+
+func (d *readerDocument) MeasureHeight(ctx *ui.LayoutContext) float32 {
 	v := &d.view
-	if c.Rect.Width <= 0 || c.Rect.Height <= 0 {
-		return
-	}
+	width := ctx.ContentWidth()
+	canvas := ctx.Frame.Canvas()
 	if d.source != v.Source {
 		readerParse(&d.parsed, v.Source)
 		d.source, d.width = v.Source, 0
 	}
-	if d.width != c.Rect.Width || d.size != v.Style.Size {
-		d.width, d.size = c.Rect.Width, v.Style.Size
+	if d.width != width || d.size != v.Style.Size {
+		d.width, d.size = width, v.Style.Size
 		// Viva的顶层列表序号有18点可用，双位数或大字号需要额外的左边距。
 		d.indent = 0
 		for _, block := range d.parsed.Blocks {
 			if block.Kind == markdown.Item && block.Number > 0 && block.Level == 0 && block.Quote == 0 {
 				label := strconv.Itoa(block.Number) + "."
-				d.indent = max(d.indent, c.Canvas.TextWidth(label, d.size)-18)
+				d.indent = max(d.indent, canvas.TextWidth(label, d.size)-18)
 			}
 		}
 		// 为行末标点留出一个字的悬挂空间，避免混排时整行字形越过裁切边界。
-		v.View.Layout(c.Canvas, v.Style, &d.parsed, max(1, d.width-d.size-d.indent))
+		v.View.Layout(canvas, v.Style, &d.parsed, max(1, d.width-d.size-d.indent))
 	}
+	return max(v.Height(), v.Style.LineHeight)
+}
+
+func (d *readerDocument) draw(c *ui.DrawContext) {
+	v := &d.view
 	v.View.Paint(c.Canvas, components.MarkdownPaint{
 		Look: v.Look, X: c.Rect.X + d.indent, Y: c.Rect.Y, Clip: c.Rect,
 		Selection: v.Selection, Links: d.handlers.Parts(),
@@ -231,41 +246,44 @@ func (m *model) readerMarkdown(key, raw string, thought bool) {
 		state.Look.Text = t.MutedForeground
 	}
 	state.Style = md.Style{Size: font, LineHeight: font * 1.58, FillTables: true, Highlight: readerHighlight}
-	height := max(state.Height(), state.Style.LineHeight)
 	ui.Key(key)
-	ui.Control(label, &doc.handlers).Draw(doc.draw).FillWidth().Height(height).DrawOver(func(_ *ui.DrawContext) {
-		// 首次布局或缩放后按实际行高撑开消息，避免超长正文遮住下一条。
-		redraw := max(state.Height(), state.Style.LineHeight) != height
-		if query := m.reading.text; doc.query != query {
-			doc.query = query
-			state.Selection = md.Selection{}
-			if query != "" {
-				plain := state.PlainText()
-				for _, word := range strings.Fields(query) {
-					re, err := regexp.Compile("(?i)" + regexp.QuoteMeta(word))
-					if err != nil {
-						continue
-					}
-					if pos := re.FindStringIndex(plain); pos != nil {
-						state.Selection = md.Selection{Anchor: pos[0], Focus: pos[1]}
-						r := &m.reading
-						if r.target >= 0 && r.target < len(m.reader.Messages) && r.jumpY == 0 {
-							id := m.reader.Messages[r.target].ID
-							if key == id || key == id+":thought" {
-								if caret, ok := state.CaretAt(pos[0]); ok {
-									r.jumpY = caret.Y
+	ui.CustomLayout(doc).FillWidth().Children(func() {
+		ui.Control(label, &doc.handlers).Draw(doc.draw).DrawOver(func(_ *ui.DrawContext) {
+			// 首次布局或缩放后按实际行高撑开消息，避免超长正文遮住下一条。
+			redraw := len(state.Codes()) > 0 && !doc.hasCode
+			doc.hasCode = len(state.Codes()) > 0
+			if query := m.reading.text; doc.query != query {
+				doc.query = query
+				state.Selection = md.Selection{}
+				if query != "" {
+					plain := state.PlainText()
+					for _, word := range strings.Fields(query) {
+						re, err := regexp.Compile("(?i)" + regexp.QuoteMeta(word))
+						if err != nil {
+							continue
+						}
+						if pos := re.FindStringIndex(plain); pos != nil {
+							state.Selection = md.Selection{Anchor: pos[0], Focus: pos[1]}
+							r := &m.reading
+							if r.jumpMatch && r.target >= 0 && r.target < len(m.reader.Messages) && r.jumpY == 0 {
+								id := m.reader.Messages[r.target].ID
+								if key == id || key == id+":thought" {
+									if caret, ok := state.CaretAt(pos[0]); ok {
+										r.jumpY = caret.Y
+										r.jumpMatch = false
+									}
 								}
 							}
+							break
 						}
-						break
 					}
 				}
+				redraw = true
 			}
-			redraw = true
-		}
-		if redraw {
-			m.wake.Invalidate()
-		}
+			if redraw {
+				m.wake.Invalidate()
+			}
+		})
 	})
 	if codes := state.Codes(); len(codes) > 0 {
 		doc.selectedCode = min(doc.selectedCode, len(codes)-1)

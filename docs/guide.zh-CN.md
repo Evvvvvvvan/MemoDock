@@ -12,21 +12,21 @@
 
 ## 安装桌面应用
 
-打开[MemoDock 0.0.3](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.3)，按系统选一个文件。下载地址已公开，无需登录GitHub。
+打开[MemoDock 0.0.4](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.4)，按系统选一个文件。下载地址已公开，无需登录GitHub。
 
-**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.3。以后可以[在应用内升级](#在应用内升级)。
+**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.4。以后可以[在应用内升级](#在应用内升级)。
 
 | 系统 | 免安装 | 其他下载 |
 | --- | --- | --- |
-| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-macos-arm64.dmg) |
-| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-windows-x64.zip) |
+| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-macos-arm64.dmg) |
+| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-windows-x64.zip) |
 
 GitHub自动生成的 **Source code** 只包含源码，想直接运行应用，请选上表里的文件。
 
-**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
+**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
 
-- macOS终端用 `shasum -a 256 MemoDock-0.0.3-macos-arm64.zip`
-- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.3-windows-x64.exe).Hash`
+- macOS终端用 `shasum -a 256 MemoDock-0.0.4-macos-arm64.zip`
+- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.4-windows-x64.exe).Hash`
 
 Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即使校验值一致，系统也可能拦截首次启动。请保持安全防护开启。
 
@@ -40,20 +40,20 @@ Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即�
 
 首次启动时，记忆坞会自动读取支持的本地历史。如果只想试样例，避免收录个人对话，可以使用没有个人历史的独立系统账号。单独更改归档目录不会改变读取来源。
 
-在「数据与设置 → 常规」确认版本号是 `0.0.3`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
+在「数据与设置 → 常规」确认版本号是 `0.0.4`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
 
 桌面端默认跟随系统首选语言，也可以指定简体中文或英文，重启后生效。程序位置有变动时，请核对[Stdio客户端配置](mcp.md)里的启动路径。
 
 ### 在应用内升级
 
-1. 打开「数据与设置 → 常规」，点「检查更新」。在0.0.3里，按钮在「软件更新」分组。记忆坞会查询GitHub公开发布页上标有 **Latest** 的版本，无需登录，也不上传对话、附件或项目路径。
+1. 打开「数据与设置 → 常规」，点「检查更新」。从0.0.3起，按钮在「软件更新」分组。记忆坞会查询GitHub公开发布页上标有 **Latest** 的版本，无需登录，也不上传对话、附件或项目路径。
 2. 把没写完的稿子另存一份，等同步和导入完成。关闭仍占用程序的外部客户端或Stdio会话。程序所在目录需要有写入权限。Mac用户请先把应用从DMG里拖出来。
 3. 点「升级并重启」，留在当前页面。从0.0.3开始，记忆坞会在下载前再查一次。如果版本或安装包变了，请核对后再点一次。更新已撤回时，当前程序保持原样。
 4. 记忆坞核对下载文件的大小和SHA-256，再把数据库快照、已保存的附件、设置和窗口布局备份到[数据目录](#备份与恢复)里的 `backups`。重启后在「常规」里核对版本。如果新版没能通过启动检查，升级助手会尝试重新打开旧程序，不会用旧快照覆盖当前数据库。
 
 **Mac上改过数据目录？** 如果 `MEMODOCK_DATA_DIR` 指向 `MemoDock.app` 内部，包括通过符号链接指向包内的情况，升级前请先把[备份](#备份与恢复)放到应用包外。退出记忆坞，把归档移出应用包，确认新位置能读到对话和附件原件，再升级。默认目录 `~/.memodock` 已在应用包外。从0.0.3开始，数据目录仍在包内时，记忆坞会阻止应用内升级。
 
-回到0.0.2时，可能只会看到通用的回退提示。从0.0.3发起升级后，如果回到原版本，提示会区分下载校验失败、同步未结束、备份失败、程序无法替换和启动检查失败。请先按提示检查，再重试。
+回到0.0.2时，可能只会看到通用的回退提示。从0.0.3或更高版本发起升级后，如果回到原版本，提示会区分下载校验失败、同步未结束、备份失败、程序无法替换和启动检查失败。请先按提示检查，再重试。
 
 请同时保留升级备份里的 `.db` 文件和同名的 `.files` 文件夹。后者装有归档中的附件原件和设置。未保存的编辑和归档中缺失的原件无法从这份备份恢复。
 
@@ -148,6 +148,8 @@ npm run build:extension
 正文、思考过程和图片能否收录取决于网页实际提供的内容和页面结构。桌面端断开时，扩展可以把待同步的内容暂存在浏览器里。各站点、图片域名和本地服务的权限范围见[扩展清单生成脚本](../packages/extension/build.mjs)。
 
 ## 搜索对话和附件
+
+从列表打开对话，先看到最新消息。往上滚动可以看更早的内容，往下就能接着读。从搜索结果或附件跳到原文，也可以直接上下滚动，不用翻页。想看第一条，点「回到开头」。重启记忆坞后，会打开上次的对话，停在你读到的地方。
 
 阅读时点「专注」可以隐藏列表，点「更多」可以改标题、管理标签和导出对话。查找和切换对话也可以用快捷键。
 

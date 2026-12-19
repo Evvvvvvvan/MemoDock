@@ -137,7 +137,7 @@ jobs:
             'TestSyncKeepsEditedDraft', 'TestDraftChangesNeedReview', 'TestReopenTransfer',
             'TestTransferScope', 'TestCommandResultNavigation', 'TestCommandPreview',
             'TestDraftSyncAndSourceJump', 'TestDraftSyncOptionsOnly', 'TestHandoffNavigation',
-            'TestReaderScopeAndMessageMatching', 'TestReaderOpenLatest',
+            'TestReaderScopeAndMessageMatching', 'TestReaderOpenLatest', 'TestReaderWheelHistory',
             'TestAttachmentListSource', 'TestAttachmentRecoveryAndSource', 'TestAttachmentRecoverySwitch',
             'TestAttachmentLabelsAndReturn', 'TestAttachmentScrollAndZoom', 'TestTransferDirectoryRefresh',
             'TestFilteredDraftRefresh', 'TestReaderReopenFilteredRow', 'TestReaderRefreshSearch'

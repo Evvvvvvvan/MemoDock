@@ -131,7 +131,7 @@ func TestAttachmentRecoveryAndSource(t *testing.T) {
 	b := button("查看原文")
 	check(driver.Click(b.X+b.Width/2, b.Y+b.Height/2))
 	check(driver.Paint())
-	if m.attachmentPreview.ID != "" || m.reading.target != 2 || m.reading.start != 2 || m.reading.page.files["source"][0].LocalPath != path {
+	if m.attachmentPreview.ID != "" || m.reading.target != 2 || button("查看附件 "+a.Filename).Width == 0 || m.reading.page.files["source"][0].LocalPath != path {
 		t.Fatal("附件没有定位到对应消息或仍在使用旧缓存")
 	}
 }

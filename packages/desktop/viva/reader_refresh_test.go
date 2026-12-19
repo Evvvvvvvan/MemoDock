@@ -74,7 +74,7 @@ func TestFilteredDraftRefresh(t *testing.T) {
 func TestReaderReopenFilteredRow(t *testing.T) {
 	m := &model{ctx: t.Context(), connected: make(chan struct{}), delivery: new(app.Delivery), query: "重连"}
 	m.reader.summary = summary{ID: "atlas"}
-	m.reader.Messages = make([]message, readerPageSize+3)
+	m.reader.Messages = make([]message, 13)
 	m.prepareReader()
 	r := &m.reading
 	m.searchInside("", false)

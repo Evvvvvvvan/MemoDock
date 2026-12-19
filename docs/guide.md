@@ -12,21 +12,21 @@
 
 ## Install the desktop app
 
-Open [MemoDock 0.0.3](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.3) and choose one file for your system. Downloads are public. You don’t need a GitHub account.
+Open [MemoDock 0.0.4](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.4) and choose one file for your system. Downloads are public. You don’t need a GitHub account.
 
-**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.3 once. For future releases, [update from settings](#update-memodock).
+**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.4 once. For future releases, [update from settings](#update-memodock).
 
 | System | Run without an installer | Other downloads |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-macos-arm64.dmg) |
-| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-windows-x64.zip) |
+| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-macos-arm64.dmg) |
+| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-windows-x64.zip) |
 
 Skip GitHub’s **Source code** archives. They contain source files for developers.
 
-**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
+**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
 
-- macOS Terminal — `shasum -a 256 MemoDock-0.0.3-macos-arm64.zip`
-- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.3-windows-x64.exe).Hash`
+- macOS Terminal — `shasum -a 256 MemoDock-0.0.4-macos-arm64.zip`
+- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.4-windows-x64.exe).Hash`
 
 The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch, even if the checksum matches. Leave its protections enabled.
 
@@ -40,20 +40,20 @@ If macOS only warns that it cannot verify the developer, check the source and SH
 
 On first launch MemoDock reads supported local histories automatically. To try the sample without collecting personal chats, use a separate OS account with no personal histories. Changing the archive location alone still leaves the source folders in scope.
 
-Check **Settings &amp; data → General** for `0.0.3` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
+Check **Settings &amp; data → General** for `0.0.4` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
 
 The app follows your system language. Select English or Simplified Chinese and restart MemoDock to override it. If the executable moved, check the path in any [Stdio client configuration](mcp.md).
 
 ### Update MemoDock
 
-1. Open **Settings &amp; data → General** and choose **Check for updates**. In 0.0.3, look under **Software update**. MemoDock checks the **Latest** public release on GitHub without signing in or sending your chats, attachments or project paths.
+1. Open **Settings &amp; data → General** and choose **Check for updates**. In 0.0.3 and later, look under **Software update**. MemoDock checks the **Latest** public release on GitHub without signing in or sending your chats, attachments or project paths.
 2. Save unfinished drafts elsewhere and wait for imports and syncs to finish. Close programs that are using the executable, including Stdio sessions. The app’s folder must be writable. On Mac, copy the app out of the mounted DMG first.
 3. Choose **Update and restart** and stay on the page. Starting in 0.0.3, MemoDock checks the release again before downloading. If the version or package changed, review the new offer and click again. If it was withdrawn, the current app stays in place.
 4. MemoDock verifies the download size and SHA-256, then backs up your database, saved files, settings and layout in `backups` under the [data directory](#backup-and-restore). After the app reopens, check the version in **General**. If startup verification fails, the helper tries to reopen the previous build without overwriting the current database.
 
 **Custom Mac data folder?** If `MEMODOCK_DATA_DIR` points inside `MemoDock.app`, including through a symbolic link, [make a backup](#backup-and-restore) outside the app before updating. Quit MemoDock, move the archive out of the app bundle and check your chats and original files in the new location. The default `~/.memodock` is already outside. Starting in 0.0.3, MemoDock blocks updates while your archive is inside the app.
 
-If you return to 0.0.2, you may see only a general rollback notice. For updates started from 0.0.3, the notice can identify a failed package check, sync still in progress, an incomplete backup, a file in use or a startup failure. Check the indicated step before trying again.
+If you return to 0.0.2, you may see only a general rollback notice. For updates started from 0.0.3 or later, the notice can identify a failed package check, sync still in progress, an incomplete backup, a file in use or a startup failure. Check the indicated step before trying again.
 
 Keep each upgrade’s `.db` file and matching `.files` folder together. The folder contains saved attachments and settings. Unsaved edits and files missing from the archive are outside the backup.
 
@@ -148,6 +148,8 @@ npm run build:extension
 Available text, reasoning sections and images depend on the page and its layout. The extension can queue captures locally while disconnected. Its [manifest builder](../packages/extension/build.mjs) lists the exact site, image host and loopback permissions.
 
 ## Search and attachments
+
+Open a chat from the list to see the newest message. Scroll up for earlier messages and down to read the replies. You can scroll through the whole conversation, even when you start at a search result or an attachment’s source. Choose **Back to start** to go straight to the first message. When you restart MemoDock, it reopens the last chat where you left off.
 
 Use these shortcuts to switch between search and reading. Focus mode hides the list. You can rename a conversation, tag it or export it from the reader.
 

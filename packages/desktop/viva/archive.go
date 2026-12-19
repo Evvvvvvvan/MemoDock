@@ -6,9 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"memodock/desktop/backend"
+	"memodock/desktop/internal/bundle"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -96,6 +96,9 @@ type model struct {
 }
 
 func (m *model) loadAssets() error {
+	if bundle.Embedded {
+		m.assets = "Resources/assets"
+	}
 	m.platforms = nil
 	for _, category := range []string{"agent", "web", "other"} {
 		for _, p := range backend.Platforms() {
@@ -109,7 +112,7 @@ func (m *model) loadAssets() error {
 		if p.ID == "custom" {
 			continue
 		}
-		pixels, err := os.ReadFile(filepath.Join(m.assets, "platforms", p.ID+".bgra"))
+		pixels, err := bundle.ReadFile(filepath.Join(m.assets, "platforms", p.ID+".bgra"))
 		if err != nil || len(pixels) != 40*40*4 {
 			return fmt.Errorf(tr("无法读取平台图标 %s"), p.Name)
 		}

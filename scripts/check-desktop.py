@@ -94,12 +94,16 @@ def wait_for_main_window(app, timeout):
     raise RuntimeError(f"{failure} for PID {app.pid}")
 
 
-def verify(executable, launch):
+def verify(executable, launch, standalone=False):
     resources = executable.parent / "Resources" if os.name == "nt" else executable.parent.parent / "Resources"
     platforms = resources / "assets" / "platforms"
-    for name in ("codex", "antigravity", "deepseek_harness", "claude_code"):
-        if (platforms / (name + ".bgra")).stat().st_size != 40 * 40 * 4:
-            raise RuntimeError(f"Invalid icon for {name}")
+    if standalone:
+        if os.name != "nt" or not launch or list(executable.parent.iterdir()) != [executable]:
+            raise RuntimeError("Run the standalone Windows app alone in an empty directory with --launch")
+    else:
+        for name in ("codex", "antigravity", "deepseek_harness", "claude_code"):
+            if (platforms / (name + ".bgra")).stat().st_size != 40 * 40 * 4:
+                raise RuntimeError(f"Invalid icon for {name}")
 
     with tempfile.TemporaryDirectory(prefix="MemoDock QA ") as temp:
         home = Path(temp)
@@ -116,6 +120,10 @@ def verify(executable, launch):
         tools = {tool["name"] for tool in results[2]["tools"]}
         if not results[1]["protocolVersion"] or not {"read_project_memory", "propose_project_memory"} <= tools:
             raise RuntimeError("Incomplete MCP handshake or tool list")
+        manifest = Path(__file__).resolve().parents[1] / "packages/desktop/package.json"
+        expected = json.loads(manifest.read_text(encoding="utf-8"))["version"]
+        if results[1]["serverInfo"]["version"] != expected:
+            raise RuntimeError(f"Stdio version does not match {expected}")
         print("Stdio OK,", len(tools), "tools")
         if not launch:
             return
@@ -132,8 +140,6 @@ def verify(executable, launch):
                     time.sleep(0.2)
                 else:
                     raise RuntimeError("Desktop service did not start")
-                manifest = Path(__file__).resolve().parents[1] / "packages/desktop/package.json"
-                expected = json.loads(manifest.read_text(encoding="utf-8"))["version"]
                 if info.get("version") != expected:
                     raise RuntimeError(f"Expected MemoDock {expected}, got {info.get('version')}")
                 print("Running MemoDock", expected)
@@ -153,11 +159,14 @@ def verify(executable, launch):
                 if app.poll() is None:
                     app.terminate()
                 app.wait(timeout=10)
+        if standalone and list(executable.parent.iterdir()) != [executable]:
+            raise RuntimeError("Standalone app wrote files next to the executable")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
     parser.add_argument("--launch", action="store_true", help="Check desktop service, Atlas handoff and single instance")
+    parser.add_argument("--standalone", action="store_true", help="Check a standalone Windows EXE without Resources")
     args = parser.parse_args()
-    verify(args.executable.resolve(strict=True), args.launch)
+    verify(args.executable.resolve(strict=True), args.launch, args.standalone)

@@ -24,7 +24,8 @@ WizardStyle=modern
 RestartApplications=no
 
 [Files]
-Source: "{#AppSource}\MemoDock.exe"; DestDir: "{app}"; Flags: replacesameversion
+; 私有程序和资源必须来自同一包，历史预览版的数字版本高于 0.x。
+Source: "{#AppSource}\MemoDock.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#AppSource}\Resources\*"; DestDir: "{app}\Resources"; Flags: ignoreversion recursesubdirs
 
 [Icons]

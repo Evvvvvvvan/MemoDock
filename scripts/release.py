@@ -1,9 +1,10 @@
-"""核对桌面预览版的版本、四个安装文件与校验清单，发布已通过测试的原包。"""
+"""维护桌面版本、核对安装文件与校验清单，发布已通过测试的原包。"""
 import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import subprocess
 import tempfile
@@ -11,13 +12,15 @@ import time
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = json.loads((ROOT / "packages/desktop/package.json").read_text(encoding="utf-8"))["version"]
+DESKTOP = json.loads((ROOT / "packages/desktop/package.json").read_text(encoding="utf-8"))
+VERSION = DESKTOP["version"]
 TAG = "v" + VERSION
 PREFIX = "MemoDock-" + VERSION + "-"
 MAC = (PREFIX + "macos-arm64.dmg", PREFIX + "macos-arm64.zip")
-WINDOWS = (PREFIX + "windows-x64-setup.exe", PREFIX + "windows-x64.zip")
+WINDOWS = (PREFIX + "windows-x64-setup.exe", PREFIX + "windows-x64.zip", PREFIX + "windows-x64.exe")
 FILES = MAC + WINDOWS
 CHECKSUMS = "SHA256SUMS.txt"
+GUIDES = ("README.md", "README.zh-CN.md", "docs/guide.md", "docs/guide.zh-CN.md")
 
 
 def require(ok, message):
@@ -26,21 +29,59 @@ def require(ok, message):
 
 
 def metadata():
-    match = re.fullmatch(r"(\d+\.\d+\.\d+)-preview\.([1-9]\d*)", VERSION)
-    require(match and int(match[2]) <= 65535, "请指定有效的桌面预览版本")
+    require(re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", VERSION)
+            and VERSION != "0.0.0" and max(map(int, VERSION.split("."))) <= 65535, "请指定有效的三段式版本")
+    require(isinstance(DESKTOP["buildNumber"], int) and DESKTOP["buildNumber"] >= 6, "Mac构建号无效")
     lock = json.loads((ROOT / "package-lock.json").read_text(encoding="utf-8"))
-    require(lock["packages"]["packages/desktop"]["version"] == VERSION, "桌面版本与锁文件不一致")
-    title = f"MemoDock {match[1]} Preview {match[2]}"
+    root = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+    require(root["version"] == lock["version"] == lock["packages"][""]["version"]
+            == lock["packages"]["packages/desktop"]["version"] == VERSION, "项目、桌面版本与锁文件不一致")
+    title = f"MemoDock {VERSION}"
     notes = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## MemoDock ", 1)[0].strip()
-    require(notes.startswith("## " + title + "\n") and len(notes) < 10000, "请补齐当前版本的发布说明")
-    for name in ("README.md", "README.zh-CN.md", "docs/guide.md", "docs/guide.zh-CN.md"):
+    require(notes.startswith("## " + title + "\n") and len(notes) < 10000
+            and re.search(r"[\u4e00-\u9fff]", notes) and re.search(r"[A-Za-z]+ [a-z]+ ", notes),
+            "请补齐当前版本的中英文发布说明")
+    for name in GUIDES:
         text = (ROOT / name).read_text(encoding="utf-8")
         links = re.findall(r"/releases/download/([^)\s\"#]+)", text)
         require(links and all(link in {f"{TAG}/{f}" for f in (*FILES, CHECKSUMS)} for link in links),
                 f"{name} 有缺失或过期的下载地址")
-        if name.startswith("README"):
-            require(all(f"{TAG}/{f}" in links for f in FILES), f"{name} 未列出全部安装文件")
+        require(all(f"{TAG}/{f}" in links for f in FILES), f"{name} 未列出全部安装文件")
     return title, notes
+
+
+def bump():
+    metadata()
+    major, minor, patch = map(int, VERSION.split("."))
+    require(patch < 65535, "补丁版本已到上限")
+    new = f"{major}.{minor}.{patch + 1}"
+    updates = {}
+    for name in ("package.json", "packages/desktop/package.json", "package-lock.json"):
+        path = ROOT / name
+        content = path.read_text(encoding="utf-8")
+        count = 3 if name == "package-lock.json" else 1
+        # 只改工作区版本字段，保留依赖版本和锁文件原有格式。
+        if count == 3:
+            match = r'((?:\A\{\s*"name": "memodock"|"(?:packages/desktop|)": \{\s*"name": "(?:@memodock/desktop|memodock)"),\s*"version": ")'
+        else:
+            match = r'(\A\{\s*"name": "[^"]+",\s*"version": ")'
+        content, changed = re.subn(match + re.escape(VERSION) + '"', rf'\g<1>{new}"', content)
+        require(changed == count, f"{name} 的版本位置异常")
+        if name == "packages/desktop/package.json":
+            build = DESKTOP["buildNumber"]
+            content = content.replace(f'"buildNumber": {build}', f'"buildNumber": {build + 1}', 1)
+            require(json.loads(content)["buildNumber"] == build + 1, "无法递增构建号")
+        updates[path] = content
+    for name in (*GUIDES, "docs/windows-build.md"):
+        path = ROOT / name
+        # 版本号可紧跟标签前缀v，但不能匹配127.0.0.1等地址的一部分。
+        updates[path] = re.sub(r"(?<![\d.])" + re.escape(VERSION) + r"(?!\d|\.\d)", new,
+                               path.read_text(encoding="utf-8"))
+    log = ROOT / "CHANGELOG.md"
+    updates[log] = f"## MemoDock {new}\n\n\n" + log.read_text(encoding="utf-8")
+    for path, content in updates.items():
+        path.write_text(content, encoding="utf-8")
+    print(f"v{new} · 请在CHANGELOG.md首节填写中英文说明后运行check")
 
 
 def sha(path):
@@ -52,6 +93,9 @@ def verify(directory, names=FILES, seal=False):
     paths = [directory / name for name in sorted(names)]
     for path in paths:
         require(path.is_file() and not path.is_symlink() and path.stat().st_size > 0, f"缺少 {path.name}")
+        if path.suffix == ".exe":
+            with path.open("rb") as exe:
+                require(exe.read(2) == b"MZ", f"{path.name} 不是Windows程序")
         if path.suffix == ".zip":
             with zipfile.ZipFile(path) as archive:
                 root = "MemoDock.app/" if path.name in MAC else "MemoDock/"
@@ -61,6 +105,12 @@ def verify(directory, names=FILES, seal=False):
                             not n.endswith((".test.exe", ".db", ".log", ".env", ".sqlite")) for n in entries),
                         f"{path.name} 内含非发行文件")
                 require(any(n.endswith("/licenses/KaTeX-LICENSE") for n in entries), "缺少第三方声明")
+                if path.name == WINDOWS[1]:
+                    binary = archive.read("MemoDock/MemoDock.exe")
+                    require(binary == (directory / WINDOWS[2]).read_bytes(), "独立EXE与ZIP内程序不一致")
+                    for name in entries:
+                        if name.startswith("MemoDock/Resources/") and not name.endswith(("/", ".ico")):
+                            require(archive.read(name) in binary, f"独立EXE未内嵌 {name}")
     manifest = directory / CHECKSUMS
     hashes = {p.name: sha(p) for p in paths}
     lines = [digest + "  " + name for name, digest in hashes.items()]
@@ -78,9 +128,9 @@ def verify(directory, names=FILES, seal=False):
     return {**hashes, CHECKSUMS: sha(manifest)}
 
 
-def check_mac(directory):
+def check_mac(directory, activate=False):
     verify(directory, MAC)
-    with tempfile.TemporaryDirectory(prefix="MemoDock preview ") as temp:
+    with tempfile.TemporaryDirectory(prefix="MemoDock release ") as temp:
         root = Path(temp)
         mount = root / "volume"
         mount.mkdir()
@@ -91,6 +141,10 @@ def check_mac(directory):
         try:
             require(os.readlink(mount / "Applications") == "/Applications", "无法拖到应用程序目录")
             app = "MemoDock.app"
+            info = plistlib.loads((root / app / "Contents/Info.plist").read_bytes())
+            require(info["CFBundleIdentifier"] == "com.memodock.desktop"
+                    and info["CFBundleShortVersionString"] == VERSION
+                    and info["CFBundleVersion"] == str(DESKTOP["buildNumber"]), "Mac应用标识或版本不匹配")
             for path in (root / app, mount / app):
                 subprocess.run(["codesign", "--verify", "--strict", "--deep", path], check=True)
             # 比对安装镜像内的完整应用，运行与之相同的解压副本。
@@ -98,8 +152,67 @@ def check_mac(directory):
         finally:
             subprocess.run(["hdiutil", "detach", "-quiet", mount], check=True)
         print("Mac DMG and ZIP match")
+        distribution = subprocess.run(["syspolicy_check", "distribution", root / app])
+        if distribution.returncode:
+            print("::warning::Apple distribution check failed. First launch may be blocked by Gatekeeper.")
         subprocess.run(["python3", "-B", ROOT / "scripts/check-desktop.py",
                         root / app / "Contents/MacOS/MemoDock", "--launch"], check=True)
+        if activate:
+            activate_mac(root / app)
+
+
+def activate_mac(source):
+    # 只切换本维护工作区的日常程序。数据目录和已配置的Stdio路径保持不变。
+    import fcntl
+    data = Path.home() / ".memodock"
+    app = ROOT / "packages/desktop/release/viva/mac-arm64/MemoDock.app"
+    binary = app / "Contents/MacOS/MemoDock"
+    require(binary.is_file() and not app.is_symlink(), "未找到日常应用，请核对安装路径")
+    old = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    require(old["CFBundleIdentifier"] == "com.memodock.desktop", "目标应用不匹配")
+    backup = app.parents[2] / "rollback" / time.strftime("%Y%m%d-%H%M%S")
+    with (data / "desktop.lock").open("rb") as lock, tempfile.TemporaryDirectory(dir=app.parent) as temp:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit("请保存手写内容并退出正在运行的记忆坞")
+        staged = Path(temp) / app.name
+        subprocess.run(["ditto", source, staged], check=True)
+        subprocess.run(["diff", "-qr", source, staged], check=True)
+        subprocess.run(["codesign", "--verify", "--deep", "--strict", staged], check=True)
+        backup.mkdir(mode=0o700, parents=True)
+        previous = backup / app.name
+        app.rename(previous)
+        print("Rollback copy:", previous, flush=True)
+        try:
+            staged.rename(app)
+            fcntl.flock(lock, fcntl.LOCK_UN)
+            subprocess.run(["open", "-n", app], check=True)
+            state = data / "runtime.json"
+            for _ in range(150):
+                time.sleep(0.2)
+                if not state.is_file():
+                    continue
+                info = json.loads(state.read_text())
+                if info["version"] != VERSION or not Path(info["dataDir"]).samefile(data):
+                    continue
+                pid = str(int(info["pid"]))
+                loaded = subprocess.run(["lsof", "-a", "-p", pid, "-d", "txt", "-Fi", binary],
+                                        capture_output=True, text=True)
+                if loaded.returncode == 0 and f"i{binary.stat().st_ino}" in loaded.stdout.splitlines():
+                    print("Running", VERSION, "PID", pid, binary, sha(binary))
+                    return
+            raise RuntimeError("未确认运行中的版本和程序文件")
+        except Exception:
+            # 程序尚未启动时可直接恢复；正在运行时保留现场和回退包。
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise RuntimeError(f"已有实例运行，保留旧版于 {previous}") from error
+            if app.exists():
+                app.rename(staged)
+            previous.rename(app)
+            raise
 
 
 def publish(directory):
@@ -114,17 +227,24 @@ def publish(directory):
         return json.loads(data)
 
     require(api("commits/main")["sha"] == commit, "主分支已更新，请使用最新提交")
-    current = next((r for r in api("releases?per_page=100") if r["tag_name"] == TAG), None)
+    releases = api("releases?per_page=100")
+    current = next((r for r in releases if r["tag_name"] == TAG), None)
     if current and not current["draft"]:
-        require(api("commits/" + TAG)["sha"] == commit, "已发布版本不可覆盖，请递增预览版本")
+        require(api("commits/" + TAG)["sha"] == commit and not current["prerelease"]
+                and api("releases/latest")["id"] == current["id"], "已发布版本不可覆盖，请递增版本")
         print("Already published", current["html_url"])
         return
+    # 旧Preview编号更高，只在正式发布序列中判断是否前进。
+    for release in releases:
+        tag = release["tag_name"]
+        if not release["draft"] and not release["prerelease"] and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+            require(tuple(map(int, VERSION.split("."))) > tuple(map(int, tag[1:].split("."))), "版本必须高于已发布版本")
     refs = api("git/matching-refs/tags/" + TAG)
     require(not any(r["ref"] == "refs/tags/" + TAG for r in refs), "存在同名标签，停止发布")
     if not current:
         # 草稿列表可能延迟刷新，以创建回执中的发布ID为准。
         current = api("releases", "-X", "POST", "-f", "tag_name=" + TAG, "-f", "target_commitish=" + commit,
-                      "-f", "name=" + title, "-f", "body=" + notes, "-F", "draft=true", "-F", "prerelease=true")
+                      "-f", "name=" + title, "-f", "body=" + notes, "-F", "draft=true", "-F", "prerelease=false")
     require(current["draft"] and current["tag_name"] == TAG and current["target_commitish"] == commit
             and current["name"] == title and current["body"].replace("\r\n", "\n").strip() == notes,
             "同名草稿不属于本次发布")
@@ -156,27 +276,32 @@ def publish(directory):
     else:
         raise SystemExit("草稿文件摘要不匹配")
     require(api("commits/main")["sha"] == commit, "主分支已更新，保留草稿")
-    published = api(endpoint, "-X", "PATCH", "-F", "draft=false", "-F", "prerelease=true")
-    require(not published["draft"] and published["prerelease"], "请核对预发布状态")
+    published = api(endpoint, "-X", "PATCH", "-F", "draft=false", "-F", "prerelease=false", "-f", "make_latest=true")
+    require(not published["draft"] and not published["prerelease"], "请核对发布状态")
     for delay in (0, 1, 2, 4, 8):
         time.sleep(delay)
-        if any(r["ref"] == "refs/tags/" + TAG for r in api("git/matching-refs/tags/" + TAG)):
+        latest = subprocess.run(["gh", "api", f"repos/{repo}/releases/latest"], stdout=subprocess.PIPE)
+        if latest.returncode == 0 and json.loads(latest.stdout)["id"] == published["id"]:
             break
+    else:
+        raise SystemExit("发布页尚未指向新版本，请核对Latest")
     require(api("commits/" + TAG)["sha"] == commit, "请核对发布标签")
     print("Published", published["html_url"])
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["check", "seal", "verify", "check-mac", "publish"])
+    parser.add_argument("mode", choices=["bump", "check", "seal", "verify", "check-mac", "activate-mac", "publish"])
     parser.add_argument("directory", type=Path, nargs="?", default=Path("bundle"))
     args = parser.parse_args()
-    if args.mode == "check":
+    if args.mode == "bump":
+        bump()
+    elif args.mode == "check":
         metadata()
         print(TAG)
     elif args.mode == "publish":
         publish(args.directory)
-    elif args.mode == "check-mac":
-        check_mac(args.directory)
+    elif args.mode in ("check-mac", "activate-mac"):
+        check_mac(args.directory, activate=args.mode == "activate-mac")
     else:
         verify(args.directory, seal=args.mode == "seal")

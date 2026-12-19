@@ -5,6 +5,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"memodock/desktop/internal/bundle"
 	"os"
 	"strings"
 
@@ -14,7 +15,7 @@ import (
 )
 
 func (m *model) loadLogo(path string) error {
-	data, err := os.ReadFile(path)
+	data, err := bundle.ReadFile(path)
 	if err != nil {
 		return err
 	}

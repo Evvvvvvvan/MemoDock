@@ -12,7 +12,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parent
 VIVA = ROOT / "viva"
 DIST = ROOT / "dist"
-VERSION = json.loads((ROOT / "package.json").read_text())["version"]
+PACKAGE = json.loads((ROOT / "package.json").read_text())
+VERSION = PACKAGE["version"]
 
 
 def output(*args):
@@ -105,12 +106,12 @@ def package(release=False):
         licenses.mkdir(parents=True)
         (contents / "MacOS").mkdir()
         # 系统版本号须为数字，完整的预览版标识保留在包说明和运行时中。
-        short, _, preview = VERSION.partition("-preview.")
-        build_number = short.rsplit(".", 1)[0] + "." + preview if preview else short
+        # 对外版本从0.0.1起算，构建号接续历史版本，避免系统把新包判定成旧包。
+        build_number = str(PACKAGE["buildNumber"])
         info = dict(CFBundleName="MemoDock", CFBundleDisplayName="MemoDock",
                     CFBundleExecutable="MemoDock", CFBundleIdentifier="com.memodock.desktop",
                     CFBundleIconFile="icon.icns", CFBundlePackageType="APPL",
-                    CFBundleInfoDictionaryVersion="6.0", CFBundleShortVersionString=short,
+                    CFBundleInfoDictionaryVersion="6.0", CFBundleShortVersionString=VERSION,
                     CFBundleVersion=build_number, CFBundleGetInfoString=f"MemoDock {VERSION}",
                     LSMinimumSystemVersion="14.0",
                     LSApplicationCategoryType="public.app-category.productivity",

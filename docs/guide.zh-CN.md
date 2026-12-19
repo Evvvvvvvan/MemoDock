@@ -10,35 +10,43 @@
 | 整理几段对话里的项目决定 | [按项目找消息，给每条决定留出处](#项目接力) |
 | 换电脑或备份 | [核对快照和对话ZIP分别能保留什么](#备份与恢复) |
 
-## 安装桌面预览版
+## 安装桌面应用
 
-用能访问这个私有仓库的账号登录GitHub，打开[Preview 5发布页](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.5)。同一台电脑选一个包就够了。如果已经在用记忆坞，请先[备份数据库和附件](#备份与恢复)，再退出旧版。
+用能访问这个私有仓库的账号登录GitHub，打开[MemoDock 0.0.1](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.1)。同一台电脑选一个包就够了。
 
-| 系统 | 推荐下载 | 也可选ZIP |
+**从Preview 5升级时，为什么版本号变小了？** 预览版结束后，版本号从0.x开始。以后找新版，认准GitHub发布页上的 **Latest** 标记。记忆坞目前不会自动更新。安装前请先[备份数据库和附件](#备份与恢复)，把没写完的续聊稿另存一份，再退出旧版。
+
+| 系统 | 免安装 | 其他下载 |
 | --- | --- | --- |
-| 搭载Apple芯片的Mac，macOS 14及以上 | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.5/MemoDock-1.0.0-preview.5-macos-arm64.dmg) | [Mac版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.5/MemoDock-1.0.0-preview.5-macos-arm64.zip) |
-| Windows x64 | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.5/MemoDock-1.0.0-preview.5-windows-x64-setup.exe) | [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.5/MemoDock-1.0.0-preview.5-windows-x64.zip) |
+| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-macos-arm64.dmg) |
+| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64.zip) |
 
-**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令。如果下载的是ZIP，把命令里的文件名换成ZIP的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.5/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
+GitHub自动生成的 **Source code** 只包含源码，想直接运行应用，请选上表里的文件。
 
-- macOS终端用 `shasum -a 256 MemoDock-1.0.0-preview.5-macos-arm64.dmg`
-- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-1.0.0-preview.5-windows-x64-setup.exe).Hash`
+**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
 
-Mac版采用本机临时签名，未经Apple公证。Windows安装程序和应用均未签名。遇到系统拦截时，请勿关闭安全防护。
+- macOS终端用 `shasum -a 256 MemoDock-0.0.1-macos-arm64.zip`
+- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.1-windows-x64.exe).Hash`
 
-- **Mac。** 打开DMG，把 `MemoDock.app` 拖到「应用程序」，再推出磁盘映像。如果下载的是ZIP，解压后把应用移到「应用程序」。升级时替换旧应用，从「应用程序」启动。
-- **Windows安装版。** 用平时的账号运行安装程序，完成后从开始菜单打开MemoDock。以后升级时，用同一个账号运行新版安装包。[查看安装目录和Windows版本](windows-build.md#which-windows-build-do-you-have)。
-- **Windows便携版。** 把整个ZIP解压到新文件夹，保留与 `MemoDock.exe` 同目录的 `Resources`，双击 `MemoDock.exe` 启动。便携版默认也把对话保存在用户目录里。
+Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即使校验值一致，系统也可能拦截首次启动。请保持安全防护开启。
+
+- **Mac应用ZIP。** 解压后打开 `MemoDock.app`。升级时先留一份旧应用，方便回退。把新版放到平时启动记忆坞的位置，替换旧应用，再从这里打开。
+- **Mac磁盘映像。** 打开DMG，把 `MemoDock.app` 拖到「应用程序」，再推出磁盘映像。旧版放在其他目录的话，在原目录替换即可。
+- **Windows单文件EXE。** 双击下载的文件即可运行，无需安装，也不用另下资源文件。升级后记得把快捷方式指向新文件。
+- **Windows安装版。** 用平时的账号运行安装程序，完成后从开始菜单打开MemoDock。如果之前安装过Preview 5，请用同一个账号运行新版安装包，安装程序会沿用原来的目录。[查看安装目录和Windows版本](windows-build.md#which-windows-build-do-you-have)。
+- **Windows便携版ZIP。** 把整个ZIP解压到新文件夹，双击 `MemoDock.exe` 启动。和单文件版一样，便携版默认把对话保存在用户目录里。
 
 首次启动时，记忆坞会自动读取支持的本地历史。如果只想试样例，避免收录个人对话，可以使用没有个人历史的独立系统账号。单独更改归档目录不会改变读取来源。
 
-在「数据与设置 → 常规」核对版本号 `1.0.0-preview.5`。桌面端默认跟随系统首选语言，也可以指定简体中文或英文，重启后生效。程序位置有变动时，请核对[Stdio客户端配置](mcp.md)里的启动路径。
+在「数据与设置 → 常规」确认版本号是 `0.0.1`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
+
+桌面端默认跟随系统首选语言，也可以指定简体中文或英文，重启后生效。程序位置有变动时，请核对[Stdio客户端配置](mcp.md)里的启动路径。
 
 ### 卸载或回到旧版
 
-先退出记忆坞。Mac上把应用移到废纸篓。Windows安装版从「已安装的应用」里卸载，便携版可移除解压出来的文件夹。默认归档目录 `~/.memodock/` 会保留。如果你用 `MEMODOCK_DATA_DIR` 把数据放进了程序目录，请先把数据移到安全的位置。
+先退出记忆坞。Mac上把应用移到废纸篓。Windows单文件版直接移除EXE，安装版从「已安装的应用」里卸载，便携版可移除解压出来的文件夹。默认归档目录 `~/.memodock/` 会保留。如果你用 `MEMODOCK_DATA_DIR` 把数据放进了程序目录，请先把数据移到安全的位置。
 
-想回到旧版时，先备份升级后新增的内容，再用旧版发布页上的校验值核对旧包，按旧版的方式重新安装。换回旧程序不会让数据库回到升级前。旧版可能读不了新库，启动前请先准备独立的数据目录用于[恢复备份](#备份与恢复)。
+早期预览版和各自的校验清单都保留在GitHub上。想回到旧版时，先备份升级后新增的内容，再用旧版发布页上的校验值核对旧包，按旧版的方式重新安装。换回旧程序不会让数据库回到升级前。旧版可能读不了新库，启动前请先准备独立的数据目录用于[恢复备份](#备份与恢复)。
 
 ## 试用离线地图示例
 

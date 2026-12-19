@@ -10,35 +10,43 @@
 | Pick up a project spread across several chats | [Group messages by folder and save decisions with sources](#project-handoff). |
 | Move my archive to another computer | Check [what the two backup formats include](#backup-and-restore). |
 
-## Install the desktop preview
+## Install the desktop app
 
-Sign in to GitHub with access to this private repository and open [Preview 5](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.5). Choose one file for your system. If you already have MemoDock, [back up your archive](#backup-and-restore) and quit the old app before installing.
+Sign in to GitHub with access to this private repository and open [MemoDock 0.0.1](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.1). Choose one file for your system.
 
-| System | Recommended | ZIP alternative |
+**Upgrading from Preview 5?** The 0.x series follows the previews even though the version number looks smaller. For updates, use the release marked **Latest** on GitHub. MemoDock doesn't install updates automatically. [Back up your archive](#backup-and-restore), save any unfinished draft and quit the old app before installing.
+
+| System | Run without an installer | Other downloads |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.5/MemoDock-1.0.0-preview.5-macos-arm64.dmg) | [Mac ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.5/MemoDock-1.0.0-preview.5-macos-arm64.zip) |
-| Windows x64 | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.5/MemoDock-1.0.0-preview.5-windows-x64-setup.exe) | [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.5/MemoDock-1.0.0-preview.5-windows-x64.zip) |
+| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-macos-arm64.dmg) |
+| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64.zip) |
 
-**Check the download before opening it.** Run the command in the download folder. If you chose a ZIP, substitute its filename. Compare the result with the line for that exact file in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.5/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
+Skip GitHub’s **Source code** archives. They contain source files for developers.
 
-- macOS Terminal — `shasum -a 256 MemoDock-1.0.0-preview.5-macos-arm64.dmg`
-- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-1.0.0-preview.5-windows-x64-setup.exe).Hash`
+**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
 
-The Mac app has an ad hoc signature and no Apple notarization. The Windows installer and app are unsigned. If your system blocks them, leave its protections enabled.
+- macOS Terminal — `shasum -a 256 MemoDock-0.0.1-macos-arm64.zip`
+- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.1-windows-x64.exe).Hash`
 
-- **Mac.** Open the DMG, drag `MemoDock.app` into Applications and eject the disk image. With the ZIP, extract it and move the app to Applications. For an upgrade, replace the previous copy. Launch from Applications.
-- **Windows installer.** Run setup as your usual user, then open MemoDock from Start. For an upgrade, run the new installer in the same account. [Windows installation details](windows-build.md#which-windows-build-do-you-have).
-- **Windows ZIP.** Extract the whole archive to a new folder and run `MemoDock.exe`. Keep `Resources` alongside it. A portable app still stores its archive in your user profile by default.
+The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch, even if the checksum matches. Leave its protections enabled.
+
+- **Mac ZIP.** Extract the archive and open `MemoDock.app`. For an upgrade, keep a copy of the old app for rollback. Replace the app at its usual location and launch it from there.
+- **Mac DMG.** Open the image, drag `MemoDock.app` into Applications and eject the image. If you previously kept the app elsewhere, replace it there instead.
+- **Windows standalone EXE.** Double-click the downloaded file. No installer or companion folder is required. After an update, point any shortcuts at the new file.
+- **Windows installer.** Run setup as your usual user, then open MemoDock from Start. If you installed Preview 5, run the new installer under the same account. It reuses your installation folder. [Windows installation details](windows-build.md#which-windows-build-do-you-have).
+- **Windows ZIP.** Extract the whole archive to a new folder and run `MemoDock.exe`. Like the standalone EXE, it stores your archive in your user profile by default.
 
 On first launch MemoDock reads supported local histories automatically. To try the sample without collecting personal chats, use a separate OS account with no personal histories. Changing the archive location alone still leaves the source folders in scope.
 
-Check **Settings &amp; data → General** for `1.0.0-preview.5`. The app follows your system language. Select English or Simplified Chinese and restart MemoDock to override it. If the executable moved, check the path in any [Stdio client configuration](mcp.md).
+Check **Settings &amp; data → General** for `0.0.1` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
+
+The app follows your system language. Select English or Simplified Chinese and restart MemoDock to override it. If the executable moved, check the path in any [Stdio client configuration](mcp.md).
 
 ### Uninstall or go back to an earlier build
 
-Quit MemoDock. On Mac, move the app to the Trash. On Windows, remove the installed copy from **Installed apps** or remove the extracted portable folder. These steps leave the default archive in `~/.memodock/`. If you set `MEMODOCK_DATA_DIR` inside the app folder, move your data somewhere safe first.
+Quit MemoDock. On Mac, move the app to the Trash. On Windows, delete the standalone EXE, remove the installed copy from **Installed apps** or remove the extracted portable folder. These steps leave the default archive in `~/.memodock/`. If you set `MEMODOCK_DATA_DIR` inside the app folder, move your data somewhere safe first.
 
-To go back, keep a backup of any newer work and reinstall the earlier package using its own checksum. Replacing the app doesn't roll back the database. Older builds may be unable to read newer archives. Use a separate data directory for [recovery](#backup-and-restore) before opening the old build.
+Earlier previews and their checksums remain available on GitHub. To go back, keep a backup of any newer work and reinstall the earlier package using its own checksum. Replacing the app doesn't roll back the database. Older builds may be unable to read newer archives. Use a separate data directory for [recovery](#backup-and-restore) before opening the old build.
 
 ## Try Atlas
 

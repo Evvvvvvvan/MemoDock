@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"memodock/desktop/internal/bundle"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -518,6 +519,9 @@ func TestCommandResultNavigation(t *testing.T) {
 }
 
 func mathTestAssets() string {
+	if bundle.Embedded {
+		return "Resources/assets"
+	}
 	if assets := os.Getenv("MEMODOCK_TEST_ASSETS"); assets != "" {
 		return assets
 	}

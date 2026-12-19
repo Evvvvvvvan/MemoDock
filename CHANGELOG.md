@@ -1,3 +1,29 @@
+## MemoDock 0.0.1
+
+**[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64.exe)**
+
+On Apple silicon with macOS 14 or later, extract the ZIP and open `MemoDock.app`. On Windows x64, double-click the EXE. You can also download the [Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-macos-arm64.dmg), [Windows installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64-setup.exe) or [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64.zip). Skip **Source code** unless you plan to build the app yourself.
+
+**Upgrading from Preview 5?** Version `0.0.1` comes next. Follow the **Latest** label for future updates. Earlier preview tags, files and checksums remain available. MemoDock doesn't install updates automatically.
+
+1. [Back up your archive](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.1/docs/guide.md#backup-and-restore), save any unfinished draft and quit MemoDock. [Check the download](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.1/docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/SHA256SUMS.txt).
+2. On Mac, keep a copy of the old app and replace it at its usual location. If you used the Windows installer, run the new installer under the same account to update it in place.
+3. After launch, check **Settings &amp; data → General** for `0.0.1`.
+
+The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch. Keep system protections enabled.
+
+**[Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-macos-arm64.zip) · [Windows单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64.exe)**
+
+搭载Apple芯片、运行macOS 14及以上版本的Mac，解压后打开 `MemoDock.app`。Windows x64用户双击EXE即可运行。也可选择[Mac版DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-macos-arm64.dmg)、[Windows安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64-setup.exe)或[Windows便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64.zip)。请跳过GitHub自动生成的 **Source code**，里面只有源码。
+
+**从Preview 5升级时，版本号会变成 `0.0.1`。** 这是预览版之后的第一版。以后下载新版，认准GitHub上的 **Latest** 标记。旧预览版的标签、下载文件和校验清单都保留了。记忆坞目前不会自动更新。
+
+1. [备份数据库和附件](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.1/docs/guide.zh-CN.md#备份与恢复)，把没写完的续聊稿另存一份，退出记忆坞。按[校验步骤](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.1/docs/guide.zh-CN.md#安装桌面应用)对照[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/SHA256SUMS.txt)核对下载文件。
+2. Mac用户先留一份旧应用，再在原位置替换 `MemoDock.app`。Windows安装版用户用安装Preview 5时的账号运行新版安装包，安装程序会在原目录替换旧程序。
+3. 重新打开后，在「数据与设置 → 常规」确认版本号是 `0.0.1`。
+
+Mac版采用临时签名，未经Apple公证。Windows程序均未签名。系统可能拦截首次启动，请保持安全防护开启。
+
 ## MemoDock 1.0.0 Preview 5
 
 **Choose one download.** On an Apple silicon Mac running macOS 14 or later, open the DMG and drag MemoDock into Applications. On Windows x64, run the setup EXE for your account and launch from Start. Both platforms also have a ZIP. Check **Settings &amp; data → General** for `1.0.0-preview.5`.

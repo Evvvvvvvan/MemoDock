@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"memodock/desktop/internal/bundle"
 	"memodock/desktop/internal/filelock"
 )
 
@@ -78,8 +79,8 @@ func tokenFor(dir string) (string, error) {
 func (s *service) runtime() M {
 	cfg := s.Config()
 	dir := filepath.Dir(s.exe)
-	packaged := filepath.Base(dir) == "MacOS"
-	if runtime.GOOS == "windows" {
+	packaged := bundle.Embedded || filepath.Base(dir) == "MacOS"
+	if runtime.GOOS == "windows" && !bundle.Embedded {
 		st, err := os.Stat(filepath.Join(dir, "Resources", "assets"))
 		packaged = err == nil && st.IsDir()
 	}

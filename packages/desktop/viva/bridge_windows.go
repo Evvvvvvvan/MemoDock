@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"memodock/desktop/internal/bundle"
 	"os"
 	"path/filepath"
 	"strings"
@@ -169,7 +170,7 @@ func panel(kind int, title string) string {
 func mathLayout(assets string, data []byte) []byte {
 	// 便携包的资源可被替换，只运行随包发布的KaTeX 0.16.47。
 	const katexSHA256 = "a29d2961d3146de5949d78ac7c1a9d93ae54955bad22a6db4fbe836e88e8bf48"
-	script, err := os.ReadFile(filepath.Join(assets, "katex.min.js"))
+	script, err := bundle.ReadFile(filepath.Join(assets, "katex.min.js"))
 	if err != nil || fmt.Sprintf("%x", sha256.Sum256(script)) != katexSHA256 {
 		return nil
 	}

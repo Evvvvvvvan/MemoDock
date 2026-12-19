@@ -14,8 +14,10 @@ function Assert-ArchiveDigest([string]$Path) {
     Write-Host "$name SHA-256 OK"
 }
 
-function Invoke-DesktopCheck([string]$Path) {
-    python -B scripts/check-desktop.py $Path --launch
+function Invoke-DesktopCheck([string]$Path, [switch]$Standalone) {
+    $options = @("--launch")
+    if ($Standalone) { $options += "--standalone" }
+    python -B scripts/check-desktop.py $Path @options
     if ($LASTEXITCODE) { throw "Desktop test failed for $Path" }
 }
 
@@ -27,7 +29,7 @@ function Invoke-Setup([string]$Path) {
 $files = @(Get-ChildItem bundle -File -Filter "*-windows-x64.zip")
 if ($files.Count -ne 1) { throw "Expected one Windows package" }
 $zip = $files[0]
-if ($zip.Name -cnotmatch '^MemoDock-(\d+\.\d+\.\d+(?:-preview\.\d+)?)-windows-x64\.zip$') {
+if ($zip.Name -cnotmatch '^MemoDock-(\d+\.\d+\.\d+)-windows-x64\.zip$') {
     throw "Unexpected Windows package name"
 }
 $version = $Matches[1]
@@ -35,12 +37,24 @@ Assert-ArchiveDigest $zip.FullName
 Expand-Archive -LiteralPath $zip.FullName -DestinationPath "Preview build"
 $source = (Resolve-Path "Preview build/MemoDock").Path
 $exe = Get-Item -LiteralPath "$source\MemoDock.exe"
-if ($exe.VersionInfo.ProductName -ne "MemoDock" -or $exe.VersionInfo.ProductVersion -ne $version) {
+if ($exe.VersionInfo.ProductName -ne "MemoDock" -or $exe.VersionInfo.ProductVersion -ne $version -or
+    $exe.VersionInfo.ProductVersionRaw -ne [version]"$version.0") {
     throw "Windows file metadata disagrees with $version"
 }
 Invoke-DesktopCheck $exe.FullName
 
 $bundle = $zip.DirectoryName
+$single = Join-Path $bundle "$($zip.BaseName).exe"
+Assert-ArchiveDigest $single
+# 保留下载文件名，在没有配套资源目录的路径中验证单文件启动。
+$empty = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "MemoDock standalone")
+$standalone = Copy-Item -LiteralPath $single -Destination $empty.FullName -PassThru
+if ((Get-FileHash -LiteralPath $standalone.FullName).Hash -ne (Get-FileHash -LiteralPath $exe.FullName).Hash) {
+    throw "Standalone executable does not match the portable package"
+}
+Invoke-DesktopCheck $standalone.FullName -Standalone
+Write-Host "Standalone OK, $version matches the portable package"
+
 $setup = Join-Path $bundle "$($zip.BaseName)-setup.exe"
 if ($BuildInstaller) {
     $iscc = Join-Path ([Environment]::GetFolderPath("ProgramFilesX86")) "Inno Setup 6\ISCC.exe"
@@ -68,7 +82,8 @@ New-Item -ItemType Directory -Path $profileDir | Out-Null
 $marker = Join-Path $profileDir "retain-me.txt"
 $value = [guid]::NewGuid().ToString()
 Set-Content -LiteralPath $marker -Value $value -NoNewline
-foreach ($stage in @("Install", "Reinstall")) {
+
+function Test-Install([string]$Stage) {
     Invoke-Setup $setup
     if ((Get-ItemProperty -LiteralPath $registration).DisplayVersion -ne $version -or !(Test-Path $shortcut)) {
         throw "Missing installation registration or Start menu shortcut"
@@ -80,14 +95,36 @@ foreach ($stage in @("Install", "Reinstall")) {
         }
     }
     if ((Get-Content -LiteralPath $marker -Raw) -ne $value) { throw "Installation changed user data" }
-    Write-Host "$stage OK, $version matches the portable package"
+    Write-Host "$Stage OK, $version matches the portable package"
 }
-Invoke-DesktopCheck "$install\MemoDock.exe"
-$uninstallers = @(Get-ChildItem -LiteralPath $install -Filter "unins*.exe" -File)
-if ($uninstallers.Count -ne 1) { throw "Expected a single uninstaller" }
-Invoke-Setup $uninstallers[0].FullName
-foreach ($item in @("$install\MemoDock.exe", "$install\Resources", $registration, $shortcut)) {
-    if (Test-Path -LiteralPath $item) { throw "Uninstall left $item" }
+
+function Test-LaunchAndUninstall {
+    Invoke-DesktopCheck "$install\MemoDock.exe"
+    $uninstallers = @(Get-ChildItem -LiteralPath $install -Filter "unins*.exe" -File)
+    if ($uninstallers.Count -ne 1) { throw "Expected a single uninstaller" }
+    Invoke-Setup $uninstallers[0].FullName
+    foreach ($item in @("$install\MemoDock.exe", "$install\Resources", $registration, $shortcut)) {
+        if (Test-Path -LiteralPath $item) { throw "Uninstall left $item" }
+    }
+    if ((Get-Content -LiteralPath $marker -Raw) -ne $value) { throw "Uninstall changed user data" }
+    Write-Host "Uninstall OK, user data preserved"
 }
-if ((Get-Content -LiteralPath $marker -Raw) -ne $value) { throw "Uninstall changed user data" }
-Write-Host "Uninstall OK, user data preserved"
+
+Test-Install "Install"
+Test-Install "Reinstall"
+Test-LaunchAndUninstall
+
+if ($BuildInstaller -and $env:MEMODOCK_PREVIEW_SETUP) {
+    # 固定旧发布包摘要，确保验收覆盖高版本号的真实旧程序。
+    $previous = $env:MEMODOCK_PREVIEW_SETUP
+    if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne '5ee56bc854e7c19769aa8b3102b8e52cb5e08aec62a6bedaf2c1c1b5c16cc963') {
+        throw "Unexpected Preview 5 installer"
+    }
+    Invoke-Setup $previous
+    if ((Get-Item -LiteralPath "$install\MemoDock.exe").VersionInfo.ProductVersion -ne "1.0.0-preview.5" -or
+        (Get-ItemProperty -LiteralPath $registration).DisplayVersion -ne "1.0.0-preview.5") {
+        throw "Preview 5 was not installed"
+    }
+    Test-Install "Upgrade from Preview 5"
+    Test-LaunchAndUninstall
+}

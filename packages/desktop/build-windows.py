@@ -113,22 +113,26 @@ END
 
 
 def build_exe(work, binary):
+    # 发布包与验收程序嵌入同一批资源，临时源码副本避免污染开发目录。
+    source = work / "viva"
+    shutil.copytree(VIVA, source)
+    shutil.copytree(binary.parent / "Resources", source / "internal/bundle/Resources")
     env = os.environ.copy()
     env.update(GOOS="windows", GOARCH="amd64", CGO_ENABLED="1", CC=f"zig cc -target {TARGET}",
                CXX=f"zig c++ -target {TARGET}", CGO_CFLAGS=f'-Os "-I{work}"', CGO_LDFLAGS=f'"-L{work}"')
     # Zig 0.15.2忽略Go传给外部链接器的-mwindows，需要显式指定GUI子系统。
     flags = f"-H=windowsgui -s -w -X memodock/desktop/backend.version={VERSION} " \
             f"'-extldflags=-Wl,--subsystem,windows \"{work}/MemoDock.res\"'"
-    subprocess.run(["go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
+    subprocess.run(["go", "build", "-tags=memodock_bundle", "-mod=readonly", "-trimpath", "-buildvcs=false",
                     "-ldflags=" + flags, "-o", binary, "."],
-                   cwd=VIVA, env=env, check=True)
+                   cwd=source, env=env, check=True)
     # 验收程序使用同一套编译器和SQLite库，单独交给Windows运行器，不能放进发行包。
     if tests := os.environ.get("MEMODOCK_WINDOWS_TEST_DIR"):
         directory = Path(tests).resolve()
         directory.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["go", "test", "-c", "-mod=readonly", "-trimpath", "-buildvcs=false",
+        subprocess.run(["go", "test", "-c", "-tags=memodock_bundle", "-mod=readonly", "-trimpath", "-buildvcs=false",
                         "-o", str(directory) + os.sep, ".", "./backend", "./internal/filelock"],
-                       cwd=VIVA, env=env, check=True)
+                       cwd=source, env=env, check=True)
     kind = subprocess.check_output(["file", "-b", binary], text=True)
     imports = subprocess.check_output(["objdump", "-p", binary], text=True)
     if "PE32+" not in kind or "x86-64" not in kind or "GUI" not in kind or "sqlite3.dll" in imports.lower():
@@ -178,8 +182,9 @@ def package():
         copy_assets(resources)
         build_resources(work)
         build_sqlite(work)
-        build_exe(work, app / "MemoDock.exe")
         copy_licenses(work, resources / "licenses")
+        binary = app / "MemoDock.exe"
+        build_exe(work, binary)
         # 只有完整且能通过校验的压缩包才会替换上一次构建。
         archive = work / OUTPUT.name
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as files:
@@ -189,8 +194,10 @@ def package():
         with zipfile.ZipFile(archive) as files:
             if files.testzip() is not None:
                 raise SystemExit("Windows压缩包校验失败")
+        # 单文件版直接使用刚写入 ZIP 的程序，安装器也从该 ZIP 提取。
+        binary.replace(OUTPUT.with_suffix(".exe"))
         archive.replace(OUTPUT)
-    print(OUTPUT)
+    print(OUTPUT, OUTPUT.with_suffix(".exe"))
 
 
 if __name__ == "__main__":

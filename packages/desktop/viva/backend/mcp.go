@@ -25,6 +25,7 @@ var contract = sync.OnceValue(func() map[string]M {
 	if err := json.Unmarshal(schema, &meta); err != nil {
 		panic(err)
 	}
+	obj(meta["initialize"]["serverInfo"])["version"] = version
 	return meta
 })
 

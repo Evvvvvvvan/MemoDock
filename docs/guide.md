@@ -12,41 +12,54 @@
 
 ## Install the desktop app
 
-Sign in to GitHub with access to this private repository and open [MemoDock 0.0.1](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.1). Choose one file for your system.
+Open [MemoDock 0.0.2](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.2) and choose one file for your system. Downloads are public. You don’t need a GitHub account.
 
-**Upgrading from Preview 5?** The 0.x series follows the previews even though the version number looks smaller. For updates, use the release marked **Latest** on GitHub. MemoDock doesn't install updates automatically. [Back up your archive](#backup-and-restore), save any unfinished draft and quit the old app before installing.
+**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.2 once. For future releases, [update from settings](#update-memodock).
 
 | System | Run without an installer | Other downloads |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-macos-arm64.dmg) |
-| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64.zip) |
+| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-macos-arm64.dmg) |
+| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-windows-x64.zip) |
 
 Skip GitHub’s **Source code** archives. They contain source files for developers.
 
-**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
+**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
 
-- macOS Terminal — `shasum -a 256 MemoDock-0.0.1-macos-arm64.zip`
-- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.1-windows-x64.exe).Hash`
+- macOS Terminal — `shasum -a 256 MemoDock-0.0.2-macos-arm64.zip`
+- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.2-windows-x64.exe).Hash`
 
 The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch, even if the checksum matches. Leave its protections enabled.
 
+If macOS only warns that it cannot verify the developer, check the source and SHA-256 first. If you trust the app, try opening it once, then choose **System Settings → Privacy &amp; Security → Open Anyway** for MemoDock. Stop if the checksum differs or macOS reports damage or malware. [Apple’s instructions](https://support.apple.com/en-us/102445)
+
 - **Mac ZIP.** Extract the archive and open `MemoDock.app`. For an upgrade, keep a copy of the old app for rollback. Replace the app at its usual location and launch it from there.
 - **Mac DMG.** Open the image, drag `MemoDock.app` into Applications and eject the image. If you previously kept the app elsewhere, replace it there instead.
-- **Windows standalone EXE.** Double-click the downloaded file. No installer or companion folder is required. After an update, point any shortcuts at the new file.
-- **Windows installer.** Run setup as your usual user, then open MemoDock from Start. If you installed Preview 5, run the new installer under the same account. It reuses your installation folder. [Windows installation details](windows-build.md#which-windows-build-do-you-have).
+- **Windows standalone EXE.** Double-click the downloaded file. No installer or companion folder is required. If you move or rename the file, update your shortcuts.
+- **Windows installer.** Run setup as your usual user, then open MemoDock from Start. To upgrade an installed copy manually, use the same Windows account so setup reuses your folder. [Windows installation details](windows-build.md#which-windows-build-do-you-have).
 - **Windows ZIP.** Extract the whole archive to a new folder and run `MemoDock.exe`. Like the standalone EXE, it stores your archive in your user profile by default.
 
 On first launch MemoDock reads supported local histories automatically. To try the sample without collecting personal chats, use a separate OS account with no personal histories. Changing the archive location alone still leaves the source folders in scope.
 
-Check **Settings &amp; data → General** for `0.0.1` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
+Check **Settings &amp; data → General** for `0.0.2` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
 
 The app follows your system language. Select English or Simplified Chinese and restart MemoDock to override it. If the executable moved, check the path in any [Stdio client configuration](mcp.md).
+
+### Update MemoDock
+
+1. Open **Settings &amp; data → General → Check for updates**. MemoDock requests the public release marked **Latest** on GitHub. This check requires no login and sends no chats, attachments or project paths.
+2. Save any unfinished drafts outside MemoDock. Wait for imports and syncs to finish. Close other programs using the executable, including active Stdio sessions. Run the app from a writable location. On Mac, copy it out of the mounted DMG first.
+3. Select **Update and restart** and stay on the page. MemoDock checks the package size and SHA-256 against GitHub, then saves a database snapshot, stored attachments and existing settings in `backups` under the [data directory](#backup-and-restore). It keeps these backups after a successful update.
+4. Once MemoDock reopens, check the running version in **General**. If the new app fails its startup check, MemoDock restores the previous app and starts it again. The current database stays in place. Keep the backup if you need to recover data separately.
+
+Keep each upgrade’s `.db` file and matching `.files` folder together. The folder contains saved attachments and settings. Unsaved edits and files missing from the archive are outside the backup.
+
+If GitHub limits access, try again later or use **Release notes** to download the package manually. MemoDock updates its own desktop app. Your external clients and command-line tools have separate updates.
 
 ### Uninstall or go back to an earlier build
 
 Quit MemoDock. On Mac, move the app to the Trash. On Windows, delete the standalone EXE, remove the installed copy from **Installed apps** or remove the extracted portable folder. These steps leave the default archive in `~/.memodock/`. If you set `MEMODOCK_DATA_DIR` inside the app folder, move your data somewhere safe first.
 
-Earlier previews and their checksums remain available on GitHub. To go back, keep a backup of any newer work and reinstall the earlier package using its own checksum. Replacing the app doesn't roll back the database. Older builds may be unable to read newer archives. Use a separate data directory for [recovery](#backup-and-restore) before opening the old build.
+To go back, keep a backup of any newer work and reinstall the earlier package using its own checksum. Replacing the app doesn't roll back the database. Older builds may be unable to read newer archives. Use a separate data directory for [recovery](#backup-and-restore) before opening the old build.
 
 ## Try Atlas
 

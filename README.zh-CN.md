@@ -10,8 +10,8 @@
 
 <p align="center">
   <a href="README.md">English</a> · 简体中文 &nbsp; / &nbsp;
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-macos-arm64.zip">Mac应用ZIP</a> ·
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64.exe">Windows单文件EXE</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-macos-arm64.zip">Mac应用ZIP</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-windows-x64.exe">Windows单文件EXE</a> ·
   <a href="docs/guide.zh-CN.md">使用指南</a> ·
   <a href="docs/mcp.md">MCP接入</a>
 </p>
@@ -19,6 +19,8 @@
 在Antigravity里改到一半，额度用完了。你用Codex打开同一个项目，代码还在，可刚才试过哪些办法、为什么这么改、还有哪一步没测，都留在上一段对话里。
 
 **记忆坞把这些对话收在本机。** 找到原来的问答，可以先看一遍Codex会收到哪些内容，再导入整段正文。也可以只挑几条，写清下一步，交给另一个AI。过一阵子想查当初怎么定的，还能从项目记忆或附件回到原文。归档和检索免费，不用注册记忆坞账号，也不用安装模型。
+
+**0.0.2新功能** · Mac和Windows都能[在设置里检查更新](docs/guide.zh-CN.md#在应用内升级)。如果新版无法启动，记忆坞会重新打开旧版。[从0.0.1升级](#下载安装)
 
 ## 在Antigravity停下，换Codex接着做
 
@@ -116,16 +118,18 @@ Mac版通过本机Codex的实验性协议导入。在Windows上，先用Codex创
 
 ## 下载安装
 
-[MemoDock 0.0.1](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.1) 比Preview 5新。用能访问这个私有仓库的账号登录GitHub，从下表选一个文件。请跳过GitHub自动生成的 **Source code**，里面只有源码。
+[MemoDock 0.0.2](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.2) 可直接下载，无需登录GitHub。从下表选一个文件即可。请跳过GitHub自动生成的 **Source code**，里面只有源码。
 
 | 系统 | 免安装 | 其他下载 |
 | --- | --- | --- |
-| 搭载Apple芯片的Mac，macOS 14及以上 | 解压[Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-macos-arm64.zip)，打开 `MemoDock.app`。 | 打开[DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-macos-arm64.dmg)，把MemoDock拖到「应用程序」。 |
-| Windows x64 | 下载[单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64.exe)，双击运行。 | 想从开始菜单启动，可选[安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64-setup.exe)。也可下载[便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64.zip)。 |
+| 搭载Apple芯片的Mac，macOS 14及以上 | 解压[Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-macos-arm64.zip)，打开 `MemoDock.app`。 | 打开[DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-macos-arm64.dmg)，把MemoDock拖到「应用程序」。 |
+| Windows x64 | 下载[单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-windows-x64.exe)，双击运行。 | 想从开始菜单启动，可选[安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-windows-x64-setup.exe)。也可下载[便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-windows-x64.zip)。 |
 
-打开前请按[校验步骤](docs/guide.zh-CN.md#安装桌面应用)对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/SHA256SUMS.txt)核对文件。Mac版采用临时签名，未经Apple公证。Windows程序均未签名。系统可能会拦截首次启动，请保持安全防护开启。
+打开前请按[校验步骤](docs/guide.zh-CN.md#安装桌面应用)对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/SHA256SUMS.txt)核对文件。Mac版采用临时签名，未经Apple公证。Windows程序均未签名。系统可能会拦截首次启动，请保持安全防护开启。
 
-记忆坞目前不会自动更新。升级前先[备份数据库和附件](docs/guide.zh-CN.md#备份与恢复)，再退出旧版。Mac用户在原位置替换应用，Windows安装版用户用原来的账号运行安装包。重新打开后，在「数据与设置 → 常规」确认版本号是 `0.0.1`。
+**还在用0.0.1？** 这个版本没有更新按钮。先[备份数据库和附件](docs/guide.zh-CN.md#备份与恢复)，另存没写完的稿子，退出记忆坞，再用上面的下载链接手动换到新版。
+
+**下次升级**，打开「数据与设置 → 常规」，点「检查更新」。有新版时，点「升级并重启」。记忆坞会校验下载文件、在本机备份归档，再替换程序。如果新版启动失败，会自动重新打开旧版，保留当前数据库。[Mac首次打开](docs/guide.zh-CN.md#安装桌面应用) · [升级和回退](docs/guide.zh-CN.md#在应用内升级)
 
 桌面端默认跟随系统首选语言。在「数据与设置」里可以选简体中文或英文，重启后生效。两个平台都可以离线排版公式，例如把 `$x^2$` 显示为x²，同一段里的变量 `$HOME` 和金额 `$19` 保留原样。公式解析失败时显示原文。
 
@@ -133,6 +137,7 @@ Mac版通过本机Codex的实验性协议导入。在Windows上，先用Codex创
 
 - **本机归档。** 首次启动默认自动同步支持的本地来源，可在「本地同步」调整来源和间隔。对话、索引和附件默认存在 `~/.memodock/`。补下载图片时会访问图片来源站点。
 - **交给其他工具的内容。** 自动遮盖可能有遗漏，整段导入前请点「核对正文」检查。你在Codex里继续提问时，历史正文可能随问题发给模型。续聊稿一旦填入网页，网页就能读到里面的内容。
+- **检查更新。** 只有点击检查时才向GitHub查询公开的最新版本。检查更新不会上传对话或附件。
 - **客户端权限。** 浏览器访问本机服务需要配对。开启「严格配对」后，其他本机HTTP客户端也要提供令牌。只给可信客户端接入MCP，指定项目后，其他检索工具仍能查整个归档库。
 - **备份。** 数据库快照保存项目关联、进度和记忆。完整对话ZIP带上已归档的附件原件。两类内容都要留时，请[分别备份](docs/guide.zh-CN.md#备份与恢复)。
 

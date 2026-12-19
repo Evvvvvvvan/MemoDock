@@ -11,7 +11,7 @@ import time
 from urllib.parse import urlencode
 
 
-def verify_handoff(port):
+def verify_handoff(port, seed=True):
     # 在刚启动的临时实例里跑通归档、搜索、原文和续聊，避免只测到独立的测试程序。
     def request(path, params=None, body=None, binary=False):
         if params:
@@ -31,9 +31,10 @@ def verify_handoff(port):
     fixture = (Path(__file__).resolve().parents[1] / "docs/examples/atlas-zh.json").read_bytes()
     source = json.loads(fixture)["conversations"][0]["messages"]
     file = source[2]["attachments"][0]
-    for action in ("imported", "updated"):
-        if request("import", body=fixture)["summary"][action] != 1:
-            raise RuntimeError(f"Expected one Atlas conversation {action}")
+    if seed:
+        for action in ("imported", "updated"):
+            if request("import", body=fixture)["summary"][action] != 1:
+                raise RuntimeError(f"Expected one Atlas conversation {action}")
     result = request("search", {"q": file["filename"]})
     if result["total"] != 1 or result["items"][0]["matchedField"] != "attachment":
         raise RuntimeError("File name did not match the Atlas attachment")
@@ -58,7 +59,8 @@ def verify_handoff(port):
     if (goal not in draft or any(m["content"] in draft for m in source[:2])
             or not 0 <= draft.find(source[2]["content"]) < draft.find(source[3]["content"])):
         raise RuntimeError("Draft selection, order or goal changed")
-    print("Atlas OK, import and reuse, search, source #3, attachment bytes, selected draft #3-4")
+    action = "import and reuse" if seed else "retained without reimport"
+    print(f"Atlas OK, {action}, search, source #3, attachment bytes, selected draft #3-4")
 
 
 def wait_for_main_window(app, timeout):

@@ -41,6 +41,7 @@ type adminSettings struct {
 	auth         adminAuth
 	plan         adminPlan
 	port, tab    string
+	upgrade      updateUI
 }
 
 func (m *model) loadAdminSettings() {
@@ -95,7 +96,8 @@ func (m *model) settingsPage() {
 		busy := a.busy != ""
 		adminGroup(tr("外观与启动"), func() {
 			if m.service.Version != "" {
-				adminHint("MemoDock " + m.service.Version)
+				m.updateLine()
+				divider()
 			}
 			adminLine(func() {
 				adminCaption(tr("界面语言"), tr("重新打开应用后生效。"))

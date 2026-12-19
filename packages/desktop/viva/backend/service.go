@@ -419,7 +419,12 @@ func (s *service) syncAgents(agent string) (M, error) {
 	return run.summary, run.err
 }
 func (s *service) schedule() {
-	boot := time.NewTimer(1200 * time.Millisecond)
+	delay := 1200 * time.Millisecond
+	// 升级时先让新窗口和服务通过启动检查，避免在回退观察期内主动同步。
+	if os.Getenv("MEMODOCK_UPDATE_STATUS") == "probe" {
+		delay = 15 * time.Second
+	}
+	boot := time.NewTimer(delay)
 	defer boot.Stop()
 	var timer *time.Ticker
 	defer func() {

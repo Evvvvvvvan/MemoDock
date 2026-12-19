@@ -2,6 +2,8 @@ package main
 
 // 词条只用于界面和内置提示，不翻译用户的标题、消息和文件名。
 var englishText = map[string]string{
+	"已启动新版本":         "Started version",
+	"升级未完成，已重新打开原版本": "Update failed. Your previous version has reopened.",
 	"豆包":     "Doubao",
 	"通义千问":   "Qwen",
 	"腾讯元宝":   "Yuanbao",
@@ -805,4 +807,25 @@ var englishText = map[string]string{
 	"Codex 会话已变更或不完整，请先检查已有记录":                        "The Codex chat changed or is incomplete. Check the existing record first.",
 	"无法识别原会话的创建时间":                                    "The original chat has an invalid creation date.",
 	"Codex 中已存在归档记录，请先检查归档会话":                         "This chat was archived in Codex. Check your archived chats first.",
+
+	"检查更新":    "Check for updates",
+	"正在检查更新…": "Checking for updates…",
+	"已是最新版本":  "You’re up to date.",
+	"仅在点击时查询GitHub公开发布的版本，无需登录。": "Check GitHub releases on demand. No sign-in required.",
+	"新版本 %s · %s。升级时请停留在此页。":     "Version %s · %s. Stay on this page to update.",
+	"发布页":     "Release notes",
+	"无法打开发布页": "Couldn’t open the release page.",
+	"升级并重启":   "Update and restart",
+	"请等待同步或写入完成再升级。": "Wait for syncing or saving to finish before updating.",
+	"重启前请复制并另存手写内容。": "Copy and save your edits before restarting.",
+	"复制手写内容":         "Copy edits",
+	"已另存手写内容？":       "Have you saved your edits?",
+	"重启后未保存的编辑会丢失。请确认已另存，或取消并复制手写内容。": "Restarting discards unsaved edits. Confirm you’ve saved a copy, or cancel and copy your edits first.",
+	"正在下载并校验，完成后自动重启…":                "Downloading and verifying. MemoDock will restart automatically…",
+	"操作状态已变化，未重启。请确认后重试。":             "Activity changed. MemoDock didn’t restart. Review your work and try again.",
+	"GitHub访问受限，请稍后重试或从发布页下载。":        "GitHub access is limited. Try again later or download from the release page.",
+	"无法连接GitHub，请检查网络后重试。":            "Can’t connect to GitHub. Check your connection and try again.",
+	"更新校验未通过，当前版本未更改。":                "Verification failed. Your current version is unchanged.",
+	"无法写入应用目录，请从发布页手动升级。":             "The app folder isn’t writable. Update manually from the release page.",
+	"更新失败，请重试或从发布页下载。":                "Update failed. Try again or download from the release page.",
 }

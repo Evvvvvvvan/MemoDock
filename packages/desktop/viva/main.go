@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"memodock/desktop/backend"
 	"memodock/desktop/internal/filelock"
+	"memodock/desktop/internal/update"
 	"net/http"
 	"os"
 	"os/signal"
@@ -47,7 +48,7 @@ func main() {
 			return
 		}
 		fmt.Fprintln(os.Stderr, err)
-		if len(os.Args) < 2 || (os.Args[1] != "--stdio" && filepath.Base(os.Args[1]) != "index.cjs") {
+		if os.Getenv("MEMODOCK_UPDATE_STATUS") == "" && (len(os.Args) < 2 || (os.Args[1] != "--stdio" && os.Args[1] != update.Mode && filepath.Base(os.Args[1]) != "index.cjs")) {
 			alert(err.Error())
 		}
 		os.Exit(1)
@@ -82,6 +83,24 @@ func run() error {
 	}
 	if stdioMode(os.Args, resources) {
 		return backend.Stdio(dir, exe, os.Stdin, os.Stdout)
+	}
+	if len(os.Args) == 2 && os.Args[1] == update.Mode {
+		return update.Apply(exe, dir, os.Stdin)
+	}
+	updateStatus := os.Getenv("MEMODOCK_UPDATE_STATUS")
+	if runtime.GOOS == "windows" && updateStatus != "" {
+		go update.CleanupAssistant(exe)
+	}
+	if updateStatus == "" {
+		guard, err := filelock.Open(filepath.Join(dir, "update.lock"))
+		if err != nil {
+			return err
+		}
+		available, err := filelock.Try(guard)
+		guard.Close()
+		if err != nil || !available {
+			return err
+		}
 	}
 	lock, err := filelock.Open(filepath.Join(dir, "desktop.lock"))
 	if err != nil {
@@ -189,6 +208,31 @@ func run() error {
 			return err
 		}
 		m.fail(layoutErr)
+		if updateStatus != "" {
+			go func() {
+				select {
+				case <-ctx.Done():
+					return
+				case <-m.connected:
+					m.post(func() {
+						if updateStatus == "probe" {
+							file, err := os.OpenFile(update.ReadyPath(dir, os.Getpid()), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+							if err == nil {
+								_, err = file.WriteString(m.service.Version)
+								err = errors.Join(err, file.Close())
+							}
+							if err != nil {
+								application.Quit()
+								return
+							}
+							m.notice(tr("已启动新版本") + " " + m.service.Version)
+						} else {
+							m.notice(tr("升级未完成，已重新打开原版本"))
+						}
+					})
+				}
+			}()
+		}
 		go func() {
 			if preview {
 				msg, err := waitReady()
@@ -200,7 +244,9 @@ func run() error {
 						if errors.Is(err, context.Canceled) {
 							return
 						}
-						alert(err.Error())
+						if updateStatus == "" {
+							alert(err.Error())
+						}
 						application.Quit()
 					}
 				})

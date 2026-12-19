@@ -46,9 +46,19 @@ jobs:
           if [[ "$RUNNER_OS" == 'Windows' ]]; then python_cmd=python; fi
           test "$("$python_cmd" -B scripts/release.py check)" = "$TAG"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "MemoDock-${TAG#v}-$PLATFORM*" --pattern SHA256SUMS.txt --dir bundle
+          if [[ -f scripts/check-upgrade.py ]]; then
+            "$python_cmd" -B scripts/check-upgrade.py --download "$RUNNER_TEMP/baseline"
+          fi
       - name: Verify Mac image and run the downloaded app
         if: runner.os == 'macOS'
         run: python3 -B scripts/release.py check-mac bundle
       - name: Verify downloaded Windows app and installer
         if: runner.os == 'Windows'
         run: ./scripts/check-windows.ps1
+      - name: Verify rollback and upgrade with the published download
+        if: hashFiles('scripts/check-upgrade.py') != ''
+        shell: bash
+        run: |
+          python_cmd=python3
+          if [[ "$RUNNER_OS" == 'Windows' ]]; then python_cmd=python; fi
+          "$python_cmd" -B scripts/check-upgrade.py bundle "$RUNNER_TEMP/baseline"

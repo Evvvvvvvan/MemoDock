@@ -114,17 +114,17 @@ Test-Install "Install"
 Test-Install "Reinstall"
 Test-LaunchAndUninstall
 
-if ($BuildInstaller -and $env:MEMODOCK_PREVIEW_SETUP) {
+if ($BuildInstaller -and $env:MEMODOCK_BASELINE_SETUP) {
     # 固定旧发布包摘要，确保验收覆盖高版本号的真实旧程序。
-    $previous = $env:MEMODOCK_PREVIEW_SETUP
-    if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne '5ee56bc854e7c19769aa8b3102b8e52cb5e08aec62a6bedaf2c1c1b5c16cc963') {
-        throw "Unexpected Preview 5 installer"
+    $previous = $env:MEMODOCK_BASELINE_SETUP
+    if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne '63514f377db47e305d0048614e2eaf3e7cddffaa87f7eba283b972f0a39f318d') {
+        throw "Unexpected 0.0.1 installer"
     }
     Invoke-Setup $previous
-    if ((Get-Item -LiteralPath "$install\MemoDock.exe").VersionInfo.ProductVersion -ne "1.0.0-preview.5" -or
-        (Get-ItemProperty -LiteralPath $registration).DisplayVersion -ne "1.0.0-preview.5") {
-        throw "Preview 5 was not installed"
+    if ((Get-Item -LiteralPath "$install\MemoDock.exe").VersionInfo.ProductVersion -ne "0.0.1" -or
+        (Get-ItemProperty -LiteralPath $registration).DisplayVersion -ne "0.0.1") {
+        throw "0.0.1 was not installed"
     }
-    Test-Install "Upgrade from Preview 5"
+    Test-Install "Upgrade from 0.0.1"
     Test-LaunchAndUninstall
 }

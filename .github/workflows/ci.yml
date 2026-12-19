@@ -63,6 +63,15 @@ jobs:
           cd packages/desktop/release/viva
           shasum -a 256 MemoDock-*.dmg MemoDock-*.zip MemoDock-*.exe | LC_ALL=C sort -k2 > SHA256SUMS.txt
           shasum -a 256 -c SHA256SUMS.txt
+      - name: Download the previous Mac release for upgrade testing
+        id: mac_baseline
+        if: github.event_name != 'pull_request' && github.repository == 'Evvvvvvvan/MemoDock' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/windows-parity')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/check-upgrade.py --download "$RUNNER_TEMP/baseline"
+      - name: Verify automatic Mac rollback and upgrade
+        if: steps.mac_baseline.outcome == 'success'
+        run: python3 -B scripts/check-upgrade.py packages/desktop/release/viva "$RUNNER_TEMP/baseline"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-builds
@@ -96,15 +105,20 @@ jobs:
         with:
           name: windows-tests
           path: tests-bin
-      - name: Download the original Preview 5 installer for upgrade testing
+      - name: Download the original 0.0.1 installer for upgrade testing
+        id: windows_baseline
         if: github.event_name != 'pull_request' && github.repository == 'Evvvvvvvan/MemoDock' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/windows-parity')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $filename = 'MemoDock-1.0.0-preview.5-windows-x64-setup.exe'
-          gh release download v1.0.0-preview.5 --repo "$env:GITHUB_REPOSITORY" --pattern $filename --dir "$env:RUNNER_TEMP"
+          $filename = 'MemoDock-0.0.1-windows-x64-setup.exe'
+          gh release download v0.0.1 --repo "$env:GITHUB_REPOSITORY" --pattern $filename --dir "$env:RUNNER_TEMP"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "MEMODOCK_PREVIEW_SETUP=$env:RUNNER_TEMP\$filename" >> $env:GITHUB_ENV
+          "MEMODOCK_BASELINE_SETUP=$env:RUNNER_TEMP\$filename" >> $env:GITHUB_ENV
+          python -B scripts/check-upgrade.py --download "$env:RUNNER_TEMP\baseline"
+      - name: Verify automatic Windows rollback and upgrade
+        if: steps.windows_baseline.outcome == 'success'
+        run: python -B scripts/check-upgrade.py bundle "$env:RUNNER_TEMP\baseline"
       - name: Verify portable app, install, reinstall, upgrade and uninstall with data retention
         run: ./scripts/check-windows.ps1 -BuildInstaller
       - name: Exercise the packaged math renderer, navigation, drafts and Windows controls
@@ -114,7 +128,7 @@ jobs:
           ./tests-bin/filelock.test.exe '-test.v'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $cases = @(
-            'TestWindowsEmbeddedResources', 'TestOfflineMathLayout', 'TestReaderFormulaBoundaries', 'TestReaderFormulaAndLinks',
+            'TestUpdateSettings', 'TestUpdateRestartGuard', 'TestWindowsEmbeddedResources', 'TestOfflineMathLayout', 'TestReaderFormulaBoundaries', 'TestReaderFormulaAndLinks',
             'TestDesktopLanguage', 'TestArchiveLayoutFile', 'TestArchivePreview',
             'TestSyncKeepsEditedDraft', 'TestDraftChangesNeedReview', 'TestReopenTransfer',
             'TestTransferScope', 'TestCommandResultNavigation', 'TestCommandPreview',
@@ -164,7 +178,7 @@ jobs:
           retention-days: 7
 
   publish:
-    if: github.ref == 'refs/heads/main' && github.repository == 'Evvvvvvvan/MemoDock' && github.event.repository.private && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.repository == 'Evvvvvvvan/MemoDock' && github.event.repository.id == 1501914848 && github.event_name != 'pull_request'
     needs: [desktop, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10

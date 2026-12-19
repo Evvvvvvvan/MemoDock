@@ -4,32 +4,27 @@
 
 ## Which Windows build do you have?
 
-For Windows x64, download the [standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64.exe) to run MemoDock without installing it. The single file contains the same executable as the Windows ZIP. GitHub’s **Source code** archives are for developers.
+For Windows x64, download the [standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-windows-x64.exe) to run MemoDock without installing it. The single file contains the same executable as the Windows ZIP. GitHub’s **Source code** archives are for developers.
 
-| Windows build | Continue in Codex | Read formulas |
-| --- | --- | --- |
-| [0.0.1](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.1) | Review a chat, import it into Codex or edit a handoff draft. The standalone EXE works without a separate resources folder. | Renders supported formulas offline. Keeps source text for unsupported expressions. |
-| [Preview 1](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.1) | Choose **Handoff draft → Copy draft** and paste it into Codex. | Shows the original formula text. |
-| [Preview 2](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.2) | Import a chat directly into a local Codex sessions folder, or use a draft. | Formats supported formulas offline. Falls back to the original text. |
-| [Preview 3](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.3) | Review masked messages before import. Keep draft edits when a chat syncs or you change options. | Recognizes formulas next to prices and shell variables. Skips code spans and fenced blocks. |
-| [Preview 4](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.4) | Keeps the selected project folder across syncs. Fixes a crash when picking individual messages after editing and syncing. | Same offline formula support as Preview 3. |
-| [Preview 5](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.5) | Updates the suggested project folder on sync unless you picked one yourself. Keeps your edited draft when a sync moves the chat off the current page. | Same offline formula support as Preview 3. |
-
-The 0.x series follows Preview 5. The release marked **Latest** on GitHub is the current build, even though the preview numbers look higher. Check **Settings &amp; data → General** for `0.0.1`. Previews 1–4 shared a ZIP filename, so use the checksum from the matching release to identify an older download.
+Open **Settings &amp; data → General** to check the running version. The EXE filename and the version in Windows Installed apps can still reflect an older download after an in-app update.
 
 ### Install or update
 
-MemoDock doesn't install updates automatically. If you used the Preview 5 installer, run the new installer under the same account to replace the old executable in place. If you used a ZIP, check the path in your shortcut after updating.
+**On 0.0.1**, install [MemoDock 0.0.2](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.2) manually using the table below. Version 0.0.1 has no update button.
 
-1. [Back up the archive](guide.md#backup-and-restore) and quit MemoDock before an upgrade. Open [MemoDock 0.0.1](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.1) with a GitHub account that can read this private repository.
+**For subsequent updates**, choose **Settings &amp; data → General → Check for updates** and then **Update and restart**. No GitHub sign-in is needed. Close active Stdio sessions and other programs using this EXE first. All three editions update the running EXE in place, so the folder must be writable. The app keeps local backups and reopens the previous build if the new one fails its startup check. [How updates and rollback work](guide.md#update-memodock)
+
+### Manual installation
+
+1. [Back up the archive](guide.md#backup-and-restore), save any unfinished draft elsewhere and quit MemoDock before replacing an older copy.
 2. Choose a file below and [compare the SHA-256](guide.md#install-the-desktop-app) with `SHA256SUMS.txt` from that release. The installer and app are unsigned. Leave Windows protections enabled if the download is blocked.
 3. Choose how to run MemoDock.
 
-| Download | First install | Next update |
+| Download | First install | Manual upgrade |
 | --- | --- | --- |
-| [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64.exe) | Double-click the file. No companion folder is required. | Quit MemoDock, open the new EXE and update your shortcuts and Stdio client paths. |
-| [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64-setup.exe) | Run setup as your usual user. It defaults to `%LOCALAPPDATA%\Programs\MemoDock` and adds a Start menu shortcut. | Quit the app and run the new installer under the same account. Setup reuses the previous installation folder. |
-| [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.1/MemoDock-0.0.1-windows-x64.zip) | Extract the whole ZIP and run `MemoDock.exe`. | Extract the new version into a separate folder. Update any shortcuts and Stdio client paths. |
+| [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-windows-x64.exe) | Double-click the file. No companion folder is required. | Quit MemoDock, open the new EXE and update your shortcuts and Stdio client paths. |
+| [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-windows-x64-setup.exe) | Run setup as your usual user. It defaults to `%LOCALAPPDATA%\Programs\MemoDock` and adds a Start menu shortcut. | Quit the app and run the new installer under the same account. Setup reuses the previous installation folder. |
+| [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-windows-x64.zip) | Extract the whole ZIP and run `MemoDock.exe`. | Extract the new version into a separate folder. Update any shortcuts and Stdio client paths. |
 
 All three editions use `%USERPROFILE%\.memodock` by default. Setup leaves older portable copies in place. If you switch from the ZIP or standalone EXE to setup, launch from Start and check the version before retiring the old copy. Keep one copy running at a time.
 
@@ -38,11 +33,11 @@ To uninstall, quit MemoDock. Delete the standalone EXE, remove the installed cop
 ### Direct Codex import
 
 1. Create a local session in Codex first. MemoDock looks for `%CODEX_HOME%\sessions` if `CODEX_HOME` is set, otherwise `%USERPROFILE%\.codex\sessions`. Use a fixed local drive. The session store needs hard-link support, such as NTFS. Avoid network paths, junctions and symbolic links in the session and project paths.
-2. In MemoDock, open the archived chat and select **Import &amp; continue → Import chat → Codex**. Choose the same working folder you plan to open in Codex. In Preview 3 or later, click **Review messages** to check the masked text, up to eight messages per page. In Preview 2, check the original conversation. The small panel shows only the latest exchange. [Check what transfers](guide.md#import-chat).
+2. In MemoDock, open the archived chat and select **Import &amp; continue → Import chat → Codex**. Choose the same working folder you plan to open in Codex. Click **Review messages** to check the masked text, up to eight messages per page. The small panel shows only the latest exchange. [Check what transfers](guide.md#import-chat).
 3. Confirm the import. MemoDock writes a local JSONL session and reads it back to check the history. If the source chat, masked text and project folder match, it can reuse a previous import, including a session you've since continued in Codex. It leaves the Codex database and settings alone. This step runs offline without launching Codex or asking the model a question.
 4. Choose **Open in Codex**. If the `codex://` link doesn't open the thread, click **Copy command**. In PowerShell, open the target project directory and run the copied `codex resume` command with a compatible Codex CLI. When you continue, the model may receive the imported history.
 
-If the session folder is missing, create a local Codex chat and click **Check again** in Preview 3 or later. If you see a history mismatch or a warning about an archived session, check your existing Codex chats before retrying. A [handoff draft](guide.md#handoff-draft) also works without writing any session files.
+If the session folder is missing, create a local Codex chat and click **Check again**. If you see a history mismatch or a warning about an archived session, check your existing Codex chats before retrying. A [handoff draft](guide.md#handoff-draft) also works without writing any session files.
 
 Use the same `CODEX_HOME` and model provider in both applications. MemoDock reads a simple top-level `model_provider` identifier from `config.toml`, defaulting to `openai`. Profiles and command-line overrides can filter the imported chat out of the list. If you change the configured provider, switch back to the original one to reopen a previous import.
 
@@ -61,7 +56,7 @@ python3 -B packages/desktop/build-mac.py build
 python3 -B packages/desktop/build-windows.py
 ```
 
-The first command prepares the platform icons in `packages/desktop/dist/native-assets/platforms/`. Repeat it when those icons change. The second command cross-compiles the Windows GUI and writes `MemoDock-0.0.1-windows-x64.exe` and `MemoDock-0.0.1-windows-x64.zip` to `packages/desktop/release/viva/`. The version comes from `packages/desktop/package.json`. The archive includes the platform icons, `Resources/assets/katex.min.js` and dependency notices.
+The first command prepares the platform icons in `packages/desktop/dist/native-assets/platforms/`. Repeat it when those icons change. The second command cross-compiles the Windows GUI and writes `MemoDock-0.0.2-windows-x64.exe` and `MemoDock-0.0.2-windows-x64.zip` to `packages/desktop/release/viva/`. The version comes from `packages/desktop/package.json`. The archive includes the platform icons, `Resources/assets/katex.min.js` and dependency notices.
 
 ### Package the installer on Windows
 
@@ -72,7 +67,7 @@ $version = (Get-Content -Raw packages\desktop\package.json | ConvertFrom-Json).v
 ISCC.exe "/DAppVersion=$version" "/DAppSource=C:\work\MemoDock" "/OC:\work" packages\desktop\windows.iss
 ```
 
-The installer appears in `C:\work`. The release check in [check-windows.ps1](../scripts/check-windows.ps1) runs only on GitHub-hosted Windows runners. It checks the standalone EXE and portable build, then exercises installation, reinstallation and removal in a clean profile. The release build also checks an upgrade from the Preview 5 installer. The installed files must match those in the new portable ZIP, and uninstalling must leave the test data in the user profile intact.
+The installer appears in `C:\work`. The release check in [check-windows.ps1](../scripts/check-windows.ps1) runs only on GitHub-hosted Windows runners. It checks the standalone EXE and portable build, then exercises installation, reinstallation and removal in a clean profile. Use [check-upgrade.py](../scripts/check-upgrade.py) on a disposable test profile to test startup failure, rollback and an upgrade from the previous release. The installed files must match those in the new portable ZIP, and uninstalling must leave the test data in the user profile intact.
 
 ## Reuse a downloaded SQLite archive
 
@@ -98,7 +93,7 @@ python -B scripts/check-desktop.py .\MemoDock\MemoDock.exe --launch
 To check the standalone EXE, copy only that file to an empty folder. Run this command from the same checkout, substituting its full path.
 
 ```powershell
-python -B scripts/check-desktop.py "C:\test\MemoDock-0.0.1-windows-x64.exe" --standalone --launch
+python -B scripts/check-desktop.py "C:\test\MemoDock-0.0.2-windows-x64.exe" --standalone --launch
 ```
 
 Check the following in the actual Windows app as well.

@@ -525,6 +525,13 @@ func TestReaderWheelHistory(t *testing.T) {
 	if r := &m.reading; r.target != 10 || r.start >= 10 {
 		t.Fatalf("定位第11条后不能向上阅读，目标 %d，首行 %d", r.target, r.start)
 	}
+	// 命中行和手动滚到的行不同。同步后继续看手动选择的位置，保留原文高亮。
+	start, offset := m.readingPosition()
+	m.reader.SyncedAt = "refresh"
+	paint()
+	if i, y := m.readingPosition(); i != start || y != offset || m.reading.target != 10 {
+		t.Fatalf("同步改变了滚动位置或原文高亮 %d/%v → %d/%v，目标 %d", start, offset, i, y, m.reading.target)
+	}
 	for _, hit := range driver.Snapshot().Hits {
 		if hit.Label == tr("上段") || hit.Label == tr("下段") {
 			t.Fatal("对话中仍显示分页操作")

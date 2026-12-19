@@ -210,7 +210,8 @@ func (m *model) finishReaderScroll(scroll *ui.ScrollState) {
 		return
 	}
 	// Markdown 首帧仅有一行占位，排版完成前的临时上限不能覆盖上次阅读位置。
-	if p.latest || p.restoring && (r.list.GetCount() > 0 || scroll.Offset < p.offset) {
+	_, last := r.list.Visible()
+	if p.latest || p.restoring && (last >= 0 || scroll.Offset < p.offset) {
 		// 首屏与服务就绪可能连续绘制两次同一占位。再确认一次相同高度才接受缩短后的上限。
 		same := scroll.Content == p.lastHeight
 		if !same || !p.repeated {

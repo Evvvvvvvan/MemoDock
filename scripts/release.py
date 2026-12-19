@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import time
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -112,11 +113,8 @@ def publish(directory):
         data = subprocess.check_output(["gh", "api", f"repos/{repo}/{endpoint}", *args])
         return json.loads(data)
 
-    def release():
-        return next((r for r in api("releases?per_page=100") if r["tag_name"] == TAG), None)
-
     require(api("commits/main")["sha"] == commit, "主分支已更新，请使用最新提交")
-    current = release()
+    current = next((r for r in api("releases?per_page=100") if r["tag_name"] == TAG), None)
     if current and not current["draft"]:
         require(api("commits/" + TAG)["sha"] == commit, "已发布版本不可覆盖，请递增预览版本")
         print("Already published", current["html_url"])
@@ -124,24 +122,47 @@ def publish(directory):
     refs = api("git/matching-refs/tags/" + TAG)
     require(not any(r["ref"] == "refs/tags/" + TAG for r in refs), "存在同名标签，停止发布")
     if not current:
-        subprocess.run(["gh", "release", "create", TAG, "--repo", repo, "--target", commit, "--draft",
-                        "--prerelease", "--title", title, "--notes-file", "-"], input=notes.encode(), check=True)
-        current = release()
-    require(current and current["draft"] and current["target_commitish"] == commit and current["name"] == title,
+        # 草稿列表可能延迟刷新，以创建回执中的发布ID为准。
+        current = api("releases", "-X", "POST", "-f", "tag_name=" + TAG, "-f", "target_commitish=" + commit,
+                      "-f", "name=" + title, "-f", "body=" + notes, "-F", "draft=true", "-F", "prerelease=true")
+    require(current["draft"] and current["tag_name"] == TAG and current["target_commitish"] == commit
+            and current["name"] == title and current["body"].replace("\r\n", "\n").strip() == notes,
             "同名草稿不属于本次发布")
     # 重试只在同一提交的草稿内补齐文件，不替换任何已发布包。
     assets = {item["name"]: item for item in current["assets"]}
     require(assets.keys() <= hashes.keys(), "草稿包含其他文件")
     missing = [directory / f for f in hashes if f not in assets or assets[f].get("digest") != "sha256:" + hashes[f]]
-    if missing:
-        subprocess.run(["gh", "release", "upload", TAG, *missing, "--repo", repo, "--clobber"], check=True)
     endpoint = f"releases/{current['id']}"
-    draft = api(endpoint)
-    uploaded = {a["name"]: a.get("digest") for a in draft["assets"] if a["state"] == "uploaded"}
-    require(draft["draft"] and uploaded == {k: "sha256:" + v for k, v in hashes.items()}, "草稿文件摘要不匹配")
+    if missing:
+        # 上传前先核对CLI按标签解析到的草稿，避免指向其他发布。
+        for delay in (0, 1, 2, 4, 8):
+            time.sleep(delay)
+            view = subprocess.run(["gh", "release", "view", TAG, "--repo", repo, "--json", "isDraft,databaseId"],
+                                  stdout=subprocess.PIPE)
+            if view.returncode == 0:
+                info = json.loads(view.stdout)
+                require(info["isDraft"] and str(info["databaseId"]) == str(current["id"]), "发布ID不一致")
+                break
+        else:
+            raise SystemExit("GitHub尚未返回目标草稿，请重试发布作业")
+        subprocess.run(["gh", "release", "upload", TAG, *missing, "--repo", repo, "--clobber"], check=True)
+    for delay in (0, 1, 2, 4, 8):
+        time.sleep(delay)
+        draft = api(endpoint)
+        require(draft["draft"] and draft["target_commitish"] == commit, "草稿状态已变更")
+        uploaded = {a["name"]: a.get("digest") for a in draft["assets"] if a["state"] == "uploaded"}
+        if len(draft["assets"]) == len(hashes) and uploaded == {k: "sha256:" + v for k, v in hashes.items()}:
+            break
+    else:
+        raise SystemExit("草稿文件摘要不匹配")
+    require(api("commits/main")["sha"] == commit, "主分支已更新，保留草稿")
     published = api(endpoint, "-X", "PATCH", "-F", "draft=false", "-F", "prerelease=true")
-    require(not published["draft"] and published["prerelease"] and api("commits/" + TAG)["sha"] == commit,
-            "请核对预发布状态与标签")
+    require(not published["draft"] and published["prerelease"], "请核对预发布状态")
+    for delay in (0, 1, 2, 4, 8):
+        time.sleep(delay)
+        if any(r["ref"] == "refs/tags/" + TAG for r in api("git/matching-refs/tags/" + TAG)):
+            break
+    require(api("commits/" + TAG)["sha"] == commit, "请核对发布标签")
     print("Published", published["html_url"])
 
 

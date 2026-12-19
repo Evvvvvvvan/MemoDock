@@ -369,7 +369,11 @@ func (m *model) relayCard(e *relayEntry) {
 func (m *model) relayDraft() {
 	r := &m.relayState
 	t := ui.PageTheme()
-	ui.Column().Grow(1).Width(0).FillHeight().Background(t.Muted).PadX(20).PadY(12).Gap(9).Children(func() {
+	gap, pad, inset, editor := float32(9), float32(12), float32(16), float32(108)
+	if r.manual && ui.PageBounds().Height < 700 {
+		gap, pad, inset, editor = 5, 8, 9, 92
+	}
+	ui.Column().Grow(1).Width(0).FillHeight().Background(t.Muted).PadX(20).PadY(pad).Gap(gap).Children(func() {
 		if r.reviewDraft != "" {
 			ui.Text(tr("手写稿")).Bold().FontSize(16)
 			relayHint(tr("原文有变动，已保留手写稿。请核对内容并选择有效原文。"))
@@ -419,13 +423,13 @@ func (m *model) relayDraft() {
 		}
 		if r.manual {
 			draft := r.draft
-			ui.TextArea(&r.draft, tr("手写稿"), tr("编辑交接内容")).Height(108).FillWidth().Disabled(r.busy)
+			ui.TextArea(&r.draft, tr("手写稿"), tr("编辑交接内容")).Height(editor).FillWidth().Disabled(r.busy)
 			if draft != r.draft {
 				m.relayCompose(true)
 			}
 			relayHint(tr("下方为复制预览。切回自动版会保留手写稿，进度记录仅保存目标和原文。"))
 		}
-		ui.Scroll().FillWidth().Grow(1).Background(t.Background).Border(1, t.Border).Radius(9).Pad(16).Gap(6).Scrollbars().Children(func() {
+		ui.Scroll().FillWidth().Grow(1).Background(t.Background).Border(1, t.Border).Radius(9).Pad(inset).Gap(6).Scrollbars().Children(func() {
 			preview := r.composed
 			switch {
 			case len(r.selected) == 0:

@@ -105,7 +105,7 @@ func (m *model) focusReader(seq int) {
 	m.notice(tr("原文已变化，请重新选择消息"))
 }
 
-func (m *model) prepareReaderDetails() {
+func (m *model) prepareReaderDetails() bool {
 	r := &m.reading
 	d := m.reader
 	stamp := d.ID + "\n" + d.SyncedAt + "\n" + strconv.Itoa(len(d.Messages)) + "\n" + strconv.Itoa(d.AttachmentCount)
@@ -113,6 +113,7 @@ func (m *model) prepareReaderDetails() {
 		same := d.ID != "" && strings.HasPrefix(r.stamp, d.ID+"\n")
 		previous, expanded := r.position, r.expanded
 		draft, panel := r.draft, r.panel
+		text, inherited, target := r.text, r.inherited, r.target
 		m.resetReader()
 		r.stamp = stamp
 		if same && draft != nil {
@@ -132,20 +133,33 @@ func (m *model) prepareReaderDetails() {
 			if i >= 0 {
 				r.expanded = expanded
 				m.restoreReadingPosition(i, previous.offset)
+				if target >= 0 && text != "" {
+					r.target = i
+				}
 			}
 		}
+		if same {
+			r.text, r.inherited = text, inherited
+			if panel == "find" {
+				r.panel = panel
+			}
+		}
+		return same
 	}
+	return false
 }
 
 func (m *model) openReaderRow(id string) {
 	m.selectRow(id)
 	// 只有主动打开列表项才去末尾，后台重读、搜索命中和原文跳转各自保留定位。
 	r := &m.reading
-	if m.back == "commands" {
+	fromCommand := m.back == "commands"
+	if fromCommand {
 		m.back = ""
-		if id == m.reader.ID && r.text != m.query {
-			m.searchInside(m.query, false)
-		}
+	}
+	if id == m.reader.ID && r.text != m.query && (fromCommand || strings.TrimSpace(m.query) != "") {
+		r.inherited = m.query
+		m.searchInside(m.query, false)
 	}
 	r.openLatest = strings.TrimSpace(m.query) == "" && r.panel == "" && r.text == ""
 }
@@ -153,7 +167,7 @@ func (m *model) openReaderRow(id string) {
 func (m *model) prepareReader() {
 	latest := m.reading.openLatest
 	fromCommand := m.reading.openCommand && m.back == "commands"
-	m.prepareReaderDetails()
+	refreshed := m.prepareReaderDetails()
 	r := &m.reading
 	r.openLatest, r.openCommand = false, false
 	query := m.query
@@ -166,6 +180,9 @@ func (m *model) prepareReader() {
 	if fromCommand || r.inherited != m.query {
 		r.inherited = m.query
 		m.searchInside(query, false)
+	} else if refreshed && r.text != "" {
+		// 原文跳转和快速命令各自决定落点，只有普通同步需要重查原有关键词。
+		m.loadReaderMatches(false)
 	}
 	if latest && strings.TrimSpace(query) == "" && r.text == "" {
 		m.readLatest()
@@ -207,6 +224,7 @@ func (m *model) jumpReader(index int) {
 	r := &m.reading
 	r.target = index
 	msg := m.reader.Messages[index]
+	r.position.firstID = msg.ID
 	r.expanded[msg.ID] = true
 	if msg.Thinking != "" && (r.text == "" || containsReaderTerm(msg.Thinking, strings.Fields(strings.ToLower(r.text)))) {
 		r.thoughts[msg.ID] = true
@@ -263,6 +281,12 @@ func readerHits(messages []message, query string, seqs []int) []int {
 func readerPath(id string) string { return "/api/conversations/" + url.PathEscape(id) }
 
 func (m *model) searchInside(query string, debounce bool) {
+	m.reading.text = query
+	m.reading.target = -1
+	m.loadReaderMatches(debounce)
+}
+
+func (m *model) loadReaderMatches(debounce bool) {
 	r := &m.reading
 	if r.stopSearch != nil {
 		r.stopSearch()
@@ -270,10 +294,8 @@ func (m *model) searchInside(query string, debounce bool) {
 	}
 	r.searchRevision++
 	revision := r.searchRevision
-	r.text = query
 	r.matches = nil
-	r.target = -1
-	query = strings.TrimSpace(query)
+	query := strings.TrimSpace(r.text)
 	r.searching = query != ""
 	if !r.searching {
 		return
@@ -303,11 +325,7 @@ func (m *model) searchInside(query string, debounce bool) {
 				if revision != r.searchRevision || d.ID != m.reader.ID {
 					return
 				}
-				r.searching = false
-				r.matches = hits
-				if len(hits) > 0 {
-					m.jumpReader(hits[0])
-				}
+				m.finishReaderSearch(hits)
 				if err != nil {
 					m.notice(tr("索引暂不可用，已按原文查找"))
 				}
@@ -318,6 +336,17 @@ func (m *model) searchInside(query string, debounce bool) {
 		r.stopSearch = m.application.PostAfter(180*time.Millisecond, run)
 	} else {
 		run()
+	}
+}
+
+func (m *model) finishReaderSearch(hits []int) {
+	r := &m.reading
+	r.searching = false
+	r.matches = hits
+	if len(hits) == 0 {
+		r.target = -1
+	} else if r.target < 0 || !slices.Contains(hits, r.target) {
+		m.jumpReader(hits[0])
 	}
 }
 

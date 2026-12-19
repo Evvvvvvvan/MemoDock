@@ -1,0 +1,34 @@
+#define BinaryVersion GetVersionNumbersString(AddBackslash(AppSource) + "MemoDock.exe")
+
+[Setup]
+AppId=com.memodock.desktop
+AppName=MemoDock
+AppVersion={#AppVersion}
+AppPublisher=MemoDock
+VersionInfoVersion={#BinaryVersion}
+VersionInfoTextVersion={#AppVersion}
+VersionInfoProductVersion={#BinaryVersion}
+VersionInfoProductTextVersion={#AppVersion}
+DefaultDirName={localappdata}\Programs\MemoDock
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+DisableProgramGroupPage=yes
+UsePreviousAppDir=yes
+UninstallDisplayIcon={app}\MemoDock.exe
+SetupIconFile={#AppSource}\Resources\icon.ico
+OutputBaseFilename=MemoDock-{#AppVersion}-windows-x64-setup
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+RestartApplications=no
+
+[Files]
+Source: "{#AppSource}\MemoDock.exe"; DestDir: "{app}"; Flags: replacesameversion
+Source: "{#AppSource}\Resources\*"; DestDir: "{app}\Resources"; Flags: ignoreversion recursesubdirs
+
+[Icons]
+Name: "{userprograms}\MemoDock"; Filename: "{app}\MemoDock.exe"; WorkingDir: "{app}"
+
+[Run]
+Filename: "{app}\MemoDock.exe"; Description: "{cm:LaunchProgram,MemoDock}"; Flags: nowait postinstall skipifsilent unchecked

@@ -26,6 +26,7 @@ type transferState struct {
 	reviewing                  bool
 	reviewText                 string
 	info                       transferInfo
+	chosenCwd                  string
 	thread, receipt            string
 	zipPath, jsonlPath         string
 }
@@ -56,9 +57,6 @@ func (m *model) loadTransfer(d *continueDraft, start int) {
 			d.problem = tr(err.Error())
 			return
 		}
-		if d.info.Cwd != "" {
-			info.Cwd = d.info.Cwd
-		}
 		if d.reviewing {
 			var text strings.Builder
 			for i, line := range info.Review {
@@ -70,7 +68,7 @@ func (m *model) loadTransfer(d *continueDraft, start int) {
 			}
 			d.reviewText = text.String()
 		}
-		d.info = info
+		d.applyTransferInfo(info)
 		if d.target == "" {
 			d.target = "codex"
 			if !info.Codex {
@@ -297,12 +295,23 @@ func (d *continueDraft) instructions() string {
 	}
 }
 
+func (d *transferState) applyTransferInfo(info transferInfo) {
+	// 只有手选目录才能覆盖自动识别的项目，即使用户选的目录与当时的默认值相同。
+	if d.chosenCwd != "" {
+		info.Cwd = d.chosenCwd
+	}
+	if info.Cwd != d.info.Cwd {
+		// 每个目标项目有自己的会话，不能沿用其他目录的打开入口。
+		d.thread, d.receipt, d.jsonlPath, d.problem = "", "", "", ""
+	}
+	d.info = info
+}
+
 func (m *model) chooseTransferFolder(d *continueDraft) {
 	m.pickFolder(tr("选择目标项目"), func(cwd string) {
-		if m.reading.draft == d && !d.busy && cwd != d.info.Cwd {
-			// 每个目标项目有自己的会话，不能沿用其他目录的打开入口。
-			d.info.Cwd = cwd
-			d.thread, d.receipt, d.jsonlPath, d.problem = "", "", "", ""
+		if m.reading.draft == d && !d.busy {
+			d.chosenCwd = cwd
+			d.applyTransferInfo(d.info)
 		}
 	})
 }

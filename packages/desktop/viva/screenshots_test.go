@@ -171,7 +171,7 @@ func TestHandoffScreens(t *testing.T) {
 			for _, msg := range messages {
 				review = append(review, map[string]string{"role": msg.Role, "text": msg.Content})
 			}
-			raw, err = json.Marshal(map[string]any{"count": 4, "users": 2, "turns": 2, "lastUser": q, "lastReply": a, "codex": true, "review": review})
+			raw, err = json.Marshal(map[string]any{"cwd": "/Projects/Atlas", "count": 4, "users": 2, "turns": 2, "lastUser": q, "lastReply": a, "codex": true, "review": review})
 			check(err)
 			m.dispatch(packet{ID: m.nextID, Result: raw})
 			paint()

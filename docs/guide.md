@@ -12,18 +12,33 @@
 
 ## Install the desktop preview
 
-Sign in to GitHub with an account that can access this repository. Download [macOS 14+ on Apple silicon](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.4/MemoDock-1.0.0-viva-arm64.zip) or [Windows x64](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.4/MemoDock-1.0.0-windows-x64.zip). The Mac app has an ad hoc signature and no Apple notarization. The Windows executable is unsigned.
+Sign in to GitHub with access to this private repository and open [Preview 5](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.5). Choose one file for your system. If you already have MemoDock, [back up your archive](#backup-and-restore) and quit the old app before installing.
 
-Run the command for your system in the download folder. Compare the hash with the entry for that filename in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.4/SHA256SUMS.txt), ignoring capitalization. If the values differ, don't run the app.
+| System | Recommended | ZIP alternative |
+| --- | --- | --- |
+| macOS 14+ on Apple silicon | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.5/MemoDock-1.0.0-preview.5-macos-arm64.dmg) | [Mac ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.5/MemoDock-1.0.0-preview.5-macos-arm64.zip) |
+| Windows x64 | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.5/MemoDock-1.0.0-preview.5-windows-x64-setup.exe) | [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.5/MemoDock-1.0.0-preview.5-windows-x64.zip) |
 
-- macOS Terminal — `shasum -a 256 MemoDock-1.0.0-viva-arm64.zip`
-- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-1.0.0-windows-x64.zip).Hash`
+**Check the download before opening it.** Run the command in the download folder. If you chose a ZIP, substitute its filename. Compare the result with the line for that exact file in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v1.0.0-preview.5/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
 
-Quit any running copy, extract the ZIP and launch `MemoDock.app` or `MemoDock.exe`. Keep the Windows executable with its resources. On first launch MemoDock reads supported local histories automatically. To try the sample without collecting personal chats, use a separate OS account with no personal histories. Changing the archive location alone still leaves the source folders in scope.
+- macOS Terminal — `shasum -a 256 MemoDock-1.0.0-preview.5-macos-arm64.dmg`
+- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-1.0.0-preview.5-windows-x64-setup.exe).Hash`
 
-The desktop app follows your system language. Select English or Simplified Chinese in **Settings &amp; data** and restart the app to override it.
+The Mac app has an ad hoc signature and no Apple notarization. The Windows installer and app are unsigned. If your system blocks them, leave its protections enabled.
 
-The ZIP filenames are the same across previews. Use the checksums from **Preview 4**. [Check your Windows build](windows-build.md#which-windows-build-do-you-have) if you don't see a matching filename in Quick actions.
+- **Mac.** Open the DMG, drag `MemoDock.app` into Applications and eject the disk image. With the ZIP, extract it and move the app to Applications. For an upgrade, replace the previous copy. Launch from Applications.
+- **Windows installer.** Run setup as your usual user, then open MemoDock from Start. For an upgrade, run the new installer in the same account. [Windows installation details](windows-build.md#which-windows-build-do-you-have).
+- **Windows ZIP.** Extract the whole archive to a new folder and run `MemoDock.exe`. Keep `Resources` alongside it. A portable app still stores its archive in your user profile by default.
+
+On first launch MemoDock reads supported local histories automatically. To try the sample without collecting personal chats, use a separate OS account with no personal histories. Changing the archive location alone still leaves the source folders in scope.
+
+Check **Settings &amp; data → General** for `1.0.0-preview.5`. The app follows your system language. Select English or Simplified Chinese and restart MemoDock to override it. If the executable moved, check the path in any [Stdio client configuration](mcp.md).
+
+### Uninstall or go back to an earlier build
+
+Quit MemoDock. On Mac, move the app to the Trash. On Windows, remove the installed copy from **Installed apps** or remove the extracted portable folder. These steps leave the default archive in `~/.memodock/`. If you set `MEMODOCK_DATA_DIR` inside the app folder, move your data somewhere safe first.
+
+To go back, keep a backup of any newer work and reinstall the earlier package using its own checksum. Replacing the app doesn't roll back the database. Older builds may be unable to read newer archives. Use a separate data directory for [recovery](#backup-and-restore) before opening the old build.
 
 ## Try Atlas
 
@@ -126,13 +141,15 @@ Use these shortcuts to switch between search and reading. Focus mode hides the l
 | `C++` or `C#` | Search for the name on its own. The symbols count, so a mention of Codex alone won't match. |
 | `++`, `%`, `_` or an emoji | MemoDock looks for the actual characters. A symbol by itself can take longer to find in a large archive. |
 
-In a long chat, choose **Jump to latest** to leave the in-chat search and go to the newest message. The chat list keeps its filters.
+In a long chat, choose **Jump to latest** to leave the in-chat search and go to the newest message. The chat list keeps its filters. Click the same result there to find the passage again. If the current chat syncs during a search, the reader keeps the query and stays on the same hit if it still matches.
 
-Search **Attachments** by filename or MIME type, then choose **Source** on the matching row. You can jump to the message without opening the file. For a saved file, click **Preview** on an image or **Details** on a document. Attachment search doesn't read text inside PDFs or screenshots. A path in a log can leave a filename without a copy of the file.
+Search **Attachments** by filename or MIME type, then choose **Source** on the matching row. Attachment search doesn't read text inside PDFs or screenshots. The count includes each reference to a file, even when two messages share the same file or a log recorded only its name.
 
-**Go back** restores the attachment search and type filter. Use the × in the search field to clear the text and keep the type. If the results are empty, **Clear filters** resets both.
+For images with generated names like `codex-clipboard-…`, the chat title comes first when available. Hover over the file to see the original name. In **Preview**, choose **100%** for the preview's actual pixel size, then **Fit** to see the entire image. The preview can be smaller than the original. Use **Open with default app** to see the saved file at full resolution. For other files, choose **Details**.
 
-Local media collection accepts up to 10 MiB per file and 32 MiB or 32 files per message, whichever limit comes first. For an eligible missing file, open its details and choose a nonempty original with the same name, up to 32 MiB. Existing files are left intact. HTML attachments can only be saved, with a `.bin` suffix by default.
+**Back to files** restores the query, file type and scroll position on the same page. The × in the search field clears just the text. If the results are empty, **Clear filters** resets both filters.
+
+Local media collection accepts up to 10 MiB per file and 32 MiB or 32 files per message, whichever limit comes first. If you see **Recover**, click it and choose **Locate file…**. Supply a nonempty original with the same name, up to 32 MiB. Existing files are left intact. HTML attachments can only be saved, with a `.bin` suffix by default.
 
 **Reading formulas.** Both platforms format supported math offline. The reader can show `$x^2$` as x² even when a price like `$19` or a shell variable like `$HOME` appears before it. It skips code spans and fenced code blocks. Unsupported expressions stay in source form. Copying the original message preserves the formula text.
 
@@ -172,9 +189,9 @@ Check the project folder and choose **Save JSONL…**. The file includes the pro
 4. Click **Done editing**. Changing the selection, goal or privacy options [keeps the previous draft](images/preserved-en.png) until you choose **Regenerate**, confirm and the new draft is ready. Check the text again after changing privacy options. A path may still be visible in the previous draft.
 5. **Copy draft** copies the current preview. Save a copy before switching conversations or quitting. **Copy and open** also tries to launch Antigravity or one of the listed websites. Paste and send the text yourself. A website can read anything in its input field before you send it.
 
-**When a sync updates this chat**, your edits, destination, goal and privacy settings stay in place. A sync can change message positions, so select any custom messages again before regenerating. Visiting an attachment's source in this same conversation keeps your draft too.
+**When a sync updates this chat**, your edits, destination, goal and privacy settings stay in place, even if a new result pushes the chat off this page. A sync can change message positions, so select any custom messages again before regenerating. Visiting an attachment's source in this same conversation keeps your draft too.
 
-These options affect only the draft. If you switch back to **Import chat**, the whole conversation is in scope again. After a sync, MemoDock checks the updated chat again and keeps your chosen project folder.
+These options affect only the draft. If you switch back to **Import chat**, the whole conversation is in scope again. MemoDock rechecks the updated text after a sync. An automatically detected folder follows changes to the source chat's working directory. A folder you chose manually stays selected for this handoff. Check the path again before importing.
 
 ## Project handoff
 
@@ -196,15 +213,17 @@ After [connecting a trusted MCP client](mcp.md), ask it to use `read_project_mem
 
 ## Backup and restore
 
-In the data and backup settings, choose the format for what you want to preserve.
+Before an upgrade, open **Settings &amp; data → Data &amp; backup**. Choose **New snapshot** and **Export full ZIP**. Hover over **Restore…** next to the new snapshot to see the path to its `.db` file. Keep separate copies of both files outside the app folder. The ZIP includes only the attachment files MemoDock actually saved. A filename in a chat can't recover a missing original.
 
 | Format | Keeps | Restore or open |
 | --- | --- | --- |
-| Database snapshot | SQLite records, project links, progress and confirmed memory. Attachment files are stored separately. | Restore from the snapshot list. MemoDock first saves a `pre-restore-*` snapshot. |
+| Database snapshot | SQLite records, project links, progress and confirmed memory. Attachment files are stored separately. | Restoring a snapshot replaces the active database. MemoDock first saves a `pre-restore-*` snapshot. Attachments stay as they are. |
 | Full conversation ZIP | Conversations and archived attachment files. Project links, progress and confirmed memory are excluded. | Import as a conversation archive. |
 | Markdown | A readable copy of a conversation. | Open in a text editor. |
 
-The default directory is `~/.memodock/`. Set `MEMODOCK_DATA_DIR` to use another location. Keep `memodock.db`, `attachments/`, `backups/`, `config.json`, `runtime.json` and `auth-token` private. The browser extension also has its own local storage.
+The default directory is `~/.memodock/` on Mac and `%USERPROFILE%\.memodock` on Windows. Set `MEMODOCK_DATA_DIR` to use another location. Keep `memodock.db`, `attachments/`, `backups/`, `config.json`, `runtime.json` and `auth-token` private. The browser extension also has its own local storage.
+
+For a rollback, keep the current archive intact. With MemoDock closed, copy the earlier snapshot to `backups/` in a separate data directory. Start the earlier build with `MEMODOCK_DATA_DIR` pointing there. Restore the snapshot from the list, then import the matching full conversation ZIP if you need the saved files. Check a few conversations, their attachments and your project decisions before relying on the restored copy.
 
 The desktop app uses a Go backend with SQLite WAL and FTS5. It stores attachments by SHA-256 digest and takes live snapshots with `VACUUM INTO`. If search looks incomplete, check the database and rebuild the index in settings. A busy database is not evidence of corruption. If corruption is detected, MemoDock can isolate the damaged file and attempt recovery. Keep independent backups.
 

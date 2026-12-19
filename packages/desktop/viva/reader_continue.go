@@ -31,7 +31,8 @@ var continueSites = map[string]string{
 // 同一会话重读后只保留用户输入，不沿用旧的导入结果、消息序号或进行中的请求。
 func (d *continueDraft) afterSync(messages []message) *continueDraft {
 	fresh := &continueDraft{mode: d.mode, destination: d.destination, goal: d.goal, hideSource: d.hideSource}
-	fresh.tab, fresh.target, fresh.info.Cwd = d.tab, d.target, d.info.Cwd
+	fresh.tab, fresh.target, fresh.chosenCwd = d.tab, d.target, d.chosenCwd
+	fresh.info.Cwd = d.chosenCwd
 	if d.mode == 0 || d.prompt != d.original || d.preserved {
 		fresh.draftReady, fresh.preserved = true, d.original != ""
 		fresh.original, fresh.prompt, fresh.editing = d.original, d.prompt, d.editing

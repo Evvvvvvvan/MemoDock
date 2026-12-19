@@ -34,7 +34,8 @@ def build():
         for key in ("CGO_CFLAGS", "CGO_LDFLAGS"):
             env[key] = (env.get(key) or "-O2 -g") + " -mmacosx-version-min=14.0"
         binary = DIST / "MemoDock"
-        subprocess.run(["go", "build", "-mod=vendor", "-trimpath", "-ldflags=-s -w",
+        subprocess.run(["go", "build", "-mod=vendor", "-trimpath",
+                        f"-ldflags=-s -w -X memodock/desktop/backend.version={VERSION}",
                         "-o", binary, "."], cwd=src, env=env, check=True)
         linked = output("otool", "-L", binary)
         if "WebKit.framework" in linked or "libnode" in linked:
@@ -70,21 +71,48 @@ def copy_assets(assets):
         shutil.copy2(ROOT / "assets" / name, assets)
 
 
-def package():
+def create_dmg(app, image):
+    # 镜像与 ZIP 复用同一个已签名的应用。镜像根目录只放应用和拖拽安装入口。
+    app.parent.chmod(0o755)
+    (app.parent / "Applications").symlink_to("/Applications")
+    subprocess.run(["hdiutil", "create", "-quiet", "-fs", "HFS+", "-format", "UDZO",
+                    "-volname", f"MemoDock {VERSION}", "-srcfolder", app.parent, image], check=True)
+    subprocess.run(["hdiutil", "verify", "-quiet", image], check=True)
+    mount = image.parent / "mounted"
+    mount.mkdir()
+    subprocess.run(["hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen",
+                    "-mountpoint", mount, image], check=True)
+    try:
+        if os.readlink(mount / "Applications") != "/Applications":
+            raise RuntimeError("安装镜像中的应用程序目录链接无效")
+        installed = mount / app.name
+        binary = "Contents/MacOS/MemoDock"
+        subprocess.run(["cmp", app / binary, installed / binary], check=True)
+        subprocess.run(["codesign", "--verify", "--deep", "--strict", installed], check=True)
+    finally:
+        subprocess.run(["hdiutil", "detach", "-quiet", mount], check=True)
+    image.chmod(0o644)
+
+
+def package(release=False):
     output_dir = ROOT / "release/viva/mac-arm64"
     output_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".build-", dir=output_dir) as temp:
-        app = Path(temp) / "MemoDock.app"
+        app = Path(temp) / "volume" / "MemoDock.app"
         contents = app / "Contents"
         resources = contents / "Resources"
         licenses = resources / "licenses"
         licenses.mkdir(parents=True)
         (contents / "MacOS").mkdir()
+        # 系统版本号须为数字，完整的预览版标识保留在包说明和运行时中。
+        short, _, preview = VERSION.partition("-preview.")
+        build_number = short.rsplit(".", 1)[0] + "." + preview if preview else short
         info = dict(CFBundleName="MemoDock", CFBundleDisplayName="MemoDock",
                     CFBundleExecutable="MemoDock", CFBundleIdentifier="com.memodock.desktop",
                     CFBundleIconFile="icon.icns", CFBundlePackageType="APPL",
-                    CFBundleInfoDictionaryVersion="6.0", CFBundleShortVersionString=VERSION,
-                    CFBundleVersion=VERSION, LSMinimumSystemVersion="14.0",
+                    CFBundleInfoDictionaryVersion="6.0", CFBundleShortVersionString=short,
+                    CFBundleVersion=build_number, CFBundleGetInfoString=f"MemoDock {VERSION}",
+                    LSMinimumSystemVersion="14.0",
                     LSApplicationCategoryType="public.app-category.productivity",
                     NSHighResolutionCapable=True, NSPrincipalClass="NSApplication",
                     NSAppTransportSecurity=dict(NSAllowsLocalNetworking=True))
@@ -103,27 +131,35 @@ def package():
             shutil.copy2(src / "LICENSE", licenses / (name + "-LICENSE"))
 
         # 先验签和压缩，再替换该版本输出，避免把部分构建留给用户。
-        archive = Path(temp) / f"MemoDock-{VERSION}-viva-arm64.zip"
+        archive = Path(temp) / f"MemoDock-{VERSION}-macos-arm64.zip"
+        subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", app], check=True)
         for path in [app, *app.rglob("*")]:
             path.chmod(0o755 if path.is_dir() or path == contents / "MacOS/MemoDock" else 0o644)
-        subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", app], check=True)
         subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
         subprocess.run(["ditto", "-c", "-k", "--norsrc", "--zlibCompressionLevel", "9", "--keepParent", app, archive], check=True)
         archive.chmod(0o644)
-        dest = output_dir / app.name
-        previous = Path(temp) / "previous.app"
-        if dest.exists():
-            dest.rename(previous)
+        outputs = [(app, output_dir / app.name), (archive, output_dir.parent / archive.name)]
+        if release:
+            image = archive.with_suffix(".dmg")
+            create_dmg(app, image)
+            outputs.append((image, output_dir.parent / image.name))
+        # 回滚时也要保留同一批次的应用、压缩包和镜像。
+        staged = []
         try:
-            app.rename(dest)
-            archive.replace(output_dir.parent / archive.name)
+            for source, dest in outputs:
+                previous = Path(temp) / ("previous-" + dest.name)
+                if dest.exists():
+                    dest.rename(previous)
+                staged.append((source, dest, previous))
+                source.rename(dest)
         except OSError:
-            if dest.exists():
-                dest.rename(app)
-            if previous.exists():
-                previous.rename(dest)
+            for source, dest, previous in reversed(staged):
+                if dest.exists():
+                    dest.rename(source)
+                if previous.exists():
+                    previous.rename(dest)
             raise
-        print(dest, archive.name)
+        print(*(dest for _, dest in outputs))
 
 
 if __name__ == "__main__":
@@ -131,4 +167,4 @@ if __name__ == "__main__":
         sys.exit("请在Apple Silicon Mac构建桌面应用")
     build()
     if sys.argv[1:] != ["build"]:
-        package()
+        package(release=sys.argv[1:] == ["release"])

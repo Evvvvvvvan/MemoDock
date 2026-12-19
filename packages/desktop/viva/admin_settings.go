@@ -94,6 +94,9 @@ func (m *model) settingsPage() {
 	default:
 		busy := a.busy != ""
 		adminGroup(tr("外观与启动"), func() {
+			if m.service.Version != "" {
+				adminHint("MemoDock " + m.service.Version)
+			}
 			adminLine(func() {
 				adminCaption(tr("界面语言"), tr("重新打开应用后生效。"))
 				ui.Select(&m.language, []string{"", "zh", "en"}, func(key string) string {

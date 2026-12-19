@@ -85,6 +85,7 @@ func TestSyncKeepsEditedDraft(t *testing.T) {
 	m.reading.panel = "continue"
 	d := &continueDraft{mode: 0, selected: map[int]bool{99: true}, draftReady: true, prompt: "编辑后", original: "原始预览", goal: "保留目标", hideSource: true}
 	d.tab, d.info.Cwd, d.thread, d.editing = "续聊稿", "/project", "old", true
+	d.chosenCwd = d.info.Cwd
 	m.reading.draft = d
 	m.reader.SyncedAt = "v2"
 	m.prepareReaderDetails()
@@ -326,7 +327,8 @@ func TestReopenTransfer(t *testing.T) {
 	m.openContinue()
 	m.pending[1].done(json.RawMessage(`{"count":21,"codex":false}`), nil)
 	d := m.reading.draft
-	d.info.Cwd, d.target, d.prompt = "/chosen", "codex", "手写内容"
+	d.chosenCwd, d.target, d.prompt = "/chosen", "codex", "手写内容"
+	d.applyTransferInfo(d.info)
 	m.exitReader()
 	m.openContinue()
 	m.openContinue()

@@ -13,6 +13,38 @@ import (
 	"github.com/vivaui/viva/ui/desktop"
 )
 
+func TestAttachmentLabelsAndReturn(t *testing.T) {
+	for _, tc := range []struct {
+		name, title, detail string
+		automatic           bool
+	}{
+		{"codex-clipboard-aabbccdd-1234-4567-89ab-0123456789ab.png", "路线测试", "剪贴板图片 · aabbccdd.png", true},
+		{"media_1234567890123_abcdef.jpg", "路线测试", "图片 · abcdef.jpg", true},
+		{"image.webp", "路线测试", "image.webp", true},
+		{"image-final.webp", "image-final.webp", "路线测试", false},
+		{"codex-clipboard-notes.png", "codex-clipboard-notes.png", "路线测试", false},
+	} {
+		file := attachment{Filename: tc.name, ConversationTitle: "路线测试", MimeType: "image/png"}
+		title, detail, automatic := file.listLabels()
+		if title != tc.title || detail != tc.detail || automatic != tc.automatic {
+			t.Errorf("%s 的列表名称不正确 %q %q", tc.name, title, detail)
+		}
+	}
+	m := &model{pane: "attachments"}
+	m.attachmentPreview.ID = "preview"
+	if m.backLabel() != "返回附件" {
+		t.Fatal("从列表打开的预览应返回附件")
+	}
+	m.goBack()
+	if m.pane != "attachments" || m.backLabel() != "返回对话" {
+		t.Fatal("预览返回后应仍处于附件页")
+	}
+	m.pane, m.back = "", "attachments"
+	if m.backLabel() != "返回附件" {
+		t.Fatal("从附件原文应能返回列表")
+	}
+}
+
 func TestAttachmentRecoveryAndSource(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

@@ -137,6 +137,8 @@ func TestDesktopTools(t *testing.T) {
 	m.service.Theme = "light"
 	m.filename = strings.Repeat("项目交接资料", 28) + ".md"
 	m.attachList = []attachment{{ID: "p", Filename: strings.Repeat("项目截图", 40) + ".png", Platform: "codex", ConversationTitle: strings.Repeat("测试项目", 30)}}
+	m.attachList = append(m.attachList, attachment{ID: "doc", Filename: "说明.txt", Platform: "codex", SizeBytes: 12, LocalPath: "说明.txt"})
+	m.attachList = append(m.attachList, attachment{ID: "clip", Filename: "codex-clipboard-aabbccdd-1234-4567-89ab-0123456789ab.png", MimeType: "image/png", Platform: "codex", ConversationTitle: "路线测试", LocalPath: "clip.png"})
 	m.attachTotal = pageSize + 1
 	page := ui.NewPage(ui.PageConfig{View: m.page})
 	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 980, Height: 610, Invalidator: &m.wake}), nil)
@@ -164,7 +166,7 @@ func TestDesktopTools(t *testing.T) {
 			m.doc = documentPreview{Text: "正文", Format: "纯文本"}
 			required = []string{"取消", "确认导入文档"}
 		case "attachments":
-			required = []string{"搜索附件", "查看原文", "详情", "上一页", "下一页"}
+			required = []string{"搜索附件", "查看原文", "预览", "详情", "补全原件", "上一页", "下一页"}
 		case "附件预览":
 			m.pane = "attachments"
 			m.attachmentPreview = m.attachList[0]

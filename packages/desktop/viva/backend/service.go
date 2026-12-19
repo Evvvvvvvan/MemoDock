@@ -21,7 +21,8 @@ import (
 	"memodock/desktop/internal/filelock"
 )
 
-const version = "1.0.0"
+// 发布构建从桌面包清单注入完整版本，便于区分同一版本的不同预览包。
+var version = "dev"
 
 type syncRun struct {
 	done    chan struct{}

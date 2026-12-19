@@ -1,3 +1,21 @@
+## MemoDock 1.0.0 Preview 5
+
+**Choose one download.** On an Apple silicon Mac running macOS 14 or later, open the DMG and drag MemoDock into Applications. On Windows x64, run the setup EXE for your account and launch from Start. Both platforms also have a ZIP. Check **Settings &amp; data → General** for `1.0.0-preview.5`.
+
+- **Find a screenshot by its conversation.** Images with generated filenames now show the chat title when available. Hover to see the original name. Use **100%** to read the preview at its own pixel size or open the saved file for full resolution. After visiting **Source**, **Back to files** restores your filters and scroll position on the same page.
+- **Return to a search hit.** After **Jump to latest**, click the same result again. A sync keeps the search term and the current message if it still matches.
+- **Keep a hand-edited draft.** A sync can push the chat off the current page without replacing your edits. For a Codex import, the suggested project folder follows the source conversation on sync. A folder you chose takes precedence.
+
+Before upgrading, [save a database snapshot and a full conversation ZIP](https://github.com/Evvvvvvvan/MemoDock/blob/v1.0.0-preview.5/docs/guide.md#backup-and-restore), then quit MemoDock. The ZIP includes only files MemoDock could save. [Compare the download with `SHA256SUMS.txt`](https://github.com/Evvvvvvvan/MemoDock/blob/v1.0.0-preview.5/docs/guide.md#install-the-desktop-preview). This is a private preview. The Mac app has an ad hoc signature without notarization. The Windows app and installer are unsigned. Leave system protections enabled. On first launch MemoDock reads supported local histories automatically.
+
+**选择安装包。** Apple芯片的Mac需要macOS 14或更高版本。打开DMG，把记忆坞拖到「应用程序」。Windows x64用户运行setup.exe，安装后从开始菜单打开。两个平台也都提供ZIP。打开「数据与设置 → 常规」可以核对版本号 `1.0.0-preview.5`。
+
+- **按对话辨认截图。** 自动命名的图片优先显示对话标题，悬停可看原文件名。点「100%」按预览图像素查看，想看原图可用默认应用打开。点「查看原文」再「返回附件」，筛选条件和同页滚动位置都会保留。
+- **回到刚才的搜索结果。** 点「回到最新」后，再点同一条搜索结果就能回到命中处。同步时查找词会保留，当前消息仍匹配就继续停在这一条。
+- **同步时保留手改的续聊稿。** 即使对话被挤出当前页，编辑内容也会保留。导入Codex时，自动识别的项目目录会随原对话更新，手动选过的目录以你的选择为准。
+
+升级前先[创建数据库快照并导出完整对话ZIP](https://github.com/Evvvvvvvan/MemoDock/blob/v1.0.0-preview.5/docs/guide.zh-CN.md#备份与恢复)，退出旧版，再[对照 `SHA256SUMS.txt` 核对下载文件](https://github.com/Evvvvvvvan/MemoDock/blob/v1.0.0-preview.5/docs/guide.zh-CN.md#安装桌面预览版)。ZIP只能带走已保存的附件原件。本次是私有预览版，Mac应用采用临时签名，未经过Apple公证，Windows应用和安装包均未签名。请保持系统保护开启。首次启动会自动读取支持的本机对话。
+
 ## MemoDock 1.0.0 Preview 4
 
 **Find the message that went with a file.** In [the Atlas example](https://github.com/Evvvvvvvan/MemoDock/blob/v1.0.0-preview.4/README.md#find-a-chat-by-its-attachment), look up `route-test.txt` in **Quick actions**. Its filename appears under the chat title. In **Attachments**, choose **Source** to open message 3. **Go back** restores your search and file type. In a long chat, **Jump to latest** takes you to the end.

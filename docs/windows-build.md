@@ -10,8 +10,24 @@
 | [Preview 2](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.2) | Import a chat directly into a local Codex sessions folder, or use a draft. | Formats supported formulas offline. Falls back to the original text. |
 | [Preview 3](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.3) | Review masked messages before import. Keep draft edits when a chat syncs or you change options. | Recognizes formulas next to prices and shell variables. Skips code spans and fenced blocks. |
 | [Preview 4](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.4) | Keeps the selected project folder across syncs. Fixes a crash when picking individual messages after editing and syncing. | Same offline formula support as Preview 3. |
+| [Preview 5](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.5) | Updates the suggested project folder on sync unless you picked one yourself. Keeps your edited draft when a sync moves the chat off the current page. | Same offline formula support as Preview 3. |
 
-All four previews use the same ZIP filename. Check the release tag or the commit you built. For a release ZIP, [verify the checksum](guide.md#install-the-desktop-preview) against that release before extracting it. Keep `MemoDock.exe` and `Resources` together. The executable is unsigned.
+In Preview 5, check **Settings &amp; data → General** for `1.0.0-preview.5`. The filenames also include the preview number. Previews 1–4 shared a ZIP filename, so use the checksum from the matching release to identify an older download.
+
+### Install or update
+
+1. [Back up the archive](guide.md#backup-and-restore) and quit MemoDock before an upgrade. Open [Preview 5](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v1.0.0-preview.5) with a GitHub account that can read this private repository.
+2. Download the installer or the portable ZIP and [compare the SHA-256](guide.md#install-the-desktop-preview) with `SHA256SUMS.txt` from that release. The installer and app are unsigned. Leave Windows protections enabled if the download is blocked.
+3. Choose how to run MemoDock.
+
+| Download | First install | Next update |
+| --- | --- | --- |
+| `MemoDock-1.0.0-preview.5-windows-x64-setup.exe` | Run setup as your usual user. It defaults to `%LOCALAPPDATA%\Programs\MemoDock` and adds a Start menu shortcut. | Quit the app and run the new installer under the same account. Setup reuses the previous installation folder. |
+| `MemoDock-1.0.0-preview.5-windows-x64.zip` | Extract the whole ZIP and run `MemoDock.exe` alongside `Resources`. | Extract the new version into a separate folder. Update any shortcuts and Stdio client paths. |
+
+Both editions use `%USERPROFILE%\.memodock` by default. Setup leaves older portable copies in place. If you switch from ZIP to setup, launch from Start and check the version before retiring the old copy. Keep one copy running at a time.
+
+To uninstall, quit MemoDock and remove the installed copy from **Settings → Apps → Installed apps** or remove the extracted folder. The default archive stays in your profile. Move any custom data directory out of the app folder first. [How to return to an earlier build](guide.md#uninstall-or-go-back-to-an-earlier-build).
 
 ### Direct Codex import
 
@@ -39,7 +55,18 @@ python3 -B packages/desktop/build-mac.py build
 python3 -B packages/desktop/build-windows.py
 ```
 
-The first command prepares the platform icons in `packages/desktop/dist/native-assets/platforms/`. Repeat it when those icons change. The second command cross-compiles the Windows GUI and creates `packages/desktop/release/viva/MemoDock-1.0.0-windows-x64.zip`. The version comes from `packages/desktop/package.json`. The archive includes the platform icons, `Resources/assets/katex.min.js` and dependency notices.
+The first command prepares the platform icons in `packages/desktop/dist/native-assets/platforms/`. Repeat it when those icons change. The second command cross-compiles the Windows GUI and creates `packages/desktop/release/viva/MemoDock-1.0.0-preview.5-windows-x64.zip`. The version comes from `packages/desktop/package.json`. The archive includes the platform icons, `Resources/assets/katex.min.js` and dependency notices.
+
+### Package the installer on Windows
+
+The release workflow uses Inno Setup 6 on a disposable Windows runner. To build just the installer yourself, extract the ZIP into `C:\work` and make sure `C:\work\MemoDock` contains both `MemoDock.exe` and `Resources`. With `ISCC.exe` on your PATH, run these commands in PowerShell from the same checkout.
+
+```powershell
+$version = (Get-Content -Raw packages\desktop\package.json | ConvertFrom-Json).version
+ISCC.exe "/DAppVersion=$version" "/DAppSource=C:\work\MemoDock" "/OC:\work" packages\desktop\windows.iss
+```
+
+The installer appears in `C:\work`. The release check in [check-windows.ps1](../scripts/check-windows.ps1) runs only on GitHub-hosted Windows runners. It checks the portable build and exercises installation, reinstallation and removal in a clean profile.
 
 ## Reuse a downloaded SQLite archive
 
@@ -65,7 +92,8 @@ python -B scripts/check-desktop.py .\MemoDock\MemoDock.exe --launch
 Check the following in the actual Windows app as well.
 
 - Import the [English Atlas example](guide.md#try-atlas). Press `Ctrl+K`, search for `route-test.txt` and check the filename below the Atlas title. Search for `tunnel route` and verify that the reader finds message 1.
-- In **Attachments**, set the type to **Docs**, search for the same filename and choose **Source**. Check that message 3 opens and that **Go back** restores the filename and filter. Try **Jump to latest** from an earlier message in a long conversation.
+- In **Attachments**, set the type to **Other files**, search for the same filename and choose **Source**. Check that message 3 opens and that **Back to files** restores the filename and filter. On a page with more files, check that the scroll position also returns. Preview a screenshot at **100%**, then choose **Fit**.
+- From a search hit in a long chat, choose **Jump to latest**. Click the same result again and check that the reader returns to the hit.
 - Compare the four-message review with a two-message draft. Edit the draft, click **Done editing**, then **Select all**. The preview should still show your edits. In a synced test chat, try switching from **Last 12** to **Custom** after a source update. Selecting a message should keep the edited text until you confirm regeneration. Check that a full conversation ZIP opens.
 - Try a Codex import with a disposable project and local Codex profile. Reopen the conversation in Codex and verify the last exchange. Repeat the import and check that it reuses the same thread.
 - Open a sample chat with a price and a formula, such as `Budget $19-$29, area $x^2$`. Check that the price stays intact, the exponent displays and copying the original message preserves the source.

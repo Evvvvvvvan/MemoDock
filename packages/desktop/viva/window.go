@@ -263,6 +263,23 @@ func (m *model) sidebarWidth() float32 {
 	return m.sidebarSplit.Pos
 }
 
+func (m *model) backLabel() string {
+	switch {
+	case m.attachmentPreview.ID != "" && m.pane == "attachments":
+		return tr("返回附件")
+	case m.attachmentPreview.ID != "":
+		return tr("返回阅读")
+	case m.pane == "commands" && m.commandFrom != "", m.pane == "relay" && m.relayState.panel != "":
+		return tr("返回上一页")
+	case m.back == "attachments":
+		return tr("返回附件")
+	case m.back != "" || m.compact:
+		return tr("返回上一页")
+	default:
+		return tr("返回对话")
+	}
+}
+
 func (m *model) sidebar() {
 	t := ui.PageTheme()
 	width := m.sidebarWidth()
@@ -271,11 +288,7 @@ func (m *model) sidebar() {
 		ui.Row().FillWidth().Height(44).PadX(4).Gap(5).Items(ui.Center).Children(func() {
 			if !m.compact {
 				if back {
-					title := tr("返回对话")
-					if m.back != "" {
-						title = tr("返回上一页")
-					}
-					if ui.Button(title).Icon(m.symbol("chevron.left")).Small().Ghost().PadX(4).Clicked() {
+					if ui.Button(m.backLabel()).Icon(m.symbol("chevron.left")).Small().Ghost().PadX(4).Clicked() {
 						m.goBack()
 					}
 				} else {
@@ -293,7 +306,7 @@ func (m *model) sidebar() {
 			}
 		})
 		if m.compact && back {
-			if m.tool("chevron.left", tr("返回上一页")).Width(36).Clicked() {
+			if m.tool("chevron.left", m.backLabel()).Width(36).Clicked() {
 				m.goBack()
 			}
 		}
@@ -344,7 +357,7 @@ func (m *model) sidebar() {
 						m.wideReading = false
 						m.resetFilters()
 						m.filter, m.starred, m.manage.tag = "", false, tag.Tag
-						m.search(0, false)
+						m.search(0, false, false)
 					})
 				}
 				if len(m.tags) > 8 {

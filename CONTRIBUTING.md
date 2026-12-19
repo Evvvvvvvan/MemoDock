@@ -46,4 +46,11 @@ See the [browser setup guide](docs/guide.md#browser-extension) to load the unpac
 
 ## Preview releases
 
-Build both ZIPs from the same commit. Check each extracted package and its bundled dependency notices. Generate `SHA256SUMS.txt` with `shasum -a 256 MemoDock-*.zip > SHA256SUMS.txt` in a directory containing just the two current packages. Update the versioned links in both READMEs and the [release notes](CHANGELOG.md). Attach all three files to the private prerelease. Review the [Windows package check](.github/workflows/windows-preview.yml) and record which platforms were tested on hardware.
+Each completed change ships as a new private preview. Use one version for the whole change, including fixes made during review.
+
+1. Increment the preview number in `packages/desktop/package.json` and its workspace entry in `package-lock.json`. Use the form `1.0.0-preview.N`. Update the download links in both READMEs and both guides. Add a bilingual section at the top of [CHANGELOG.md](CHANGELOG.md) with the matching heading `## MemoDock 1.0.0 Preview N`. Keep past release notes intact.
+2. Run `python3 -B scripts/release.py check` and review the tag it prints. For a local Mac release build, use `python3 -B packages/desktop/build-mac.py release` in a clean checkout. The build mounts the DMG read-only, checks the Applications link, compares the executable and verifies the signature.
+3. Check [Build and test](.github/workflows/ci.yml) on the candidate branch or PR. Windows builds the per-user installer from the verified portable ZIP. The runner checks installation, reinstallation, file hashes, launch, uninstallation and data retention. The final artifact contains the four downloads and `SHA256SUMS.txt`.
+4. A push to `main` runs both platforms again. Only the publish job can write a release. It stages the tested files in a draft, checks GitHub's SHA-256 digests and publishes the prerelease at the tested commit. [Post-release checks](.github/workflows/windows-preview.yml) download and run the packages on macOS and Windows.
+
+For an interrupted upload, rerun the failed job at the same commit. A draft from another commit or a tag owned by another build stops publication. If a published version needs a fix, ship the next preview. Never replace a published download. To retest an existing release, run **Check published packages** with its tag. Keep the previous downloads available for rollback.

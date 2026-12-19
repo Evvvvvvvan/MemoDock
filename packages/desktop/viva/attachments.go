@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,24 @@ func (a attachment) html() bool {
 
 func (a attachment) image() bool {
 	return a.LocalPath != "" && strings.HasPrefix(a.MimeType, "image/") && !a.html()
+}
+
+var generatedImageName = regexp.MustCompile(`(?i)^(?:codex-clipboard-[a-f0-9]{8}-[a-f0-9-]{27}|media_[0-9]+_[a-f0-9]+|image)\.[a-z0-9]+$`)
+
+// 自动命名的图片优先展示来源对话，搜索、预览与另存仍使用原始文件名。
+func (a attachment) listLabels() (title, detail string, sourceFirst bool) {
+	name := strings.Join(strings.Fields(a.Filename), " ")
+	title = strings.Join(strings.Fields(a.ConversationTitle), " ")
+	if title == "" || !strings.HasPrefix(a.MimeType, "image/") || !generatedImageName.MatchString(name) {
+		return name, title, false
+	}
+	if id, ok := strings.CutPrefix(name, "codex-clipboard-"); ok {
+		return title, tr("剪贴板图片") + " · " + id[:8] + filepath.Ext(name), true
+	}
+	if strings.HasPrefix(name, "media_") {
+		return title, tr("图片") + " · " + name[strings.LastIndexByte(name, '_')+1:], true
+	}
+	return title, name, true
 }
 
 func (a attachment) thumbnailPath(dir string) string {
@@ -74,9 +93,28 @@ func attachmentSize(a attachment) string {
 	return adminBytes(a.SizeBytes)
 }
 
+const attachmentRowHeight = 66
+
+func (m *model) setAttachmentRows(items []attachment, total int) {
+	// 同页同步可能在前面插入附件，按首条可见记录保留行内偏移。
+	const step = attachmentRowHeight + 1
+	first := int(m.attachScroll / step)
+	if m.attachScroll > 0 && first < len(m.attachList) {
+		for i, item := range items {
+			if item.ID == m.attachList[first].ID {
+				m.attachScroll += float32(i-first) * step
+				m.attachRestore = i != first
+				break
+			}
+		}
+	}
+	m.attachList, m.attachTotal = items, total
+}
+
 func (m *model) attachSearch(offset int) {
-	if offset != m.attachOffset {
+	if offset != m.attachOffset || len(m.attachList) == 0 {
 		m.locatingAttachment = nil
+		m.attachList, m.attachScroll, m.attachRestore = nil, 0, false
 	}
 	m.attachRev++
 	rev := m.attachRev
@@ -106,7 +144,7 @@ func (m *model) attachSearch(offset int) {
 				m.attachSearch(0)
 				return
 			}
-			m.attachList, m.attachTotal = data.Items, data.Total
+			m.setAttachmentRows(data.Items, data.Total)
 			m.thumbs = map[string]gfx.Bitmap{}
 			dir := m.service.DataDir
 			// 翻页或继续输入时停止解码上一批缩略图，保留正在显示的整图预览。
@@ -137,7 +175,7 @@ func (m *model) attachSearch(offset int) {
 }
 
 func (m *model) attachPage() {
-	kinds := map[string]string{"all": tr("全部类型"), "image": tr("图片"), "doc": tr("文档")}
+	kinds := map[string]string{"all": tr("全部类型"), "image": tr("图片"), "doc": tr("其他文件")}
 	if m.attachKind == "" {
 		m.attachKind = "all"
 	}
@@ -146,11 +184,11 @@ func (m *model) attachPage() {
 		kind := ui.Choice(&m.attachKind, []string{"all", "image", "doc"}, func(k string) string { return kinds[k] }).Small()
 		field := ui.TextField(&m.attachQuery, tr("搜索附件"), tr("搜索文件名或文件类型")).Icon(m.symbol("magnifyingglass")).Small().Width(234)
 		if m.searchChanged(field, &m.attachQuery) || kind.Changed() {
-			m.locatingAttachment = nil
+			m.attachList = nil
 			m.attachSearch(0)
 		}
 	}, func() {
-		if m.attachLoading {
+		if m.attachLoading && len(m.attachList) == 0 {
 			m.toolEmpty("paperclip", tr("正在查找附件…"), "")
 			return
 		}
@@ -182,9 +220,9 @@ func (m *model) attachPage() {
 		}
 		ui.Row().FillWidth().Height(36).PadX(20).Gap(15).Items(ui.Center).Children(func() {
 			if m.attachTotal == 1 {
-				ui.Text(tr("1 个文件")).FontSize(12).Muted().Grow(1)
+				ui.Text(tr("1 条附件记录")).FontSize(12).Muted().Grow(1)
 			} else {
-				ui.Textf(tr("%d 个文件"), m.attachTotal).FontSize(12).Muted().Grow(1)
+				ui.Textf(tr("%d 条附件记录"), m.attachTotal).FontSize(12).Muted().Grow(1)
 			}
 			ui.Text(tr("大小")).Width(78).TextEnd().FontSize(12).Muted()
 			ui.Text(tr("时间")).Width(130).TextCenter().FontSize(12).Muted()
@@ -192,14 +230,25 @@ func (m *model) attachPage() {
 		})
 		divider()
 		ui.KeyInt(m.attachOffset)
-		ui.Scroll().FillWidth().Grow(1).PadX(20).Scrollbars().Children(func() {
+		area := ui.Scroll().FillWidth().Grow(1).PadX(20).Scrollbars()
+		scroll := area.ScrollState()
+		if scroll.Viewport == 0 || m.attachRestore {
+			scroll.ScrollTo(m.attachScroll)
+			m.attachRestore = false
+		}
+		m.attachScroll = scroll.Offset
+		area.Children(func() {
 			for i, a := range m.attachList {
 				if i > 0 {
 					divider()
 				}
 				ui.Key(a.ID)
-				ui.Row().FillWidth().Gap(15).Items(ui.Center).Height(66).Children(func() {
+				ui.Row().FillWidth().Gap(15).Items(ui.Center).Height(attachmentRowHeight).Children(func() {
 					file := hit(ui.Row().Width(0).Grow(1).Items(ui.Center).Gap(15).PadY(5), tr("查看附件 ")+a.Filename, false)
+					title, detail, sourceFirst := a.listLabels()
+					if sourceFirst {
+						file.Tooltip(a.Filename)
+					}
 					file.Children(func() {
 						ui.Column().Size(44, 44).Items(ui.Center).Justify(ui.Center).Background(t.Muted).Radius(8).Children(func() {
 							if pic := m.thumbs[a.ID]; pic.Width > 0 && pic.Height > 0 && a.image() {
@@ -210,14 +259,14 @@ func (m *model) attachPage() {
 							}
 						})
 						ui.Column().Width(0).Grow(1).Gap(5).Children(func() {
-							ui.Text(strings.Join(strings.Fields(a.Filename), " ")).FillWidth().Bold().FontSize(13).Ellipsis().EllipsisTooltip(true)
+							ui.Text(title).FillWidth().Bold().FontSize(13).Ellipsis().EllipsisTooltip(true)
 							ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
 								if m.icons[a.Platform].Width > 0 {
 									m.icon(a.Platform, 13)
 								}
 								origin := m.platformName(a.Platform)
-								if a.ConversationTitle != "" {
-									origin += "  ·  " + conversationTitle(a.ConversationTitle)
+								if detail != "" {
+									origin += "  ·  " + detail
 								}
 								ui.Text(origin).Width(0).Grow(1).Muted().FontSize(12).Ellipsis().EllipsisTooltip(true)
 							})
@@ -234,7 +283,9 @@ func (m *model) attachPage() {
 							m.showAttachmentSource(a)
 						}
 						label := tr("预览")
-						if !a.image() {
+						if a.recoverable() {
+							label = tr("补全原件")
+						} else if !a.image() {
 							label = tr("详情")
 						}
 						if ui.Button(label).Small().Outline().Width(80).Clicked() {
@@ -325,11 +376,15 @@ func (m *model) clearImage() {
 	m.canRecoverAttachment = false
 }
 
+func (a attachment) recoverable() bool {
+	// 只允许补全原本没有归档文件的本地占位，路径失效不能被当作空记录覆盖。
+	return a.LocalPath == "" && a.SizeBytes == 0 && a.SourceURL == "" &&
+		strings.TrimSpace(a.Filename) != "" && filepath.IsLocal(a.Filename) && filepath.Base(a.Filename) == a.Filename && a.Filename != "."
+}
+
 func (m *model) previewAttachment(a attachment) {
 	m.clearImage()
-	// 只允许补全原本没有归档文件的本地占位，路径失效不能被当作空记录覆盖。
-	m.canRecoverAttachment = a.LocalPath == "" && a.SizeBytes == 0 && a.SourceURL == "" &&
-		strings.TrimSpace(a.Filename) != "" && filepath.IsLocal(a.Filename) && filepath.Base(a.Filename) == a.Filename && a.Filename != "."
+	m.canRecoverAttachment = a.recoverable()
 	path := attachmentPath(m.service.DataDir, a.LocalPath)
 	m.missingLocal = a.LocalPath != "" && path == ""
 	a.LocalPath = path
@@ -495,7 +550,14 @@ func (m *model) imagePage() {
 			if m.toast != "" {
 				height -= 42
 			}
-			scale := m.imageZoom * min(1, max(1, width)/float32(p.Width), max(1, height)/float32(p.Height))
+			fit := min(1, max(1, width)/float32(p.Width), max(1, height)/float32(p.Height))
+			maxZoom := max(3, 1/fit)
+			zoom := min(m.imageZoom, maxZoom)
+			// 零值表示按预览像素显示，窗口缩放时仍保持 100%。
+			if zoom == 0 {
+				zoom = 1 / fit
+			}
+			scale := zoom * fit
 			w, h := float32(p.Width)*scale, float32(p.Height)*scale
 			ui.Key(a.ID)
 			ui.Scroll().FillWidth().Grow(1).Sideways().Scrollbars().Background(t.Muted).Radius(10).Pad(14).Children(func() {
@@ -504,12 +566,15 @@ func (m *model) imagePage() {
 				})
 			})
 			ui.Row().FillWidth().Items(ui.Center).Justify(ui.Center).Gap(6).Children(func() {
-				if ui.Button(tr("缩小")).Ghost().Small().Disabled(m.imageZoom <= 0.25).Clicked() {
-					m.imageZoom = max(0.25, m.imageZoom-0.25)
+				if ui.Button(tr("缩小")).Ghost().Small().Disabled(zoom <= 0.25).Clicked() {
+					m.imageZoom = max(0.25, zoom-0.25)
 				}
 				ui.Textf("%.0f%%", scale*100).Width(54).TextCenter().FontSize(12).Muted()
-				if ui.Button(tr("放大")).Ghost().Small().Disabled(m.imageZoom >= 3).Clicked() {
-					m.imageZoom = min(3, m.imageZoom+0.25)
+				if ui.Button(tr("放大")).Ghost().Small().Disabled(zoom >= maxZoom).Clicked() {
+					m.imageZoom = min(maxZoom, zoom+0.25)
+				}
+				if ui.Button("100%").Tooltip(tr("按预览像素显示")).Outline().Small().Disabled(m.imageZoom == 0).Clicked() {
+					m.imageZoom = 0
 				}
 				if ui.Button(tr("适合窗口")).Outline().Small().Clicked() {
 					m.imageZoom = 1

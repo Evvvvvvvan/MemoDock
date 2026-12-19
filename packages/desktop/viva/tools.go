@@ -27,6 +27,8 @@ type toolState struct {
 	attachQuery, attachKind              string
 	attachList                           []attachment
 	attachOffset, attachTotal, attachRev int
+	attachScroll                         float32
+	attachRestore                        bool
 	attachLoading, attachFailed          bool
 	thumbs                               map[string]gfx.Bitmap
 	picture                              gfx.Bitmap

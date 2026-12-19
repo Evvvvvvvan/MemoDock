@@ -11,6 +11,34 @@ import (
 	"github.com/vivaui/viva/ui/desktop"
 )
 
+func TestTransferDirectoryRefresh(t *testing.T) {
+	m := &model{requests: make(chan []byte, 4), pending: map[int64]callback{}}
+	m.reader.summary = summary{ID: "chat", SyncedAt: "v1"}
+	m.prepareReaderDetails()
+	m.openContinue()
+	m.pending[1].done(json.RawMessage(`{"count":2,"cwd":"/first","codex":true}`), nil)
+	d := m.reading.draft
+	d.thread, d.receipt, d.jsonlPath = "old", "ready", "old.jsonl"
+	m.loadTransfer(d, 0)
+	m.pending[2].done(json.RawMessage(`{"count":2,"cwd":"/second","codex":true}`), nil)
+	if d.info.Cwd != "/second" || d.thread != "" || d.receipt != "" || d.jsonlPath != "" {
+		t.Fatal("重新核对时应采用最新自动目录，不能沿用旧项目的会话和文件")
+	}
+	m.reader.SyncedAt = "v2"
+	m.prepareReaderDetails()
+	m.openContinue()
+	d = m.reading.draft
+	m.pending[3].done(json.RawMessage(`{"count":3,"cwd":"/third","codex":true}`), nil)
+	if d.info.Cwd != "/third" {
+		t.Fatal("同一对话同步后应跟随新的自动识别目录")
+	}
+	m.checkTransfer(d)
+	m.pending[4].done(json.RawMessage(`{"count":3,"cwd":"","codex":true}`), nil)
+	if d.info.Cwd != "" {
+		t.Fatal("自动目录失效时应要求选择项目")
+	}
+}
+
 func TestDraftSyncAndSourceJump(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -64,7 +92,8 @@ func TestDraftSyncAndSourceJump(t *testing.T) {
 		t.Fatal("跳回同一对话的附件原文必须保留草稿")
 	}
 	m.openContinue()
-	fresh.target, fresh.info.Cwd = "codex", "/chosen"
+	fresh.target, fresh.chosenCwd = "codex", "/chosen"
+	fresh.applyTransferInfo(fresh.info)
 	m.reader.SyncedAt = "v3"
 	paint()
 	paint()
@@ -90,6 +119,7 @@ func TestDraftSyncOptionsOnly(t *testing.T) {
 	m.prepareReaderDetails()
 	d := &continueDraft{mode: 12, destination: "ChatGPT"}
 	d.tab, d.target, d.info.Cwd, d.info.Count, d.thread = "导入会话", "codex", "/chosen", 1, "old"
+	d.chosenCwd = d.info.Cwd
 	m.reading.draft, m.reading.panel = d, "continue"
 	m.reader.SyncedAt = "v2"
 	m.prepareReaderDetails()

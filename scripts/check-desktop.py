@@ -132,6 +132,11 @@ def verify(executable, launch):
                     time.sleep(0.2)
                 else:
                     raise RuntimeError("Desktop service did not start")
+                manifest = Path(__file__).resolve().parents[1] / "packages/desktop/package.json"
+                expected = json.loads(manifest.read_text(encoding="utf-8"))["version"]
+                if info.get("version") != expected:
+                    raise RuntimeError(f"Expected MemoDock {expected}, got {info.get('version')}")
+                print("Running MemoDock", expected)
                 if os.name == "nt":
                     hwnd = wait_for_main_window(app, 30)
                     print(f"Desktop ready, PID {app.pid}, visible MemoDock window {hwnd:#x} responded to WM_NULL")

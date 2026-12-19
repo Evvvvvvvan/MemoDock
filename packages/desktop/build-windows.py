@@ -4,7 +4,9 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
+import struct
 import subprocess
 import tempfile
 import urllib.request
@@ -40,13 +42,85 @@ def build_sqlite(work):
     subprocess.run(["zig", "ar", "rcs", "libsqlite3.a", "sqlite3.o"], cwd=work, check=True)
 
 
+def build_resources(work):
+    # 直接复用桌面图标中的多尺寸 PNG，供资源管理器、快捷方式和安装器使用。
+    source = (ROOT / "assets/icon.icns").read_bytes()
+    images = {}
+    pos = 8
+    while pos < len(source):
+        size = struct.unpack_from(">I", source, pos + 4)[0]
+        if size < 8 or pos + size > len(source):
+            raise SystemExit("桌面图标文件损坏")
+        image = source[pos + 8:pos + size]
+        pos += size
+        if image.startswith(b"\x89PNG\r\n\x1a\n"):
+            width, height = struct.unpack_from(">II", image, 16)
+            if width == height and width <= 256:
+                images[width] = image
+    if not {32, 256}.issubset(images):
+        raise SystemExit("桌面图标缺少 Windows 需要的尺寸")
+    offset = 6 + 16 * len(images)
+    with (work / "MemoDock/Resources/icon.ico").open("wb") as icon:
+        icon.write(struct.pack("<HHH", 0, 1, len(images)))
+        for width, image in sorted(images.items()):
+            n = width % 256
+            icon.write(struct.pack("<BBBBHHII", n, n, 0, 0, 1, 32, len(image), offset))
+            offset += len(image)
+        for _, image in sorted(images.items()):
+            icon.write(image)
+
+    # Windows 的固定版本字段要求四个整数，供用户查看的文字保留完整预览版本号。
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-preview\.(\d+))?", VERSION)
+    if not match:
+        raise SystemExit("Windows包版本格式无效")
+    numbers = ",".join(match.groups("0"))
+    (work / "MemoDock.rc").write_text(f"""1 ICON "MemoDock/Resources/icon.ico"
+1 VERSIONINFO
+FILEVERSION {numbers}
+PRODUCTVERSION {numbers}
+FILEFLAGSMASK 0x3f
+FILEFLAGS {2 if match[4] else 0}
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "MemoDock"
+            VALUE "FileDescription", "MemoDock"
+            VALUE "FileVersion", "{VERSION}"
+            VALUE "InternalName", "MemoDock"
+            VALUE "OriginalFilename", "MemoDock.exe"
+            VALUE "ProductName", "MemoDock"
+            VALUE "ProductVersion", "{VERSION}"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
+""", encoding="ascii")
+    # 新版 macOS 自动检测的主机版本会让 Zig 0.15.2 的 rc 链接失败。
+    # 用随工具链提供的同一资源编译器，显式指定与 Mac 桌面端一致的部署下限。
+    compiler = Path(shutil.which("zig")).resolve().parent / "lib/compiler"
+    tool = work / "resinator"
+    subprocess.run(["zig", "build-exe", "-target", "aarch64-macos.14.0", "-O", "ReleaseFast", "-lc",
+                    "--dep", "aro", f"-Mroot={compiler}/resinator/main.zig", f"-Maro={compiler}/aro/aro.zig",
+                    f"-femit-bin={tool}"], cwd=work, check=True)
+    subprocess.run([tool, "rc", "/fo", "MemoDock.res", "MemoDock.rc"], cwd=work, check=True)
+
+
 def build_exe(work, binary):
     env = os.environ.copy()
     env.update(GOOS="windows", GOARCH="amd64", CGO_ENABLED="1", CC=f"zig cc -target {TARGET}",
                CXX=f"zig c++ -target {TARGET}", CGO_CFLAGS=f'-Os "-I{work}"', CGO_LDFLAGS=f'"-L{work}"')
     # Zig 0.15.2忽略Go传给外部链接器的-mwindows，需要显式指定GUI子系统。
+    flags = f"-H=windowsgui -s -w -X memodock/desktop/backend.version={VERSION} " \
+            f"'-extldflags=-Wl,--subsystem,windows \"{work}/MemoDock.res\"'"
     subprocess.run(["go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
-                    "-ldflags=-H=windowsgui -s -w -extldflags=-Wl,--subsystem,windows", "-o", binary, "."],
+                    "-ldflags=" + flags, "-o", binary, "."],
                    cwd=VIVA, env=env, check=True)
     # 验收程序使用同一套编译器和SQLite库，单独交给Windows运行器，不能放进发行包。
     if tests := os.environ.get("MEMODOCK_WINDOWS_TEST_DIR"):
@@ -102,6 +176,7 @@ def package():
         app = work / "MemoDock"
         resources = app / "Resources"
         copy_assets(resources)
+        build_resources(work)
         build_sqlite(work)
         build_exe(work, app / "MemoDock.exe")
         copy_licenses(work, resources / "licenses")

@@ -1,5 +1,10 @@
-name: Check Windows package
+name: Check published packages
 on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
   release:
     types: [published]
   workflow_dispatch:
@@ -7,25 +12,43 @@ on:
       tag:
         description: Release tag
         required: true
-        default: v1.0.0-preview.4
+        type: string
 
 permissions:
   contents: read
 
 jobs:
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 10
+  download:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            platform: macos-arm64
+          - os: windows-2025
+            platform: windows-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Fetch the private release
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+      - name: Download the release files and verify the tag
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          PLATFORM: ${{ matrix.platform }}
         run: |
-          if ($env:TAG -cnotmatch '^v\d+\.\d+\.\d+(-preview\.\d+)?$') { throw "Invalid tag" }
-          gh release download "$env:TAG" --repo "$env:GITHUB_REPOSITORY" --pattern "*-windows-x64.zip" --pattern "SHA256SUMS.txt" --dir bundle
-      - name: Verify checksum, window, Stdio and Atlas handoff
+          python_cmd=python3
+          if [[ "$RUNNER_OS" == 'Windows' ]]; then python_cmd=python; fi
+          test "$("$python_cmd" -B scripts/release.py check)" = "$TAG"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "MemoDock-${TAG#v}-$PLATFORM*" --pattern SHA256SUMS.txt --dir bundle
+      - name: Verify Mac image and run the downloaded app
+        if: runner.os == 'macOS'
+        run: python3 -B scripts/release.py check-mac bundle
+      - name: Verify downloaded Windows app and installer
+        if: runner.os == 'Windows'
         run: ./scripts/check-windows.ps1

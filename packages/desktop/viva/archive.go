@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"memodock/desktop/backend"
 	"net/http"
@@ -83,6 +84,7 @@ type model struct {
 	stats                               stats
 	status, query, filter               string
 	starred, syncing, loading, starring bool
+	refreshPending                      bool
 	rows                                []summary
 	offset, total                       int
 	selected                            string
@@ -198,7 +200,11 @@ func (m *model) refresh() {
 		})
 	}()
 	// 同步可能把正在阅读的会话推到另一页，主动搜索和翻页仍以用户操作为准。
-	if !m.loading && m.service.Port != 0 && m.selected != "" && m.back == "" &&
+	if m.loading {
+		m.refreshPending = true
+		return
+	}
+	if m.service.Port != 0 && m.selected != "" && m.back == "" &&
 		m.query == "" && m.filter == "" && !m.starred && m.manage.tag == "" && m.manage.timeRange == "" {
 		id, generation := m.selected, m.generation
 		m.backend("conversationPosition", []any{id}, nil, func(raw json.RawMessage, err error) {
@@ -215,14 +221,14 @@ func (m *model) refresh() {
 			}
 			if position >= 0 && position/pageSize*pageSize != m.offset {
 				m.revealRow = id
-				m.search(position/pageSize*pageSize, false)
+				m.search(position/pageSize*pageSize, false, true)
 				return
 			}
-			m.search(m.offset, false)
+			m.search(m.offset, false, true)
 		})
 		return
 	}
-	m.search(m.offset, false)
+	m.search(m.offset, false, true)
 }
 
 func (m *model) applyConfig(raw []byte) {
@@ -301,17 +307,17 @@ func (m *model) choose(filter string, starred bool) {
 	m.wideReading = false
 	m.resetFilters()
 	m.filter, m.starred = filter, starred
-	m.search(0, false)
+	m.search(0, false, false)
 }
 
 // 主动浏览列表时解除跳转到证据原文的固定状态，后台刷新仍保留定位。
 func (m *model) searchList(offset int, debounce bool) {
 	m.back = ""
-	m.search(offset, debounce)
+	m.search(offset, debounce, false)
 }
 
 // 输入、换页和切换来源共用一条检索序列，慢响应不得替换新选择。
-func (m *model) search(offset int, debounce bool) {
+func (m *model) search(offset int, debounce, refreshing bool) {
 	if m.delaySearch != nil {
 		m.delaySearch()
 		m.delaySearch = nil
@@ -348,33 +354,20 @@ func (m *model) search(offset int, debounce bool) {
 					return
 				}
 				m.loading = false
+				if m.refreshPending {
+					m.refreshPending = false
+					m.refreshSoon()
+				}
 				if err != nil {
 					m.status = tr("读取失败，请刷新重试")
 					return
 				}
 				if len(list.Items) == 0 && offset > 0 {
-					m.search(0, false)
+					m.search(0, false, refreshing)
 					return
 				}
 				m.rows, m.total = list.Items, list.Total
-				idx := slices.IndexFunc(m.rows, func(row summary) bool { return row.ID == m.selected })
-				if idx < 0 && m.back != "" && m.selected != "" {
-					return
-				}
-				if idx < 0 {
-					if len(m.rows) > 0 {
-						m.selectRow(m.rows[0].ID)
-					} else {
-						m.selectRow("")
-					}
-				} else {
-					row := m.rows[idx]
-					if row.UpdatedAt != m.reader.UpdatedAt || row.SyncedAt != m.reader.SyncedAt || row.MessageCount != len(m.reader.Messages) || row.AttachmentCount != m.reader.AttachmentCount {
-						m.selectRow(row.ID)
-					} else {
-						m.reader.summary = row
-					}
-				}
+				m.syncReaderSelection(refreshing)
 			})
 		}()
 	}
@@ -382,6 +375,31 @@ func (m *model) search(offset int, debounce bool) {
 		m.delaySearch = m.application.PostAfter(160*time.Millisecond, run)
 	} else {
 		run()
+	}
+}
+
+func (m *model) syncReaderSelection(refreshing bool) {
+	idx := slices.IndexFunc(m.rows, func(row summary) bool { return row.ID == m.selected })
+	if idx < 0 {
+		// 同步可能把正在编辑的会话挤出当前页，仍按原 ID 获取新版本。
+		if m.selected != "" && (m.back != "" || refreshing && m.reading.draft != nil) {
+			if refreshing && m.reader.ID == m.selected {
+				m.selectRow(m.selected)
+			}
+			return
+		}
+		if len(m.rows) > 0 {
+			m.selectRow(m.rows[0].ID)
+		} else {
+			m.selectRow("")
+		}
+		return
+	}
+	row := m.rows[idx]
+	if row.UpdatedAt != m.reader.UpdatedAt || row.SyncedAt != m.reader.SyncedAt || row.MessageCount != len(m.reader.Messages) || row.AttachmentCount != m.reader.AttachmentCount {
+		m.selectRow(row.ID)
+	} else {
+		m.reader.summary = row
 	}
 }
 
@@ -414,6 +432,11 @@ func (m *model) selectAt(id string, seq int) {
 			}
 			if err != nil || data.Conversation.ID != id {
 				m.status = tr("读取原文失败，请重试")
+				// 同一会话重读时，临时连接失败不应清除当前的手写内容。已删除的会话仍按服务响应清空。
+				var connection *url.Error
+				if m.reader.ID == id && m.reading.draft != nil && errors.As(err, &connection) {
+					return
+				}
 				m.selected = ""
 				m.reader = detail{}
 				return

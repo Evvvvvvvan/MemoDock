@@ -16,6 +16,8 @@ type continueDraft struct {
 	draftReady, revealLatest, preserved         bool
 	mode, page, generation                      int
 	goal, destination, prompt, original, status string
+	sourceHeader, privateHeader                 string
+	headerConflict                              bool
 	selected                                    map[int]bool
 	hideSource, loading, editing                bool
 	stop                                        func()
@@ -36,6 +38,7 @@ func (d *continueDraft) afterSync(messages []message) *continueDraft {
 	if d.mode == 0 || d.prompt != d.original || d.preserved {
 		fresh.draftReady, fresh.preserved = true, d.original != ""
 		fresh.original, fresh.prompt, fresh.editing = d.original, d.prompt, d.editing
+		fresh.sourceHeader, fresh.privateHeader, fresh.headerConflict = d.sourceHeader, d.privateHeader, d.headerConflict
 		// 保留手写稿会跳过首次初始化，之后切到自选时仍需可写的空选区。
 		fresh.selected = map[int]bool{}
 		fresh.page = (len(messages) - 1) / continuePageSize
@@ -85,6 +88,27 @@ func (d *continueDraft) selectMessages(messages []message, which string) {
 	}
 }
 
+// 正文编辑与来源开关互不覆盖。若页眉本身被改过，保留编辑并暂停复制，避免误发原路径。
+func (m *model) changeDraftSource(d *continueDraft) {
+	d.headerConflict = false
+	if d.sourceHeader != "" && (d.preserved || d.prompt != d.original) {
+		from, to := d.sourceHeader, d.privateHeader
+		if !d.hideSource {
+			from, to = to, from
+		}
+		if strings.HasPrefix(d.original, from) && strings.HasPrefix(d.prompt, from) {
+			d.original = to + d.original[len(from):]
+			d.prompt = to + d.prompt[len(from):]
+			d.generation++
+			d.loading = false
+			d.status = tr("已更新页眉，保留了正文编辑")
+			return
+		}
+		d.headerConflict = d.hideSource && strings.HasPrefix(d.original, d.sourceHeader)
+	}
+	m.updateContinue(false)
+}
+
 func (m *model) updateContinue(debounce bool) {
 	d := m.reading.draft
 	if d.preserved || d.original != d.prompt {
@@ -110,6 +134,7 @@ func (m *model) generateContinue(debounce bool) {
 	version := d.generation
 	if !d.preserved {
 		d.prompt, d.original, d.editing = "", "", false
+		d.sourceHeader, d.privateHeader, d.headerConflict = "", "", false
 	}
 	d.loading = d.mode != 0 || len(d.selected) > 0
 	if !d.loading {
@@ -140,7 +165,7 @@ func (m *model) generateContinue(debounce bool) {
 			}
 			d.loading = false
 			var result struct {
-				Prompt                               string
+				Prompt, SourceHeader, PrivateHeader  string
 				Included, Omitted, Truncated, Masked int
 			}
 			if err == nil {
@@ -152,6 +177,7 @@ func (m *model) generateContinue(debounce bool) {
 				return
 			}
 			d.original, d.prompt = result.Prompt, result.Prompt
+			d.sourceHeader, d.privateHeader, d.headerConflict = result.SourceHeader, result.PrivateHeader, false
 			d.preserved, d.editing = false, false
 			d.status = fmt.Sprintf(tr("含 %d 条"), result.Included)
 			if result.Masked > 0 {
@@ -231,14 +257,16 @@ func (m *model) continuePanel() {
 		})
 		ui.TextArea(&d.prompt, tr("续聊预览"), d.status).ReadOnly(!d.editing).FillWidth().Grow(1)
 		hint := tr("仅复制预览文字，打开目标应用后请自行粘贴。")
-		if d.preserved {
+		if d.headerConflict {
+			hint = tr("页眉已编辑，无法自动隐藏。请重新生成或取消隐藏后再复制。")
+		} else if d.preserved {
 			hint = tr("确认重新生成后才会替换原稿。请先核对预览。")
 		} else if d.original != d.prompt {
 			hint = tr("复制时会使用你的编辑。请检查私人信息。")
 		}
 		ui.Text(hint).FontSize(11).Muted().Ellipsis().EllipsisTooltip(true)
 		ui.Row().FillWidth().Gap(7).Items(ui.Center).Children(func() {
-			disabled := d.loading || strings.TrimSpace(d.prompt) == ""
+			disabled := d.loading || d.headerConflict || strings.TrimSpace(d.prompt) == ""
 			if ui.Button(tr("复制续聊稿")).Small().Outline().Disabled(disabled).Clicked() {
 				m.copyReaderText(d.prompt)
 			}
@@ -283,7 +311,7 @@ func (m *model) continueOptions(d *continueDraft) {
 		m.updateContinue(true)
 	}
 	if ui.Checkbox(&d.hideSource, tr("隐藏页眉中的工作目录和原始链接")).Changed() {
-		m.updateContinue(false)
+		m.changeDraftSource(d)
 	}
 }
 

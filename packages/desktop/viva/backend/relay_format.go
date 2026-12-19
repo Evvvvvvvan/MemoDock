@@ -184,10 +184,16 @@ func composeMemory(project string, items []M, req M) M {
 	}
 	v := strings.Join(lines, "\n")
 	if draft, ok := req["draft"].(string); ok {
+		// 恢复手写稿后原文可能已失效，仍按编辑时和当前选区的附件名共同遮盖。
+		files = append(files, texts(req["draftFiles"])...)
 		v = clean(draft)
 		lines = []string{}
 	}
-	return M{"value": v, "counts": counts, "lines": lines, "origins": origins}
+	result := M{"value": v, "counts": counts, "lines": lines, "origins": origins}
+	if req["type"] == "compose" && !truth(opt["files"]) && len(files) > 0 {
+		result["draftFiles"] = memoryUnique(files)
+	}
+	return result
 }
 
 func recentMemory(entries []M) []string {

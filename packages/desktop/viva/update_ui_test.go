@@ -21,6 +21,19 @@ func TestUpdateRestartGuard(t *testing.T) {
 	if !m.canRestart("") {
 		t.Fatal("仅生成过预览不应阻止升级")
 	}
+	m.relayState.goal = "新交接目标"
+	if m.canRestart("") || m.updateEdits() != m.relayState.goal {
+		t.Fatal("未保存的交接目标不能在重启时丢失")
+	}
+	m.relayState.savedGoal = m.relayState.goal
+	if !m.canRestart("") {
+		t.Fatal("读回的已保存目标无需反复确认")
+	}
+	m.relayState.reviewDraft = "待核对手写稿"
+	if m.canRestart("") || m.updateEdits() != m.relayState.reviewDraft {
+		t.Fatal("待核对稿仍需另存")
+	}
+	m.relayState.reviewDraft = ""
 	d.goal, d.prompt = "目标", "手写续聊稿"
 	m.relayState.hasDraft, m.relayState.draft = true, "手写接力稿"
 	edits := m.updateEdits()
@@ -70,6 +83,29 @@ func TestUpdateRestartGuard(t *testing.T) {
 	}
 	if !u.failed || u.release.Version != "" || !strings.Contains(u.note, "GitHub") || strings.Contains(u.note, "temporary-download-url") {
 		t.Fatal("访问受限时应允许重新检查且不得显示原始下载地址")
+	}
+}
+
+func TestUpdateOfferRefresh(t *testing.T) {
+	next := update.Release{Version: "0.0.4", Size: 1234}
+	u := updateUI{}
+	u.refreshOffer(t.Context(), next, nil)
+	if u.release != next || u.note == "" || u.cancel != nil {
+		t.Fatal("发布变化需要再次确认")
+	}
+	u.refreshOffer(t.Context(), update.Release{}, nil)
+	if u.release.Version != "" || u.note == "" || u.failed {
+		t.Fatal("撤回后不能再安装旧版")
+	}
+	u.refreshOffer(t.Context(), next, update.ErrDataInApp)
+	if !u.failed || u.note != tr("数据目录位于应用包内，请先移出再升级。") {
+		t.Fatal("归档位置错误应有具体提示")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	u.refreshOffer(ctx, next, nil)
+	if u.release.Version != "" || u.failed || u.note != "" {
+		t.Fatal("取消后不应显示过期版本")
 	}
 }
 

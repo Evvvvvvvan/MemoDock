@@ -121,15 +121,32 @@ def verify_data(data, port):
     verify_handoff(port, seed=False)
 
 
-def exercise(home, old, package, previous):
-    data = home / "测试"
+def verify_snapshot(data, existing):
+    snapshot, = set((data / "backups").glob("*.db")) - existing
+    files = snapshot.with_suffix(".files")
+    require(json.loads((files / "config.json").read_text(encoding="utf-8")) == CONFIG, "Missing settings backup")
+    with contextlib.closing(sqlite3.connect(snapshot.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        require(db.execute("PRAGMA quick_check").fetchone() == ("ok",), "Invalid backup database")
+        require(db.execute("SELECT count(*) FROM messages").fetchone() == (4,), "Archive backup missing messages")
+        path, digest = db.execute("SELECT local_path, sha256 FROM attachments").fetchone()
+        require(sha(files / "attachments" / Path(path).name) == digest, "Missing or damaged attachment backup")
+
+
+def exercise(home, old, package, previous, *, legacy_bundle=False, new_helper=False):
+    exe = unpack(old, home)
+    if legacy_bundle:
+        # 旧助手会交换整个应用包。保留初始文件摘要，避免仅检查版本号而漏掉被移走的资源。
+        bundle = home / TARGET
+        originals = {path: sha(path) for path in bundle.rglob("*") if path.is_file()}
+        data = bundle / "Contents" / "测试归档"
+    else:
+        data = home / "测试"
     data.mkdir()
     (data / "config.json").write_text(json.dumps(CONFIG), encoding="utf-8")
     env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), MEMODOCK_DATA_DIR=str(data),
                APPDATA=str(home / "Roaming"), LOCALAPPDATA=str(home / "Local"), CODEX_HOME=str(home / ".codex"))
-    for name in ("GH_TOKEN", "GITHUB_TOKEN", "MEMODOCK_GITHUB_TOKEN"):
+    for name in ("GH_TOKEN", "GITHUB_TOKEN", "MEMODOCK_GITHUB_TOKEN", "MEMODOCK_UPDATE_STATUS", "MEMODOCK_UPDATE_FOLDER"):
         env.pop(name, None)
-    exe = unpack(old, home)
     old_digest = sha(exe)
     source = home / "source"
     source.mkdir()
@@ -145,10 +162,14 @@ def exercise(home, old, package, previous):
             app.terminate()
             app.wait(timeout=10)
 
-    for case in ("corrupt", "crash", "upgrade"):
+    if legacy_bundle:
+        original_db = (data / "memodock.db").stat()
+    cases = ("bundle",) if legacy_bundle else ("corrupt", "crash", "upgrade")
+    for case in cases:
+        existing = set((data / "backups").glob("*.db"))
         stage = Path(tempfile.mkdtemp(prefix=".memodock-update-", dir=home))
         helper = stage / ("apply.exe" if WINDOWS_HOST else "apply")
-        shutil.copy2(candidate if previous == "0.0.1" else exe, helper)
+        shutil.copy2(candidate if previous == "0.0.1" or new_helper else exe, helper)
         payload = stage / package.name
         shutil.copyfile(package, payload)
         if case == "corrupt":
@@ -178,7 +199,14 @@ def exercise(home, old, package, previous):
             info = wait_for_app(data, exe, VERSION if success else previous)
             require(sha(exe) == (new_digest if success else old_digest), "Application binary mismatch")
             verify_data(data, info["port"])
-            if case == "corrupt":
+            if case != "corrupt":
+                verify_snapshot(data, existing)
+            if case == "bundle":
+                require(os.path.samestat(original_db, (data / "memodock.db").stat()), "Original archive was replaced")
+                require(all(sha(path) == digest for path, digest in originals.items()), "Original Mac app files changed")
+                require(any((data / "backups").glob("*.db")), "Legacy helper did not reach backup")
+                print(f"Mac in-bundle archive protected, {previous} restored with Atlas intact")
+            elif case == "corrupt":
                 require(not list((data / "backups").glob("*.db")), "Corrupt package reached the backup phase")
                 print(f"Corrupt package rejected, {previous} restarted with Atlas intact")
             elif case == "crash":
@@ -203,5 +231,15 @@ if __name__ == "__main__":
         if not args.packages or not args.old:
             parser.error("Provide the current and previous package directories")
         previous, name = baseline()
+        old = checked(args.old, name)
+        package = checked(args.packages, DOWNLOAD)
+        if not WINDOWS_HOST and previous == "0.0.2":
+            with tempfile.TemporaryDirectory(prefix="MemoDock legacy bundle ") as temp:
+                exercise(Path(temp).resolve(), old, package, previous, legacy_bundle=True)
         with tempfile.TemporaryDirectory(prefix="MemoDock upgrade ") as temp:
-            exercise(Path(temp).resolve(), checked(args.old, name), checked(args.packages, DOWNLOAD), previous)
+            exercise(Path(temp).resolve(), old, package, previous)
+        # 旧程序实际使用的是旧助手。本版将随包交付的助手也须独立验证。
+        if previous != "0.0.1":
+            with tempfile.TemporaryDirectory(prefix="MemoDock helper ") as temp:
+                exercise(Path(temp).resolve(), old, package, previous, new_helper=True)
+            print("Bundled helper and automatic backups OK")

@@ -149,6 +149,95 @@ func TestRelayStaleDraftInvalidation(t *testing.T) {
 	if len(r.selected) != 0 || r.manual || r.hasDraft || r.draft != "" || r.composed != nil {
 		t.Fatal("已变更、跨项目或已被替代的来源不能沿用手写稿或复制预览")
 	}
+	if r.reviewDraft != "旧手稿" {
+		t.Fatal("已失效的原文不能带走手写稿")
+	}
+}
+
+func TestRelayDetachDuringSync(t *testing.T) {
+	for _, id := range []string{"other", "c1"} {
+		m := relayFixture(t)
+		r := &m.relayState
+		r.hasDraft, r.draftBase, r.draft = true, "原稿", "保留手写内容"
+		r.draftFiles = []string{"old.pdf"}
+		if r.detachClearsDraft(id) != (id == "c1") {
+			t.Fatal("只在解绑所选原文时警告将清空手写稿")
+		}
+		r.entries["a"].Stamp = "new-version"
+		m.relayApply(r.board, map[string]any{"type": "detach", "conversationId": id}, false)
+		if r.composed != nil || r.hasDraft || len(r.selected) != 0 {
+			t.Fatal("同步期间失效的原文不能继续用于交接")
+		}
+		if id == "other" {
+			if r.reviewDraft != "保留手写内容" || len(r.draftFiles) != 1 {
+				t.Fatal("解绑无关对话时应保留待核对手写稿和附件名遮盖范围")
+			}
+		} else if r.reviewDraft != "" || len(r.draftFiles) != 0 {
+			t.Fatal("确认解绑已选对话后应一并清理原手写稿和附件名")
+		}
+	}
+}
+
+func TestRelayDraftRecovery(t *testing.T) {
+	m := relayFixture(t)
+	m.pending, m.requests = map[int64]callback{}, make(chan []byte, 4)
+	r := &m.relayState
+	r.selected = []string{"a", "b"}
+	r.hasDraft, r.draftBase, r.draft = true, "原稿", "保留我的结论"
+	r.draftFiles = []string{"old.pdf"}
+	m.relayCompose(false)
+	id := m.nextID
+	r.entries["a"].Stamp = "new-version"
+	m.relayApply(r.board, map[string]any{"type": "read"}, false)
+	m.dispatch(packet{ID: id, Result: json.RawMessage(`{"value":"上次预览"}`)})
+	if !slices.Equal(r.selected, []string{"b"}) || r.reviewDraft != "保留我的结论" || r.composed != nil || m.nextID != id {
+		t.Fatal("切回自动版后仍需保留手写稿，不能沿用晚到的复制预览")
+	}
+	r.entries["b"].RetiredBy = "d"
+	m.relayApply(r.board, map[string]any{"type": "read"}, false)
+	m.relayToggle("d")
+	if !slices.Equal(r.selected, []string{"d"}) || r.reviewDraft != "保留我的结论" || m.nextID != id {
+		t.Fatal("再次刷新及重新选择原文期间不能覆盖待核对的编辑")
+	}
+	page := ui.NewPage(ui.PageConfig{View: func() { ui.Row().Fill().Children(m.relayPage) }})
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 760, Height: 570}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+	for _, hit := range driver.Snapshot().Hits {
+		if hit.Label == tr("复制交接稿") {
+			t.Fatal("待核对的编辑不能直接复制交接")
+		}
+		if hit.Label == tr("已核对，继续编辑") && !hit.IsLabel {
+			b := hit.Bounds
+			if err := driver.Click(b.X+b.Width/2, b.Y+b.Height/2); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if r.reviewDraft != "" || !r.manual || !r.editedDraft() || r.draft != "保留我的结论" || m.nextID != id+1 {
+		t.Fatal("核对后应继续编辑并按新选区重新检查交接稿")
+	}
+	var compose struct {
+		Args []struct{ DraftFiles []string }
+	}
+	if len(m.requests) != 2 {
+		t.Fatal("待核对期间不可发起额外预览")
+	}
+	<-m.requests
+	if json.Unmarshal(<-m.requests, &compose) != nil || len(compose.Args) != 1 || !slices.Equal(compose.Args[0].DraftFiles, []string{"old.pdf"}) {
+		t.Fatal("恢复后应继续遮盖旧附件名")
+	}
+	r.entries["d"].RetiredBy = "next"
+	m.relayApply(r.board, map[string]any{"type": "review", "approve": false}, false)
+	if r.reviewDraft != "保留我的结论" || r.composed != nil {
+		t.Fatal("忽略无关候选时返回的快照不能带走受影响的编辑")
+	}
+	m.relayApply(relayBoard{Project: "/other"}, map[string]any{"type": "read"}, true)
+	if r.reviewDraft != "" || r.hasDraft || r.composed != nil || len(r.draftFiles) != 0 {
+		t.Fatal("切换项目不可保留上一个项目的手写稿")
+	}
 }
 
 // 使用 Viva 的离屏驱动验证最小窗口，覆盖未绑定原生控件身份等编译期无法发现的异常。

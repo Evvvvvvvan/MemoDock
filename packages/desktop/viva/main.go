@@ -78,7 +78,12 @@ func run() error {
 		}
 		dir = filepath.Join(home, ".memodock")
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	updateStatus := os.Getenv("MEMODOCK_UPDATE_STATUS")
+	if updateStatus == update.Probe {
+		if err := update.CheckProbe(exe, dir); err != nil {
+			return err
+		}
+	} else if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
 	if stdioMode(os.Args, resources) {
@@ -87,7 +92,6 @@ func run() error {
 	if len(os.Args) == 2 && os.Args[1] == update.Mode {
 		return update.Apply(exe, dir, os.Stdin)
 	}
-	updateStatus := os.Getenv("MEMODOCK_UPDATE_STATUS")
 	if runtime.GOOS == "windows" && updateStatus != "" {
 		go update.CleanupAssistant(exe)
 	}
@@ -215,7 +219,7 @@ func run() error {
 					return
 				case <-m.connected:
 					m.post(func() {
-						if updateStatus == "probe" {
+						if updateStatus == update.Probe {
 							file, err := os.OpenFile(update.ReadyPath(dir, os.Getpid()), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 							if err == nil {
 								_, err = file.WriteString(m.service.Version)
@@ -227,7 +231,7 @@ func run() error {
 							}
 							m.notice(tr("已启动新版本") + " " + m.service.Version)
 						} else {
-							m.notice(tr("升级未完成，已重新打开原版本"))
+							m.notice(tr(update.RollbackMessage(updateStatus)))
 						}
 					})
 				}

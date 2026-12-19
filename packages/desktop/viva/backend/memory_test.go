@@ -106,6 +106,38 @@ func TestRelayCrossToolAudit(t *testing.T) {
 	}
 }
 
+func TestRelayRecoveredDraftFiles(t *testing.T) {
+	store := newStoreFixture(t)
+	memory := NewMemory(store)
+	project := t.TempDir()
+	var files []string
+	for i, name := range []string{"old.pdf", "new.pdf"} {
+		_, err := store.Upsert(M{"platform": "codex", "workspaceCwd": project, "externalId": "project", "title": "项目接力", "messages": []M{
+			{"role": "user", "content": "请核对 " + name, "attachments": []M{{"filename": name, "mimeType": "application/pdf"}}},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		board, err := memory.Relay(t.Context(), M{"type": "read", "project": project}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := M{"type": "compose", "project": project, "stamps": board["recent"]}
+		if i > 0 {
+			req["draft"], req["draftFiles"] = "请比对 old.pdf 和 new.pdf", files
+		}
+		out, err := memory.Native(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = texts(obj(out)["draftFiles"])
+		value := str(obj(out)["value"])
+		if len(files) != i+1 || strings.Contains(value, ".pdf") || strings.Count(value, "〔附件〕") != i+1 {
+			t.Fatal("原文更新后手写稿应同时遮盖新旧附件名", value)
+		}
+	}
+}
+
 func TestRelayMemoryEvidence(t *testing.T) {
 	for _, v := range [][3]string{
 		{"自动导入共多少个文件？", "上一个文件自动导入成功", "自动导入文件总数为14个"},

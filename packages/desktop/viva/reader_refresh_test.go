@@ -1,10 +1,52 @@
 package main
 
 import (
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/app"
 )
+
+type readerResponse struct {
+	status int
+	body   string
+}
+
+func (r readerResponse) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: r.status, Body: io.NopCloser(strings.NewReader(r.body))}, nil
+}
+
+func TestReaderReloadErrors(t *testing.T) {
+	m := &model{ctx: t.Context(), selected: "chat", readID: 2}
+	m.service.APIBaseURL = "http://localhost"
+	m.reader.summary = summary{ID: "chat", SyncedAt: "v1"}
+	m.prepareReaderDetails()
+	d := &continueDraft{goal: "目标", prompt: "手写稿", original: "原稿", editing: true}
+	m.reading.panel, m.reading.draft = "continue", d
+	for _, response := range []readerResponse{
+		{500, `{"error":"本地服务忙"}`}, {503, ""}, {200, `{"id":"chat"`}, {200, `{"id":"other"}`},
+	} {
+		m.client = &http.Client{Transport: response}
+		var conversation detail
+		err := m.request(m.ctx, "GET", readerPath("chat"), &conversation)
+		m.finishRead(m.readID, "chat", -1, conversation, err)
+		if m.reader.ID != "chat" || m.selected != "chat" || m.reading.draft != d || m.reading.panel != "continue" || !d.editing {
+			t.Fatalf("暂时读不到同一会话时不应退出编辑：%+v", response)
+		}
+	}
+	m.client = &http.Client{Transport: readerResponse{404, `{"error":"Conversation not found"}`}}
+	err := m.request(m.ctx, "GET", readerPath("chat"), &detail{})
+	m.finishRead(m.readID-1, "chat", -1, detail{}, err)
+	if m.reading.draft != d || m.reader.ID != "chat" {
+		t.Fatal("过期的删除响应不应清除新选中会话")
+	}
+	m.finishRead(m.readID, "chat", -1, detail{}, err)
+	if m.selected != "" || m.reader.ID != "" || m.reading.draft != nil || m.reading.panel != "" {
+		t.Fatal("明确删除的原文不应继续显示或参与续聊")
+	}
+}
 
 func TestFilteredDraftRefresh(t *testing.T) {
 	m := &model{ctx: t.Context(), connected: make(chan struct{}), delivery: new(app.Delivery)}

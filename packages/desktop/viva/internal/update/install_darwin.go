@@ -24,6 +24,101 @@ func validTarget(target string) bool {
 	return e == nil && info.Mode().IsRegular()
 }
 
+// Mac会交换整个应用包。即使数据目录通过外部符号链接进入包内，也不能把用户数据一起换走。
+func checkDataLocation(target, dir string, probe bool) error {
+	rel, err := bundleDataPath(target, dir)
+	if err != nil || rel == "" {
+		return err
+	}
+	if probe {
+		if _, err := os.Stat(dir); os.IsNotExist(err) && filepath.IsLocal(rel) {
+			return errors.Join(ErrDataInApp, prepareRollbackLock(target, rel))
+		}
+	}
+	return ErrDataInApp
+}
+
+// 交换后指向原库的链接可能已悬空。沿祖先目录核对文件身份，并保留尚不存在的路径后缀。
+func bundleDataPath(target, dir string) (string, error) {
+	app, err := os.Stat(target)
+	if err != nil {
+		return "", err
+	}
+	path, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	for links := 0; links < 40; links++ {
+		alias := ""
+		for parent := path; ; parent = filepath.Dir(parent) {
+			info, err := os.Lstat(parent)
+			if err != nil && !os.IsNotExist(err) {
+				return "", err
+			}
+			if err == nil && os.SameFile(info, app) {
+				return filepath.Rel(parent, path)
+			}
+			if err == nil && info.Mode()&os.ModeSymlink != 0 {
+				alias = parent
+			}
+			if parent == filepath.Dir(parent) {
+				break
+			}
+		}
+		if alias == "" {
+			return "", nil
+		}
+		dest, err := os.Readlink(alias)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(dest) {
+			dest = filepath.Join(filepath.Dir(alias), dest)
+		}
+		rel, err := filepath.Rel(alias, path)
+		if err != nil {
+			return "", err
+		}
+		path = filepath.Join(dest, rel)
+	}
+	return "", ErrDataInApp
+}
+
+// 0.0.2助手回退前会重新打开desktop.lock。仅在暂存的旧包内确有对应原库时，
+// 在将被换下的新包里准备空的锁目录，防止旧助手因父目录消失而无法执行回退。
+func prepareRollbackLock(target, rel string) error {
+	name := os.Getenv("MEMODOCK_UPDATE_FOLDER")
+	if !strings.HasPrefix(name, stagePrefix) || filepath.Base(name) != name {
+		return nil
+	}
+	stage := filepath.Join(filepath.Dir(target), name)
+	dirs, err := os.ReadDir(stage)
+	if err != nil {
+		return err
+	}
+	for _, d := range dirs {
+		if !d.IsDir() || !strings.HasPrefix(d.Name(), "verified-") {
+			continue
+		}
+		old, err := os.OpenRoot(filepath.Join(stage, d.Name()))
+		if err != nil {
+			return err
+		}
+		db, err := old.Lstat(filepath.Join("MemoDock.app", rel, "memodock.db"))
+		old.Close()
+		if err != nil || !db.Mode().IsRegular() || db.Size() == 0 {
+			continue
+		}
+		app, err := os.OpenRoot(target)
+		if err != nil {
+			return err
+		}
+		defer app.Close()
+		return app.MkdirAll(rel, 0700)
+	}
+	return nil
+}
+
 func unpack(file *os.File, dir string, n int64) (string, error) {
 	archive, err := zip.NewReader(file, n)
 	if err != nil || len(archive.File) > 1024 {

@@ -332,6 +332,8 @@ func (s *service) invoke(ctx context.Context, method string, args []any, preview
 			return nil, errors.New("缺少项目接力请求")
 		}
 		return s.memory.Relay(ctx, obj(arg), preview)
+	case "searchAttachments":
+		return s.queryAttachments(obj(arg), true)
 	case "recoverAttachment":
 		return s.withSyncLock(func() (M, error) {
 			return s.recoverSelectedAttachment(str(obj(arg)["id"]), str(obj(arg)["path"]))

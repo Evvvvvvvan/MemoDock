@@ -75,11 +75,12 @@ type relayBoard struct {
 
 type relayCounts struct{ Paths, Files, Thinking, Links, Secrets, Truncated int }
 type relayOutput struct {
-	Value   string
-	Counts  relayCounts
-	Checks  map[string]relayCounts
-	Origins map[int]string
-	Lines   []string
+	Value      string
+	Counts     relayCounts
+	Checks     map[string]relayCounts
+	Origins    map[int]string
+	Lines      []string
+	DraftFiles []string
 }
 
 type relayState struct {
@@ -88,7 +89,8 @@ type relayState struct {
 	items, rules                                    []*relayEntry
 	selected, selectedIDs                           []string
 	project, query, filter, tab, panel, goal, draft string
-	draftBase                                       string
+	draftBase, reviewDraft, savedGoal               string
+	draftFiles                                      []string
 	privacy                                         map[string]bool
 	manual, hasDraft                                bool
 	composed                                        *relayOutput
@@ -329,6 +331,9 @@ func (m *model) relayRequest(req map[string]any) {
 func (m *model) relayApply(b relayBoard, req map[string]any, restore bool) {
 	r := &m.relayState
 	op := req["type"].(string)
+	// 解绑后的快照已经没有对应原文，沿用确认时的选区判断，避免误删同时被同步影响的手写稿。
+	detachID, _ := req["conversationId"].(string)
+	discardDraft := op == "detach" && r.detachClearsDraft(detachID)
 	r.board = b
 	r.entries = make(map[string]*relayEntry, len(b.Entries))
 	for _, e := range b.Entries {
@@ -357,10 +362,12 @@ func (m *model) relayApply(b relayBoard, req map[string]any, restore bool) {
 		} else {
 			r.selected = b.Recent
 		}
+		r.savedGoal = r.goal
 	}
 	if op != "read" && op != "embedding" {
 		r.panel, r.looseID, r.directory, r.otherDirectory = "", "", "", false
 		if op == "save" {
+			r.savedGoal, _ = req["goal"].(string)
 			r.tab = "全部"
 			m.notice(tr("进度已保存在本机，可从进度记录恢复"))
 		} else if op == "confirmRules" {
@@ -377,7 +384,18 @@ func (m *model) relayApply(b relayBoard, req map[string]any, restore bool) {
 	n := len(r.selected)
 	r.selected = slices.DeleteFunc(r.selected, func(s string) bool { e := r.entries[s]; return e == nil || e.RetiredBy != "" })
 	if n != len(r.selected) {
-		r.clearDraft()
+		// 更换原文、更新记忆和解绑有独立确认。其他操作返回的快照只能移除失效引用，不能覆盖手写内容。
+		if r.reviewDraft == "" {
+			if !discardDraft && r.editedDraft() && r.draft != "" {
+				r.reviewDraft, r.draft, r.draftBase = r.draft, "", ""
+				r.manual, r.hasDraft = false, false
+			} else {
+				r.clearDraft()
+			}
+		}
+		if r.panel == "privacy" {
+			r.back()
+		}
 		m.notice(tr("已排除被替代、失效或已解绑的原文"))
 	}
 	var focused string
@@ -485,14 +503,22 @@ func relayTime(s, format string) string {
 
 func (r *relayState) clearDraft() {
 	r.draft, r.draftBase, r.manual, r.hasDraft = "", "", false, false
+	r.reviewDraft = ""
+	r.draftFiles = nil
 }
 
 func (r *relayState) editedDraft() bool { return r.hasDraft && r.draft != r.draftBase }
 
+func (r *relayState) detachClearsDraft(id string) bool {
+	return id != "" && r.editedDraft() && slices.ContainsFunc(r.selected, func(stamp string) bool {
+		return r.entries[stamp] != nil && r.entries[stamp].ConversationID == id
+	})
+}
+
 // 切回自动版并不表示放弃手写稿，只有用户实际编辑过才需要确认。
 func (m *model) relayGuardDraft(reason string, proceed func()) {
 	r := &m.relayState
-	if !r.editedDraft() {
+	if !r.editedDraft() && r.reviewDraft == "" {
 		proceed()
 		return
 	}
@@ -517,6 +543,11 @@ func (m *model) relayPick(stamps []string) {
 		}
 	}
 	if slices.Equal(r.selected, next) {
+		return
+	}
+	if r.reviewDraft != "" {
+		r.selected = next
+		m.relayCompose(false)
 		return
 	}
 	m.relayGuardDraft(tr("更换所选原文会清空当前手写稿。"), func() {
@@ -553,7 +584,7 @@ func (m *model) relayCompose(debounce bool) {
 			r.selectedIDs = append(r.selectedIDs, e.ID)
 		}
 	}
-	if len(r.selected) == 0 {
+	if len(r.selected) == 0 || r.reviewDraft != "" {
 		return
 	}
 	run := func() {
@@ -561,6 +592,7 @@ func (m *model) relayCompose(debounce bool) {
 		req := map[string]any{"type": "compose", "project": r.project, "stamps": r.selected, "goal": r.goal, "privacy": r.privacy}
 		if r.manual {
 			req["draft"] = r.draft
+			req["draftFiles"] = r.draftFiles
 		}
 		m.backend("relayNative", []any{req}, nil, func(raw json.RawMessage, err error) {
 			if r.composeRevision != rev || m.pane != "relay" {
@@ -573,6 +605,9 @@ func (m *model) relayCompose(debounce bool) {
 			if err != nil {
 				r.errorText = err.Error()
 				return
+			}
+			if r.manual {
+				r.draftFiles = out.DraftFiles
 			}
 			r.composed = &out
 		})

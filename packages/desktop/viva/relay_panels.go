@@ -183,9 +183,7 @@ func (m *model) relayLinks() {
 			ui.Text(m.relaySourceName(c)).Grow(1).Ellipsis().EllipsisTooltip(true)
 			if ui.Button(tr("解绑")).Small().Outline().Disabled(r.busy).Clicked() {
 				details := tr("原文会保留，此项目将不再使用这段对话的记忆。")
-				if r.editedDraft() && slices.ContainsFunc(r.selected, func(stamp string) bool {
-					return r.entries[stamp] != nil && r.entries[stamp].ConversationID == c.ID
-				}) {
+				if r.detachClearsDraft(c.ID) {
 					details += tr("该对话已用于交接，解绑会清空当前手写稿。")
 				}
 				m.confirm(tr("解除项目关联？"), details, func() {

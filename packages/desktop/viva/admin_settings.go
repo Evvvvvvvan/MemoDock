@@ -94,11 +94,10 @@ func (m *model) settingsPage() {
 		m.storageSettings()
 	default:
 		busy := a.busy != ""
+		if m.service.Version != "" {
+			adminGroup(tr("软件更新"), m.updateLine)
+		}
 		adminGroup(tr("外观与启动"), func() {
-			if m.service.Version != "" {
-				m.updateLine()
-				divider()
-			}
 			adminLine(func() {
 				adminCaption(tr("界面语言"), tr("重新打开应用后生效。"))
 				ui.Select(&m.language, []string{"", "zh", "en"}, func(key string) string {

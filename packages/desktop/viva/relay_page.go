@@ -40,7 +40,11 @@ func (m *model) relayPage() {
 					titles := map[string]string{}
 					for _, p := range r.board.Projects {
 						keys = append(keys, p.Key)
-						titles[p.Key] = fmt.Sprintf(tr("%s · %d 段   %s"), filepath.Base(p.Key), p.Count, filepath.Dir(p.Key))
+						if p.Count == 1 {
+							titles[p.Key] = fmt.Sprintf(tr("%s · 1 段   %s"), filepath.Base(p.Key), filepath.Dir(p.Key))
+						} else {
+							titles[p.Key] = fmt.Sprintf(tr("%s · %d 段   %s"), filepath.Base(p.Key), p.Count, filepath.Dir(p.Key))
+						}
 					}
 					selected := r.project
 					if ui.Select(&selected, keys, func(s string) string { return titles[s] }).Width(0).Grow(1).Small().ListMaxWidth(640).FontSize(13).Disabled(r.writing).Changed() {
@@ -366,6 +370,26 @@ func (m *model) relayDraft() {
 	r := &m.relayState
 	t := ui.PageTheme()
 	ui.Column().Grow(1).Width(0).FillHeight().Background(t.Muted).PadX(20).PadY(12).Gap(9).Children(func() {
+		if r.reviewDraft != "" {
+			ui.Text(tr("手写稿")).Bold().FontSize(16)
+			relayHint(tr("原文有变动，已保留手写稿。请核对内容并选择有效原文。"))
+			ui.TextArea(&r.reviewDraft, tr("手写稿"), "").ReadOnly(true).FillWidth().Grow(1)
+			relayLine(30, func() {
+				if ui.Button(tr("放弃手写稿")).Small().Ghost().Disabled(r.busy).Clicked() {
+					m.relayGuardDraft(tr("放弃后无法恢复这些编辑。"), func() {
+						r.clearDraft()
+						m.relayCompose(false)
+					})
+				}
+				ui.Spacer()
+				if ui.Button(tr("已核对，继续编辑")).Small().Primary().Disabled(r.busy || len(r.selected) == 0).Clicked() {
+					r.manual, r.hasDraft = true, true
+					r.draft, r.reviewDraft = r.reviewDraft, ""
+					m.relayCompose(false)
+				}
+			})
+			return
+		}
 		relayLine(28, func() {
 			ui.Text(tr("交接稿")).Bold().FontSize(16)
 			ui.Text(filepath.Base(r.project)).Muted().FontSize(12).Width(0).Grow(1).Ellipsis().EllipsisTooltip(true)
@@ -381,6 +405,7 @@ func (m *model) relayDraft() {
 				if !r.manual && !r.editedDraft() {
 					r.draft = r.composed.Value
 					r.draftBase = r.draft
+					r.draftFiles = r.composed.DraftFiles
 					r.hasDraft = true
 				}
 				r.manual = !r.manual

@@ -351,6 +351,9 @@ func (m *model) finishReaderSearch(hits []int) {
 }
 
 func (m *model) copyReaderText(text string) {
+	if strings.TrimSpace(text) == "" {
+		return
+	}
 	if copyText(text) {
 		m.notice(tr("已复制到剪贴板"))
 	} else {
@@ -760,7 +763,10 @@ func (m *model) readerActions(msg message, index int, now time.Time) ui.Box {
 	}
 	tools := ui.Row().Shrink(0).Gap(2).Items(ui.Center)
 	tools.Children(func() {
-		if msg.Content != "" && m.tool("arrow.triangle.branch", tr("加入接力")).Height(24).Tooltip(tr("加入项目接力 · ")+hint).Clicked() {
+		if strings.TrimSpace(msg.Content) == "" {
+			return
+		}
+		if m.tool("arrow.triangle.branch", tr("加入接力")).Height(24).Tooltip(tr("加入项目接力 · ") + hint).Clicked() {
 			m.relayAdd(m.reader.ID, msg.Seq)
 		}
 		if m.tool("doc.on.doc", tr("复制")).Height(24).Tooltip(tr("复制 · ") + hint).Clicked() {

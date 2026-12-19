@@ -173,7 +173,11 @@ func (m *model) adminPage() {
 		if a.loaded {
 			switch m.pane {
 			case "settings":
-				if ui.Choice(&a.settings.tab, []string{"常规", "配对与安全", "数据与备份"}, tr).Width(306).Height(28).FontSize(12).Changed() {
+				width := float32(306)
+				if useEnglish.Load() {
+					width = 366
+				}
+				if ui.Choice(&a.settings.tab, []string{"常规", "配对与安全", "数据与备份"}, tr).Width(width).Height(28).FontSize(12).Changed() {
 					m.adminReload()
 				}
 			case "mcp":

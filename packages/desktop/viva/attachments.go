@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -35,17 +34,29 @@ func (a attachment) image() bool {
 var generatedImageName = regexp.MustCompile(`(?i)^(?:codex-clipboard-[a-f0-9]{8}-[a-f0-9-]{27}|media_[0-9]+_[a-f0-9]+|image)\.[a-z0-9]+$`)
 
 // 自动命名的图片优先展示来源对话，搜索、预览与另存仍使用原始文件名。
-func (a attachment) listLabels() (title, detail string, sourceFirst bool) {
+func (a attachment) listLabels(query string, compact bool) (title, detail string, sourceFirst bool) {
 	name := strings.Join(strings.Fields(a.Filename), " ")
 	title = strings.Join(strings.Fields(a.ConversationTitle), " ")
 	if title == "" || !strings.HasPrefix(a.MimeType, "image/") || !generatedImageName.MatchString(name) {
 		return name, title, false
 	}
+	// 用原名定位截图时直接展示文件名，避免命中部分只出现在悬停提示里。
+	if query != "" && strings.Contains(strings.ToLower(name), query) && !strings.Contains(strings.ToLower(title), query) {
+		return name, title, false
+	}
 	if id, ok := strings.CutPrefix(name, "codex-clipboard-"); ok {
-		return title, tr("剪贴板图片") + " · " + id[:8] + filepath.Ext(name), true
+		detail = id[:8] + filepath.Ext(name)
+		if !compact {
+			detail = tr("剪贴板图片") + " · " + detail
+		}
+		return title, detail, true
 	}
 	if strings.HasPrefix(name, "media_") {
-		return title, tr("图片") + " · " + name[strings.LastIndexByte(name, '_')+1:], true
+		detail = name[strings.LastIndexByte(name, '_')+1:]
+		if !compact {
+			detail = tr("图片") + " · " + detail
+		}
+		return title, detail, true
 	}
 	return title, name, true
 }
@@ -123,15 +134,18 @@ func (m *model) attachSearch(offset int) {
 	if m.stopAttach != nil {
 		m.stopAttach()
 	}
-	params := url.Values{"kind": {m.attachKind}, "q": {strings.TrimSpace(m.attachQuery)}, "offset": {strconv.Itoa(offset)}, "limit": {strconv.Itoa(pageSize)}}
+	params := map[string]any{"kind": m.attachKind, "q": strings.TrimSpace(m.attachQuery), "offset": offset, "limit": pageSize}
 	m.stopAttach = m.application.PostAfter(120*time.Millisecond, func() {
 		var data struct {
 			Total int
 			Items []attachment
 		}
-		m.api("GET", "/api/attachments?"+params.Encode(), nil, &data, func(err error) {
+		m.backend("searchAttachments", []any{params}, nil, func(raw json.RawMessage, err error) {
 			if rev != m.attachRev || m.pane != "attachments" {
 				return
+			}
+			if err == nil {
+				err = json.Unmarshal(raw, &data)
 			}
 			m.attachLoading = false
 			m.attachFailed = err != nil
@@ -182,7 +196,7 @@ func (m *model) attachPage() {
 	t := ui.PageTheme()
 	toolPane(tr("附件"), func() {
 		kind := ui.Choice(&m.attachKind, []string{"all", "image", "doc"}, func(k string) string { return kinds[k] }).Small()
-		field := ui.TextField(&m.attachQuery, tr("搜索附件"), tr("搜索文件名或文件类型")).Icon(m.symbol("magnifyingglass")).Small().Width(234)
+		field := ui.TextField(&m.attachQuery, tr("搜索附件"), tr("文件名、类型或对话标题")).Icon(m.symbol("magnifyingglass")).Small().Width(234)
 		if m.searchChanged(field, &m.attachQuery) || kind.Changed() {
 			m.attachList = nil
 			m.attachSearch(0)
@@ -218,7 +232,12 @@ func (m *model) attachPage() {
 			}
 			return
 		}
-		ui.Row().FillWidth().Height(36).PadX(20).Gap(15).Items(ui.Center).Children(func() {
+		compact := ui.PageBounds().Width-m.sidebarWidth() < 850
+		gap := float32(15)
+		if compact {
+			gap = 6
+		}
+		ui.Row().FillWidth().Height(36).PadX(20).Gap(gap).Items(ui.Center).Children(func() {
 			if m.attachTotal == 1 {
 				ui.Text(tr("1 条附件记录")).FontSize(12).Muted().Grow(1)
 			} else {
@@ -237,15 +256,16 @@ func (m *model) attachPage() {
 			m.attachRestore = false
 		}
 		m.attachScroll = scroll.Offset
+		query := strings.ToLower(strings.TrimSpace(m.attachQuery))
 		area.Children(func() {
 			for i, a := range m.attachList {
 				if i > 0 {
 					divider()
 				}
 				ui.Key(a.ID)
-				ui.Row().FillWidth().Gap(15).Items(ui.Center).Height(attachmentRowHeight).Children(func() {
-					file := hit(ui.Row().Width(0).Grow(1).Items(ui.Center).Gap(15).PadY(5), tr("查看附件 ")+a.Filename, false)
-					title, detail, sourceFirst := a.listLabels()
+				ui.Row().FillWidth().Gap(gap).Items(ui.Center).Height(attachmentRowHeight).Children(func() {
+					file := hit(ui.Row().Width(0).Grow(1).Items(ui.Center).Gap(max(10, gap)).PadY(5), tr("查看附件 ")+a.Filename, false)
+					title, detail, sourceFirst := a.listLabels(query, compact)
 					if sourceFirst {
 						file.Tooltip(a.Filename)
 					}
@@ -259,7 +279,7 @@ func (m *model) attachPage() {
 							}
 						})
 						ui.Column().Width(0).Grow(1).Gap(5).Children(func() {
-							ui.Text(title).FillWidth().Bold().FontSize(13).Ellipsis().EllipsisTooltip(true)
+							ui.Wrap(title).FillWidth().Bold().FontSize(13).LineHeight(16).MaxLines(2).EllipsisTooltip(true)
 							ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
 								if m.icons[a.Platform].Width > 0 {
 									m.icon(a.Platform, 13)

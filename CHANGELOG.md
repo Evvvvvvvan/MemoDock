@@ -1,3 +1,29 @@
+## MemoDock 0.0.3
+
+**[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-windows-x64.exe)**
+
+[Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-macos-arm64.dmg) · [Windows installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/SHA256SUMS.txt)
+
+**Find a file by chat title.** In **Attachments**, try `Offline maps` from the Atlas example. Narrow windows leave more space for long titles. This search is available in the desktop app.
+
+**Keep your draft while you check the source.** If a sync temporarily fails to reload the chat, the last text and draft stay visible. Hide the folder and link in the generated header without rewriting the body. If you edited the header and MemoDock can’t hide it safely, copying pauses. Review the body for private details. If a project reference goes stale, check the draft, select a valid message and choose **Resume editing**.
+
+**Updating from 0.0.2?** Use **Settings &amp; data → General → Check for updates**. If you keep data inside `MemoDock.app`, [back it up](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.3/docs/guide.md#backup-and-restore) and move it outside the app first. Version 0.0.1 needs a manual install. In 0.0.3, **Software update** asks you to review a changed release before downloading. [Updates and rollback](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.3/docs/guide.md#update-memodock)
+
+The Windows executables are unsigned. The Mac app has an ad hoc signature and no Apple notarization. If macOS only warns about an unverified developer, verify the source and checksum first. If you trust this copy, try opening the app, then choose **System Settings → Privacy &amp; Security → Open Anyway** for MemoDock. Stop if the checksum differs or macOS reports damage or malware. [Apple’s instructions](https://support.apple.com/en-us/102445)
+
+**[Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-macos-arm64.zip) · [Windows单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-windows-x64.exe)**
+
+[Mac版DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-macos-arm64.dmg) · [Windows安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-windows-x64-setup.exe) · [Windows便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/SHA256SUMS.txt)
+
+**忘了文件名，就搜对话标题。** 在桌面端「附件」里搜Atlas示例标题中的「离线地图」，就能找到 `route-test.txt`。窗口较窄时，列表也会给长标题多留些空间。
+
+**改过的正文可以保留。** 同步后暂时读不到对话时，上次的原文和草稿仍留在屏幕上。隐藏目录和链接只改记忆坞生成的页眉。手动改过页眉、无法自动隐藏时，记忆坞会暂停复制。正文里的私密信息还要自己检查。同一项目里引用的原文失效时，手写稿会留在核对页。选好有效原文后，点「已核对，继续编辑」。
+
+**从0.0.2升级**，请在「数据与设置 → 常规」点「检查更新」。如果数据存在 `MemoDock.app` 内，请先[备份](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.3/docs/guide.zh-CN.md#备份与恢复)，把归档移出应用包再升级。0.0.1需要手动安装。从0.0.3开始，下载前如果发布内容有变，「软件更新」会请你重新核对。[升级与回退说明](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.3/docs/guide.zh-CN.md#在应用内升级)
+
+Windows程序未签名。Mac版采用临时签名，未经Apple公证。如果Mac只提示“无法验证开发者”，先核对下载来源和校验值。确认信任后，尝试打开一次记忆坞，再到「系统设置 → 隐私与安全性」找到MemoDock，点「仍要打开」。校验值不符、应用已损坏或系统提示有害时，请停止打开。[Apple官方说明](https://support.apple.com/zh-cn/102445)
+
 ## MemoDock 0.0.2
 
 **[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-windows-x64.exe)**

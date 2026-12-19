@@ -21,20 +21,28 @@ type updateUI struct {
 func (m *model) updateLine() {
 	u := &m.adminState.settings.upgrade
 	available := u.release.Version != ""
-	busy := available && m.updateBusy()
+	conflict := m.reading.draft != nil && m.reading.draft.headerConflict
+	busy := available && (m.updateBusy() || conflict)
 	note := u.note
 	if u.cancel == nil {
 		switch {
+		case available && conflict:
+			note = tr("请先处理续聊稿的页眉冲突。")
 		case busy:
 			note = tr("请等待同步或写入完成再升级。")
 		case available && note == "":
-			note = fmt.Sprintf(tr("新版本 %s · %s。升级时请停留在此页。"), u.release.Version, adminBytes(u.release.Size))
+			note = fmt.Sprintf(tr("下载大小 %s。升级时请停留在此页。"), adminBytes(u.release.Size))
 		case note == "":
 			note = tr("仅在点击时查询GitHub公开发布的版本，无需登录。")
 		}
 	}
 	adminLine(func() {
-		adminCaption("MemoDock "+m.service.Version, note)
+		m.icon("memodock", 32)
+		title := "MemoDock " + m.service.Version
+		if available {
+			title += " → " + u.release.Version
+		}
+		adminCaption(title, note)
 		if u.cancel != nil {
 			if ui.Button(tr("取消")).Small().Height(28).Outline().Clicked() {
 				u.cancel()
@@ -61,9 +69,9 @@ func (m *model) updateLine() {
 			m.runUpdate("")
 		}
 	})
-	if available && u.cancel == nil && m.updateEdits() != "" {
+	if available && !conflict && u.cancel == nil && m.updateEdits() != "" {
 		adminLine(func() {
-			ui.Wrap(tr("重启前请复制并另存手写内容。")).Width(0).Grow(1).FontSize(12).LineHeight(18).Muted()
+			ui.Wrap(tr("复制的是未遮盖的原稿，请另存到本机，不要直接转发。")).Width(0).Grow(1).FontSize(12).LineHeight(18).Muted()
 			if ui.Button(tr("复制手写内容")).Small().Height(28).Outline().Clicked() {
 				m.copyReaderText(m.updateEdits())
 			}
@@ -87,15 +95,22 @@ func (m *model) updateEdits() string {
 			parts = append(parts, d.prompt)
 		}
 	}
+	if r := &m.relayState; r.goal != "" && r.goal != r.savedGoal {
+		parts = append(parts, r.goal)
+	}
 	if m.relayState.editedDraft() {
 		parts = append(parts, m.relayState.draft)
+	}
+	if m.relayState.reviewDraft != "" {
+		parts = append(parts, m.relayState.reviewDraft)
 	}
 	return strings.Join(parts, "\n\n")
 }
 
 // 下载期间仍可操作其他页面。只在设置页且未产生新编辑、没有写入任务时允许重启。
 func (m *model) canRestart(edits string) bool {
-	return m.pane == "settings" && m.adminState.settings.tab == "常规" && !m.updateBusy() && m.updateEdits() == edits
+	return m.pane == "settings" && m.adminState.settings.tab == "常规" && !m.updateBusy() &&
+		(m.reading.draft == nil || !m.reading.draft.headerConflict) && m.updateEdits() == edits
 }
 
 func (m *model) runUpdate(edits string) {
@@ -129,6 +144,15 @@ func (m *model) runUpdate(edits string) {
 	}
 	u.note = tr("正在下载并校验，完成后自动重启…")
 	go func() {
+		// 检查结果可能已经过期，发布被撤回或替换时不能继续使用上次确认的文件。
+		latest, err := update.Check(ctx, version)
+		if err != nil || latest != release {
+			m.post(func() {
+				defer cancel()
+				u.refreshOffer(ctx, latest, err)
+			})
+			return
+		}
 		start, discard, err := update.Prepare(ctx, release, dir, version)
 		// 应用退出后主线程可能不再接收回调，未移交给助手的临时副本仍须回收。
 		if !m.delivery.Post(func() {
@@ -142,6 +166,19 @@ func (m *model) runUpdate(edits string) {
 			}
 		}
 	}()
+}
+
+func (u *updateUI) refreshOffer(ctx context.Context, latest update.Release, err error) {
+	switch {
+	case ctx.Err() != nil:
+		*u = updateUI{}
+	case err != nil:
+		u.fail(err)
+	case latest.Version == "":
+		*u = updateUI{note: tr("此更新已撤回，当前版本未更改。")}
+	default:
+		*u = updateUI{release: latest, note: tr("发布内容有变，请核对版本后再升级。")}
+	}
 }
 
 func (m *model) finishUpgrade(ctx context.Context, rev int, edits string, start func() error, discard func(), err error) {
@@ -179,6 +216,8 @@ func (u *updateUI) fail(err error) {
 		u.note = tr("无法连接GitHub，请检查网络后重试。")
 	case errors.Is(err, update.ErrInvalid):
 		u.note = tr("更新校验未通过，当前版本未更改。")
+	case errors.Is(err, update.ErrDataInApp):
+		u.note = tr("数据目录位于应用包内，请先移出再升级。")
 	case errors.Is(err, os.ErrPermission):
 		u.note = tr("无法写入应用目录，请从发布页手动升级。")
 	default:

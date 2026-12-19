@@ -154,6 +154,75 @@ func TestDraftChangesNeedReview(t *testing.T) {
 	}
 }
 
+func TestEditedDraftPrivacy(t *testing.T) {
+	m := &model{pane: "settings", requests: make(chan []byte, 2), pending: map[int64]callback{}}
+	m.adminState.settings.tab = "常规"
+	header := "Atlas\n- **Project** /project/private\n- **Original link** https://example.test\n\n"
+	private := "Atlas\n\n"
+	body := "正文\n- **Project** 保留原始引用\n"
+	d := &continueDraft{mode: 12, draftReady: true}
+	m.reading.draft = d
+	m.generateContinue(false)
+	result, err := json.Marshal(map[string]string{"prompt": header + body, "sourceHeader": header, "privateHeader": private})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.pending[1].done(result, nil)
+	d.prompt += "我的编辑"
+	d.hideSource = true
+	m.changeDraftSource(d)
+	if d.prompt != private+body+"我的编辑" || d.original != private+body || d.headerConflict || strings.Contains(m.updateEdits(), "/project/private") {
+		t.Fatal("隐藏来源应同步保护预览、还原和升级前的手写副本，且保留正文")
+	}
+	d = d.afterSync([]message{{Seq: 1}})
+	m.reading.draft = d
+	d.hideSource = false
+	m.changeDraftSource(d)
+	if d.prompt != header+body+"我的编辑" || !d.preserved {
+		t.Fatal("同步后应能还原来源，不能丢弃编辑")
+	}
+	d.prompt = "自定义标题\n" + d.prompt
+	d.hideSource = true
+	m.changeDraftSource(d)
+	d = d.afterSync(nil)
+	m.reading.draft = d
+	if !d.headerConflict || !strings.Contains(d.prompt, "自定义标题") || m.canRestart(m.updateEdits()) {
+		t.Fatal("人工修改的页眉不得静默删除、复制或随升级丢失")
+	}
+	d.hideSource = false
+	m.changeDraftSource(d)
+	if d.headerConflict || !strings.Contains(d.prompt, "我的编辑") {
+		t.Fatal("取消隐藏后原编辑应仍然可用")
+	}
+}
+
+func TestBlankMessageActions(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	for _, body := range []string{"", "  \n", "hello"} {
+		m := &model{}
+		page := ui.NewPage(ui.PageConfig{View: func() {
+			ui.Row().FillWidth().Children(func() {
+				m.readerActions(message{Content: body, Thinking: "只含思考"}, 0, time.Now())
+			})
+		}})
+		driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 540, Height: 180}), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := map[string]bool{}
+		for _, hit := range driver.Snapshot().Hits {
+			if !hit.IsLabel {
+				found[hit.Label] = true
+			}
+		}
+		driver.Close()
+		if !found[tr("思考")] || found[tr("复制")] != (body == "hello") || found[tr("加入接力")] != (body == "hello") {
+			t.Fatalf("没有正文时只保留思考入口，实际控件 %v", found)
+		}
+	}
+}
+
 func TestNativeReader(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

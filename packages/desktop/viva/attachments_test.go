@@ -25,10 +25,19 @@ func TestAttachmentLabelsAndReturn(t *testing.T) {
 		{"codex-clipboard-notes.png", "codex-clipboard-notes.png", "路线测试", false},
 	} {
 		file := attachment{Filename: tc.name, ConversationTitle: "路线测试", MimeType: "image/png"}
-		title, detail, automatic := file.listLabels()
+		title, detail, automatic := file.listLabels("", false)
 		if title != tc.title || detail != tc.detail || automatic != tc.automatic {
 			t.Errorf("%s 的列表名称不正确 %q %q", tc.name, title, detail)
 		}
+	}
+	image := attachment{Filename: "media_1234567890123_abcdef.jpg", ConversationTitle: "路线测试", MimeType: "image/jpeg"}
+	title, detail, automatic := image.listLabels("路线", true)
+	if title != image.ConversationTitle || detail != "abcdef.jpg" || !automatic {
+		t.Fatal("搜索自动命名图片的来源标题时应保留标题", title)
+	}
+	title, detail, automatic = image.listLabels("123456", true)
+	if title != image.Filename || detail != image.ConversationTitle || automatic {
+		t.Fatal("搜索原始文件名时应能直接辨认原名和来源", title, detail)
 	}
 	m := &model{pane: "attachments"}
 	m.attachmentPreview.ID = "preview"

@@ -91,6 +91,13 @@ type archiveFile struct {
 	length       int64
 }
 
+type localStatusError struct {
+	code    int
+	message string
+}
+
+func (e localStatusError) Error() string { return e.message }
+
 func (m *model) fetch(ctx context.Context, method, path string, body any) (*http.Response, error) {
 	if !strings.HasPrefix(path, "/api/") {
 		return nil, errors.New(tr("无效的本地请求"))
@@ -140,10 +147,10 @@ func (m *model) fetch(ctx context.Context, method, path string, body any) (*http
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		defer res.Body.Close()
 		var msg struct{ Error string }
-		if json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&msg) == nil && msg.Error != "" {
-			return nil, errors.New(msg.Error)
+		if json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&msg) != nil || msg.Error == "" {
+			msg.Error = fmt.Sprintf(tr("本地服务返回 %d"), res.StatusCode)
 		}
-		return nil, fmt.Errorf(tr("本地服务返回 %d"), res.StatusCode)
+		return nil, localStatusError{code: res.StatusCode, message: msg.Error}
 	}
 	return res, nil
 }

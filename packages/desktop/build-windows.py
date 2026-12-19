@@ -131,7 +131,7 @@ def build_exe(work, binary):
         directory = Path(tests).resolve()
         directory.mkdir(parents=True, exist_ok=True)
         subprocess.run(["go", "test", "-c", "-tags=memodock_bundle", "-mod=readonly", "-trimpath", "-buildvcs=false",
-                        "-o", str(directory) + os.sep, ".", "./backend", "./internal/filelock"],
+                        "-o", str(directory) + os.sep, ".", "./backend", "./internal/filelock", "./internal/update"],
                        cwd=source, env=env, check=True)
     kind = subprocess.check_output(["file", "-b", binary], text=True)
     imports = subprocess.check_output(["objdump", "-p", binary], text=True)

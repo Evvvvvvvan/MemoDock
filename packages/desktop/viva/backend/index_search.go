@@ -263,10 +263,21 @@ func (s *Store) Matches(id, q string) ([]int, error) {
 }
 
 func (s *Store) Attachments(params M) (M, error) {
+	return s.queryAttachments(params, false)
+}
+
+func (s *Store) queryAttachments(params M, includeTitle bool) (M, error) {
 	q := archiveQuery{from: "attachments a JOIN conversations c ON c.id=a.conversation_id"}
 	if raw := strings.TrimSpace(str(params["q"])); raw != "" {
 		pattern := storeLike(indexLower(raw))
-		q.add(`(LOWER(a.filename) LIKE ? ESCAPE '\' OR LOWER(a.mime_type) LIKE ? ESCAPE '\')`, pattern, pattern)
+		filter := `LOWER(a.filename) LIKE ? ESCAPE '\' OR LOWER(a.mime_type) LIKE ? ESCAPE '\'`
+		args := []any{pattern, pattern}
+		// 桌面附件列表同时展示来源标题。对外查询继续只匹配文件名和类型。
+		if includeTitle {
+			filter += ` OR LOWER(c.title) LIKE ? ESCAPE '\'`
+			args = append(args, pattern)
+		}
+		q.add("("+filter+")", args...)
 	}
 	switch params["kind"] {
 	case "image":

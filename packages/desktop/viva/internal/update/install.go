@@ -20,6 +20,47 @@ import (
 const stagePrefix = ".memodock-update-"
 const Mode = "--memodock-update"
 
+var ErrDataInApp = errors.New("数据目录位于应用包内，请先移出再升级。")
+
+// 助手与桌面进程之间只传递失败阶段，不传递包含本机路径的错误。
+const (
+	Probe           = "probe"
+	rollbackPackage = "rollback-package"
+	rollbackSync    = "rollback-sync"
+	rollbackBackup  = "rollback-backup"
+	rollbackReplace = "rollback-replace"
+	rollbackStartup = "rollback-startup"
+)
+
+func RollbackMessage(status string) string {
+	switch status {
+	case rollbackPackage:
+		return "更新包校验失败，已重新打开原版本。"
+	case rollbackSync:
+		return "同步未结束，已重新打开原版本。请稍后再试。"
+	case rollbackBackup:
+		return "备份失败，已重新打开原版本。请检查磁盘空间和附件原件。"
+	case rollbackReplace:
+		return "无法替换应用，已重新打开原版本。请关闭占用程序的客户端。"
+	case rollbackStartup:
+		return "新版未通过启动检查，已重新打开原版本。"
+	default:
+		return "升级未完成，已重新打开原版本"
+	}
+}
+
+// 旧助手会先交换应用再启动探测。此时若原库不在原处，必须在建目录、建空库之前通知助手回退。
+func CheckProbe(exe, dir string) error {
+	if err := checkDataLocation(installedPath(exe), dir, true); err != nil {
+		return err
+	}
+	st, err := os.Lstat(filepath.Join(dir, "memodock.db"))
+	if err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
+		return errors.New("未找到升级前的归档")
+	}
+	return nil
+}
+
 type job struct {
 	Target, Previous string
 	Release          Release
@@ -47,6 +88,9 @@ func Prepare(ctx context.Context, r Release, dataDir, previous string) (func() e
 	target := installedPath(exe)
 	if !validTarget(target) || !Newer(r.Version, previous) {
 		return nil, nil, ErrInvalid
+	}
+	if err := checkDataLocation(target, dataDir, false); err != nil {
+		return nil, nil, err
 	}
 	dir, err := os.MkdirTemp(filepath.Dir(target), stagePrefix)
 	if err != nil {
@@ -159,7 +203,7 @@ func Apply(exe, dataDir string, input io.Reader) error {
 	if err != nil {
 		return err
 	}
-	rollback, cleanup, err := j.replace(target, dir, dataDir)
+	rollback, cleanup, status, err := j.replace(target, dir, dataDir)
 	desktop.Close()
 	// 旧程序仍可能是唯一的回退副本，仅在升级成功或已恢复时清理。
 	if cleanup != nil {
@@ -170,7 +214,7 @@ func Apply(exe, dataDir string, input io.Reader) error {
 		}()
 	}
 	if err == nil {
-		if err = launch(target, dataDir, j.Release.Version, dir, true); err == nil {
+		if err = launch(target, dataDir, j.Release.Version, dir, Probe); err == nil {
 			return nil
 		}
 		// 只回退本次替换的程序，禁止用旧快照覆盖用户可能刚写入的记录。
@@ -185,30 +229,31 @@ func Apply(exe, dataDir string, input io.Reader) error {
 			cleanup = nil
 			return errors.Join(err, e)
 		}
+		status = rollbackStartup
 	}
-	return errors.Join(err, launch(target, dataDir, j.Previous, dir, false))
+	return errors.Join(err, launch(target, dataDir, j.Previous, dir, status))
 }
 
-func (j job) replace(target, dir, dataDir string) (func() error, func(), error) {
+func (j job) replace(target, dir, dataDir string) (func() error, func(), string, error) {
 	r := j.Release
 	path := filepath.Join(dir, r.Name)
 	info, e := os.Lstat(path)
 	if e != nil || !info.Mode().IsRegular() || r.Size < 1 || r.Size > 128<<20 || info.Size() != r.Size {
-		return nil, nil, ErrInvalid
+		return nil, nil, rollbackPackage, ErrInvalid
 	}
 	file, e := os.Open(path)
 	if e != nil {
-		return nil, nil, e
+		return nil, nil, rollbackPackage, e
 	}
 	defer file.Close()
 	hash := sha256.New()
 	n, e := io.Copy(hash, file)
 	if e != nil || n != r.Size || hex.EncodeToString(hash.Sum(nil)) != r.SHA256 {
-		return nil, nil, ErrInvalid
+		return nil, nil, rollbackPackage, ErrInvalid
 	}
 	work, e := os.MkdirTemp(dir, "verified-")
 	if e != nil {
-		return nil, nil, e
+		return nil, nil, rollbackReplace, e
 	}
 	clean := func() {
 		if err := os.RemoveAll(work); err != nil {
@@ -217,31 +262,31 @@ func (j job) replace(target, dir, dataDir string) (func() error, func(), error) 
 	}
 	staged, e := unpack(file, work, n)
 	if e != nil {
-		return nil, clean, e
+		return nil, clean, rollbackPackage, e
 	}
 	syncLock, e := lock(filepath.Join(dataDir, "sync.lock"), 30*time.Second)
 	if e != nil {
-		return nil, clean, e
+		return nil, clean, rollbackSync, e
 	}
 	defer syncLock.Close()
+	if e = checkDataLocation(target, dataDir, false); e != nil {
+		return nil, clean, rollbackBackup, e
+	}
 	if e = backend.BackupForUpgrade(dataDir); e != nil {
-		return nil, clean, e
+		return nil, clean, rollbackBackup, e
 	}
 	rollback, e := replaceApp(target, staged)
 	if e != nil {
-		return nil, clean, e
+		return nil, clean, rollbackReplace, e
 	}
-	return rollback, clean, nil
+	return rollback, clean, "", nil
 }
 
 // 服务回执只表示端口已绑定。还要等桌面窗口处理就绪事件，观察首屏阶段是否崩溃。
-func launch(target, dir, version, stage string, probe bool) error {
+func launch(target, dir, version, stage, status string) error {
 	cmd := exec.Command(binaryPath(target))
 	cmd.Dir = filepath.Dir(target)
-	status := "rollback"
-	if probe {
-		status = "probe"
-	}
+	probe := status == Probe
 	cmd.Env = append(cleanEnv(), "MEMODOCK_DATA_DIR="+dir, "MEMODOCK_UPDATE_STATUS="+status, "MEMODOCK_UPDATE_FOLDER="+filepath.Base(stage))
 	if err := cmd.Start(); err != nil {
 		return err

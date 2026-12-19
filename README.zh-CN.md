@@ -10,8 +10,8 @@
 
 <p align="center">
   <a href="README.md">English</a> · 简体中文 &nbsp; / &nbsp;
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-macos-arm64.zip">Mac应用ZIP</a> ·
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-windows-x64.exe">Windows单文件EXE</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-macos-arm64.zip">Mac应用ZIP</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-windows-x64.exe">Windows单文件EXE</a> ·
   <a href="docs/guide.zh-CN.md">使用指南</a> ·
   <a href="docs/mcp.md">MCP接入</a>
 </p>
@@ -20,7 +20,7 @@
 
 **记忆坞把这些对话收在本机。** 找到原来的问答，可以先看一遍Codex会收到哪些内容，再导入整段正文。也可以只挑几条，写清下一步，交给另一个AI。过一阵子想查当初怎么定的，还能从项目记忆或附件回到原文。归档和检索免费，不用注册记忆坞账号，也不用安装模型。
 
-**0.0.2新功能** · Mac和Windows都能[在设置里检查更新](docs/guide.zh-CN.md#在应用内升级)。如果新版无法启动，记忆坞会重新打开旧版。[从0.0.1升级](#下载安装)
+**0.0.3有什么变化** · 忘了截图的文件名？到「附件」里[搜对话标题](docs/guide.zh-CN.md#搜索对话和附件)。在[续聊稿](docs/guide.zh-CN.md#续聊稿)里隐藏页眉中的目录和链接，也能保留改过的正文。[从0.0.2升级](docs/guide.zh-CN.md#在应用内升级) · [从0.0.1手动安装](#下载安装)
 
 ## 在Antigravity停下，换Codex接着做
 
@@ -64,7 +64,7 @@ Mac版通过本机Codex的实验性协议导入。在Windows上，先用Codex创
 
 ![Atlas的4条消息都已勾选，预览里仍是用最后两条写的稿子，右侧可点「重新生成」。](docs/images/preserved-zh.png)
 
-如果后台同步把这段对话挤到了筛选结果的下一页，你还可以接着写。手写的内容、目标平台和隐私选项都会保留。原文有更新时，自选消息需要重新勾选。中途去看这段对话里的附件原文，返回后草稿也还在。**改过隐私选项后，复制前请再核对预览。** 主动切换对话或退出前，记得复制要保留的内容。[了解遮盖和重新生成规则](docs/guide.zh-CN.md#续聊稿)
+即使同步把这段对话挤到了筛选结果的下一页，你也可以接着写。手写的内容、目标平台和隐私选项都会保留。原文有更新时，自选消息需要重新勾选。中途去看同一段对话里的附件原文，返回后草稿也还在。**如果你手动改过页眉**，记忆坞无法自动隐藏目录和链接时会暂停复制。先另存编辑内容，再重新生成，或取消隐藏并自行检查预览。[了解遮盖和重新生成规则](docs/guide.zh-CN.md#续聊稿)
 
 **勾选和编辑只对续聊稿生效。** 切回「导入会话」，示例里全部4条消息都会带过去。为DeepSeek Harness保存ZIP、为Claude Code保存JSONL时也是如此。
 
@@ -96,7 +96,7 @@ Mac版通过本机Codex的实验性协议导入。在Windows上，先用Codex创
 
 如果只记得当时问了什么，可以试试搜「列车 路线」。阅读器会定位到同时提到这两个词的第一条消息。也可以单独搜 `++` 或 `C++`。[查看搜索规则](docs/guide.zh-CN.md#搜索对话和附件)
 
-**想把文件另存一份？** 在「附件」里搜 `route-test.txt`，点「详情」。同一行的「查看原文」可以直接回到对话。
+**忘了文件名？** 打开桌面端的「附件」，输入Atlas对话标题里的「离线地图」。找到 `route-test.txt` 后，点「详情」能另存文件，点「查看原文」能回到当时的问题。
 
 ![附件列表只有一条匹配记录。route-test.txt来自Atlas对话，右边可以查看原文或文件详情。](docs/images/attachment-zh.png)
 
@@ -118,18 +118,18 @@ Mac版通过本机Codex的实验性协议导入。在Windows上，先用Codex创
 
 ## 下载安装
 
-[MemoDock 0.0.2](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.2) 可直接下载，无需登录GitHub。从下表选一个文件即可。请跳过GitHub自动生成的 **Source code**，里面只有源码。
+[MemoDock 0.0.3](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.3) 可直接下载，无需登录GitHub。从下表选一个文件即可。请跳过GitHub自动生成的 **Source code**，里面只有源码。
 
 | 系统 | 免安装 | 其他下载 |
 | --- | --- | --- |
-| 搭载Apple芯片的Mac，macOS 14及以上 | 解压[Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-macos-arm64.zip)，打开 `MemoDock.app`。 | 打开[DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-macos-arm64.dmg)，把MemoDock拖到「应用程序」。 |
-| Windows x64 | 下载[单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-windows-x64.exe)，双击运行。 | 想从开始菜单启动，可选[安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-windows-x64-setup.exe)。也可下载[便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/MemoDock-0.0.2-windows-x64.zip)。 |
+| 搭载Apple芯片的Mac，macOS 14及以上 | 解压[Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-macos-arm64.zip)，打开 `MemoDock.app`。 | 打开[DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-macos-arm64.dmg)，把MemoDock拖到「应用程序」。 |
+| Windows x64 | 下载[单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-windows-x64.exe)，双击运行。 | 想从开始菜单启动，可选[安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-windows-x64-setup.exe)。也可下载[便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/MemoDock-0.0.3-windows-x64.zip)。 |
 
-打开前请按[校验步骤](docs/guide.zh-CN.md#安装桌面应用)对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.2/SHA256SUMS.txt)核对文件。Mac版采用临时签名，未经Apple公证。Windows程序均未签名。系统可能会拦截首次启动，请保持安全防护开启。
+打开前请按[校验步骤](docs/guide.zh-CN.md#安装桌面应用)对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.3/SHA256SUMS.txt)核对文件。Mac版采用临时签名，未经Apple公证。Windows程序均未签名。系统可能会拦截首次启动，请保持安全防护开启。
 
 **还在用0.0.1？** 这个版本没有更新按钮。先[备份数据库和附件](docs/guide.zh-CN.md#备份与恢复)，另存没写完的稿子，退出记忆坞，再用上面的下载链接手动换到新版。
 
-**下次升级**，打开「数据与设置 → 常规」，点「检查更新」。有新版时，点「升级并重启」。记忆坞会校验下载文件、在本机备份归档，再替换程序。如果新版启动失败，会自动重新打开旧版，保留当前数据库。[Mac首次打开](docs/guide.zh-CN.md#安装桌面应用) · [升级和回退](docs/guide.zh-CN.md#在应用内升级)
+**正在用0.0.2？** 打开「数据与设置 → 常规」，点「检查更新」。Mac用户请先把[备份](docs/guide.zh-CN.md#备份与恢复)放在 `MemoDock.app` 外。如果数据目录也在应用包里，请先移出来再升级。到了0.0.3，更新按钮在「常规」页的「软件更新」分组。[Mac首次打开](docs/guide.zh-CN.md#安装桌面应用) · [升级和回退](docs/guide.zh-CN.md#在应用内升级)
 
 桌面端默认跟随系统首选语言。在「数据与设置」里可以选简体中文或英文，重启后生效。两个平台都可以离线排版公式，例如把 `$x^2$` 显示为x²，同一段里的变量 `$HOME` 和金额 `$19` 保留原样。公式解析失败时显示原文。
 
@@ -137,7 +137,7 @@ Mac版通过本机Codex的实验性协议导入。在Windows上，先用Codex创
 
 - **本机归档。** 首次启动默认自动同步支持的本地来源，可在「本地同步」调整来源和间隔。对话、索引和附件默认存在 `~/.memodock/`。补下载图片时会访问图片来源站点。
 - **交给其他工具的内容。** 自动遮盖可能有遗漏，整段导入前请点「核对正文」检查。你在Codex里继续提问时，历史正文可能随问题发给模型。续聊稿一旦填入网页，网页就能读到里面的内容。
-- **检查更新。** 只有点击检查时才向GitHub查询公开的最新版本。检查更新不会上传对话或附件。
+- **检查更新。** 点击「检查更新」和下载前，记忆坞会向GitHub查询最新公开版本，不上传对话或附件。
 - **客户端权限。** 浏览器访问本机服务需要配对。开启「严格配对」后，其他本机HTTP客户端也要提供令牌。只给可信客户端接入MCP，指定项目后，其他检索工具仍能查整个归档库。
 - **备份。** 数据库快照保存项目关联、进度和记忆。完整对话ZIP带上已归档的附件原件。两类内容都要留时，请[分别备份](docs/guide.zh-CN.md#备份与恢复)。
 

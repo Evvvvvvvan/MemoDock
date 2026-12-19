@@ -225,6 +225,8 @@ func continuation(conv, opts M) M {
 		dirLabel, linkLabel = "- **Project** ", "- **Original link** "
 		count = fmt.Sprintf("- **Messages** %d in total (%s)", len(all), note)
 	}
+	// 保留模板生成的页眉边界，桌面编辑时只替换原样保留的页眉，不匹配用户正文里的同名字段。
+	privateHeader := strings.Join(header, "\n") + "\n" + count
 	if !truth(opts["hideSource"]) {
 		if dir := str(conv["workspaceCwd"]); dir != "" {
 			header = append(header, dirLabel+"`"+protect(dir)+"`")
@@ -244,5 +246,9 @@ func continuation(conv, opts M) M {
 	if goal := strings.TrimSpace(str(opts["userGoal"])); goal != "" {
 		footer = goalHeading + protect(goal)
 	}
-	return M{"prompt": strings.Join(append(blocks, footer), "\n\n") + "\n", "included": len(turns), "omitted": start, "truncated": truncated, "masked": masked}
+	result := M{"prompt": strings.Join(append(blocks, footer), "\n\n") + "\n", "included": len(turns), "omitted": start, "truncated": truncated, "masked": masked}
+	if blocks[0] != privateHeader {
+		result["sourceHeader"], result["privateHeader"] = blocks[0]+"\n\n", privateHeader+"\n\n"
+	}
+	return result
 }

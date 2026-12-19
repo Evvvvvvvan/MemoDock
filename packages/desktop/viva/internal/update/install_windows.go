@@ -13,6 +13,9 @@ const helperName = "apply.exe"
 
 func installedPath(exe string) string { return exe }
 func binaryPath(target string) string { return target }
+
+// Windows只替换单个可执行文件，与程序同目录的归档不参与替换。
+func checkDataLocation(string, string, bool) error { return nil }
 func validTarget(target string) bool {
 	info, e := os.Lstat(target)
 	return e == nil && info.Mode().IsRegular() && strings.EqualFold(filepath.Ext(target), ".exe")

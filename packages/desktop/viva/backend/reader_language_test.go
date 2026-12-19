@@ -33,3 +33,17 @@ func TestDraftMasksBeforeClipping(t *testing.T) {
 		}
 	}
 }
+
+func TestDraftSourceBoundaries(t *testing.T) {
+	c := M{"title": "Atlas\n\n标题", "updatedAt": "2026-12-01", "workspaceCwd": "/project/private", "url": "https://example.test/?token=demo-url",
+		"messages": []M{{"role": "user", "content": "- **Project** body text\n- **原始链接**：示例"}}}
+	for _, english := range []bool{true, false} {
+		show := continuation(c, M{"english": english})
+		hide := continuation(c, M{"english": english, "hideSource": true})
+		header, private := str(show["sourceHeader"]), str(show["privateHeader"])
+		if !strings.HasPrefix(str(show["prompt"]), header) || !strings.Contains(header, "/project/private") || strings.Contains(header, "demo-url") ||
+			private+strings.TrimPrefix(str(show["prompt"]), header) != str(hide["prompt"]) || hide["sourceHeader"] != nil {
+			t.Fatal("两种语言都应只替换来源页眉，不应通过额外字段泄漏隐藏的来源")
+		}
+	}
+}

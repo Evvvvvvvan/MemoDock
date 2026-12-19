@@ -429,27 +429,30 @@ func (m *model) selectAt(id string, seq int) {
 	go func() {
 		var data struct{ Conversation detail }
 		err := m.request(ctx, "GET", "/api/conversations/"+url.PathEscape(id), &data)
-		m.post(func() {
-			if rev != m.readID {
-				return
-			}
-			if err != nil || data.Conversation.ID != id {
-				m.status = tr("读取原文失败，请重试")
-				// 同一会话重读时，临时连接失败不应清除当前的手写内容。已删除的会话仍按服务响应清空。
-				var connection *url.Error
-				if m.reader.ID == id && m.reading.draft != nil && errors.As(err, &connection) {
-					return
-				}
-				m.selected = ""
-				m.reader = detail{}
-				return
-			}
-			m.reader = data.Conversation
-			if seq >= 0 {
-				m.focusReader(seq)
-			}
-		})
+		m.post(func() { m.finishRead(rev, id, seq, data.Conversation, err) })
 	}()
+}
+
+func (m *model) finishRead(rev int, id string, seq int, conversation detail, err error) {
+	if rev != m.readID {
+		return
+	}
+	if err != nil || conversation.ID != id {
+		m.status = tr("读取原文失败，请重试")
+		// 同一会话重读时，临时连接失败不应清除当前的手写内容。已删除的会话仍按服务响应清空。
+		var response localStatusError
+		if m.reader.ID == id && (!errors.As(err, &response) || response.code != http.StatusNotFound) {
+			return
+		}
+		m.resetReader()
+		m.selected = ""
+		m.reader = detail{}
+		return
+	}
+	m.reader = conversation
+	if seq >= 0 {
+		m.focusReader(seq)
+	}
 }
 
 func (m *model) star() { m.starRow(m.reader.ID) }

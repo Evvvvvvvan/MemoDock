@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parent
 VIVA = ROOT / "viva"
@@ -76,8 +77,14 @@ def create_dmg(app, image):
     # 镜像与 ZIP 复用同一个已签名的应用。镜像根目录只放应用和拖拽安装入口。
     app.parent.chmod(0o755)
     (app.parent / "Applications").symlink_to("/Applications")
-    subprocess.run(["hdiutil", "create", "-quiet", "-fs", "HFS+", "-format", "UDZO",
-                    "-volname", f"MemoDock {VERSION}", "-srcfolder", app.parent, image], check=True)
+    # 临时构建目录中的镜像可以重试，保留磁盘工具的诊断输出。
+    for delay in (0, 2, 5):
+        time.sleep(delay)
+        result = subprocess.run(["hdiutil", "create", "-ov", "-fs", "HFS+", "-format", "UDZO",
+                                 "-volname", f"MemoDock {VERSION}", "-srcfolder", app.parent, image])
+        if result.returncode == 0:
+            break
+    result.check_returncode()
     subprocess.run(["hdiutil", "verify", "-quiet", image], check=True)
     mount = image.parent / "mounted"
     mount.mkdir()

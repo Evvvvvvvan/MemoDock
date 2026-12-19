@@ -58,20 +58,14 @@ def bump():
     updates = {}
     for name in ("package.json", "packages/desktop/package.json", "package-lock.json"):
         path = ROOT / name
-        content = path.read_text(encoding="utf-8")
-        count = 3 if name == "package-lock.json" else 1
-        # 只改工作区版本字段，保留依赖版本和锁文件原有格式。
-        if count == 3:
-            match = r'((?:\A\{\s*"name": "memodock"|"(?:packages/desktop|)": \{\s*"name": "(?:@memodock/desktop|memodock)"),\s*"version": ")'
-        else:
-            match = r'(\A\{\s*"name": "[^"]+",\s*"version": ")'
-        content, changed = re.subn(match + re.escape(VERSION) + '"', rf'\g<1>{new}"', content)
-        require(changed == count, f"{name} 的版本位置异常")
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        manifest["version"] = new
+        if name == "package-lock.json":
+            for workspace in ("", "packages/desktop"):
+                manifest["packages"][workspace]["version"] = new
         if name == "packages/desktop/package.json":
-            build = DESKTOP["buildNumber"]
-            content = content.replace(f'"buildNumber": {build}', f'"buildNumber": {build + 1}', 1)
-            require(json.loads(content)["buildNumber"] == build + 1, "无法递增构建号")
-        updates[path] = content
+            manifest["buildNumber"] += 1
+        updates[path] = json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
     for name in (*GUIDES, "docs/windows-build.md"):
         path = ROOT / name
         # 版本号可紧跟标签前缀v，但不能匹配127.0.0.1等地址的一部分。

@@ -50,8 +50,10 @@ if ($BuildInstaller) {
 } else {
     Assert-ArchiveDigest $setup
 }
-if ((Get-Item -LiteralPath $setup).VersionInfo.ProductVersion -ne $version) {
-    throw "Installer version does not match the portable app"
+$info = [Diagnostics.FileVersionInfo]::GetVersionInfo($setup)
+Write-Host "Setup product version [$($info.ProductVersion)], binary $($info.ProductVersionRaw), expected [$version]"
+if ($info.ProductVersion.TrimEnd() -cne $version -or $info.ProductVersionRaw -ne $exe.VersionInfo.ProductVersionRaw) {
+    throw "Installer version does not match the portable app ($version, $($exe.VersionInfo.ProductVersionRaw))"
 }
 
 # 安装与卸载只在空白用户环境中执行，使用标记文件检查原有对话目录未被覆盖。

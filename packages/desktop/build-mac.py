@@ -82,10 +82,12 @@ def create_dmg(app, image):
         time.sleep(delay)
         result = subprocess.run(["hdiutil", "create", "-ov", "-fs", "HFS+", "-format", "UDZO",
                                  "-volname", f"MemoDock {VERSION}", "-srcfolder", app.parent, image])
+        if result.returncode != 0:
+            continue
+        result = subprocess.run(["hdiutil", "verify", image])
         if result.returncode == 0:
             break
     result.check_returncode()
-    subprocess.run(["hdiutil", "verify", "-quiet", image], check=True)
     mount = image.parent / "mounted"
     mount.mkdir()
     subprocess.run(["hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen",

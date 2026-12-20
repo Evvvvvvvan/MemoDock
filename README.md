@@ -10,9 +10,9 @@
 
 <p align="center">
   English · <a href="README.zh-CN.md">简体中文</a> &nbsp; / &nbsp;
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-macos-arm64.zip">Mac app ZIP</a> ·
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64.exe">Windows standalone EXE</a> ·
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-browser-extension.zip">Browser extension ZIP</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-macos-arm64.zip">Mac app ZIP</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-windows-x64.exe">Windows standalone EXE</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-browser-extension.zip">Browser extension ZIP</a> ·
   <a href="docs/guide.md">User guide</a> ·
   <a href="docs/mcp.md">MCP</a>
 </p>
@@ -21,7 +21,7 @@ You hit a usage limit in Antigravity halfway through a fix. You open the same fo
 
 **MemoDock keeps a searchable local archive of your AI conversations.** Review what Codex will see before you import the conversation, or pick a few messages and edit a draft for another assistant. Later, follow a saved decision or a screenshot back to the original discussion. Archiving and search are free and work offline without a MemoDock account or a model.
 
-**New in 0.0.8** · Move a whole chat into DeepSeek Harness or Claude Code without juggling files. [Compare destinations](#where-to-continue-a-chat) · [Update from 0.0.2–0.0.7](docs/guide.md#update-memodock) or [install manually from 0.0.1](#get-started).
+**Imported a chat but can’t find it in Claude?** In 0.0.9, quit Claude and import the same conversation into the same folder again. MemoDock checks the transcript and adds the missing entry to a compatible Code sidebar. [Compare destinations](#where-to-continue-a-chat) · [Update from 0.0.2–0.0.8](docs/guide.md#update-memodock) or [install manually from 0.0.1](#get-started).
 
 ## From Antigravity to Codex
 
@@ -79,10 +79,13 @@ Open **Import &amp; continue → Import chat**. Choose from 11 local tools or sw
 | --- | --- | --- |
 | Codex | Select the project and click **Import into Codex**. | Choose **Open in Codex**. |
 | DeepSeek Harness | Quit Harness, choose the project and click **Import now**. | Reopen the workspace. Look for a session titled “MemoDock · …”. No ZIP is needed. |
-| Claude Code, Gemini CLI | Choose the project and click **Import now**. | Use the client's resume picker in the same folder. |
+| Claude Code | Quit Claude, choose the project and click **Import now**. | Look in the **Code** tab. If only CLI history was saved, use **Copy resume command**. [Where it went](docs/guide.md#import-chat) |
+| Gemini CLI | Choose the project and click **Import now**. | Use the resume picker in the same folder. |
 | Antigravity, Cursor | Open the project in the target app once, then quit the app before importing. | Reopen the project history. Antigravity support is experimental and limited to compatible v1 stores. |
 | OpenCode, WorkBuddy, ZCode, Qwen Work | Choose an existing local project and click **Import now**. | Check the project history. [See version and account requirements](docs/guide.md#import-chat). |
 | Grok Bot and 15 web apps | [Pair the extension](docs/guide.md#browser-extension) in your default browser, then click **Fill web chat**. | Review the unsent draft. Grok Bot uses Grok on the web and leaves its desktop history unchanged. |
+
+![Claude was already running. The status above Open Claude explains how to refresh the Code list.](docs/images/claude-import-en.png)
 
 ![Web apps with ChatGPT selected and the Fill web chat button.](docs/images/web-import-en.png)
 
@@ -131,18 +134,18 @@ For a decision you'll need again, click **Remember** and compare the suggested s
 
 ## Get started
 
-Download [MemoDock 0.0.8](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.8) without signing in. Pick one file below. GitHub’s **Source code** archives are for developers.
+Download [MemoDock 0.0.9](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.9) without signing in. Pick one file below. GitHub’s **Source code** archives are for developers.
 
 | Platform | Run without an installer | Other downloads |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | Extract the [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-macos-arm64.zip) and open `MemoDock.app`. | Open the [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-macos-arm64.dmg) and drag MemoDock to Applications. |
-| Windows x64 | Double-click the [standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64.exe). It runs on its own. | Use the [installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64-setup.exe) for a Start menu shortcut or extract the [portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64.zip). |
+| macOS 14+ on Apple silicon | Extract the [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-macos-arm64.zip) and open `MemoDock.app`. | Open the [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-macos-arm64.dmg) and drag MemoDock to Applications. |
+| Windows x64 | Double-click the [standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-windows-x64.exe). It runs on its own. | Use the [installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-windows-x64-setup.exe) for a Start menu shortcut or extract the [portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-windows-x64.zip). |
 
-[Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/SHA256SUMS.txt) before opening it. The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch. Keep system protections enabled.
+[Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/SHA256SUMS.txt) before opening it. The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch. Keep system protections enabled.
 
 **Using 0.0.1?** It has no update button. [Back up your archive](docs/guide.md#backup-and-restore), save unfinished drafts and quit MemoDock. Install the current release once using the links above.
 
-**Using 0.0.2–0.0.7?** Open **Settings &amp; data → General → Check for updates**. On Mac, [back up your data](docs/guide.md#backup-and-restore) outside `MemoDock.app` first. If your data folder is inside the app, move it out before updating. In 0.0.3 and later, you’ll find the update controls under **Software update**. [First launch on Mac](docs/guide.md#install-the-desktop-app) · [Updates and rollback](docs/guide.md#update-memodock)
+**Using 0.0.2–0.0.8?** Open **Settings &amp; data → General → Check for updates**. On Mac, [back up your data](docs/guide.md#backup-and-restore) outside `MemoDock.app` first. If your data folder is inside the app, move it out before updating. In 0.0.3 and later, you’ll find the update controls under **Software update**. [First launch on Mac](docs/guide.md#install-the-desktop-app) · [Updates and rollback](docs/guide.md#update-memodock)
 
 The desktop app follows your system language. To switch between English and Simplified Chinese, choose a language in settings and restart MemoDock. Both platforms format supported math offline. You can read `$x^2$` as x² alongside shell variables like `$HOME` and prices like `$19`. Unrecognized formulas stay readable as source text.
 

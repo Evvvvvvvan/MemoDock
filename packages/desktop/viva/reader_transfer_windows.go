@@ -7,6 +7,10 @@ func openCodexThread(id string) error {
 	return openRegisteredApp("codex://threads/" + id)
 }
 
+func openClaudeSession(id string) error {
+	return openRegisteredApp("claude://claude.ai/epitaxy/" + id)
+}
+
 func openAntigravity() error {
 	return openRegisteredApp("antigravity://")
 }

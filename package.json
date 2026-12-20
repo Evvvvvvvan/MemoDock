@@ -1,6 +1,6 @@
 {
   "name": "memodock",
-  "version": "0.0.8",
+  "version": "0.0.9",
   "private": true,
   "description": "MemoDock (记忆坞) - Local-first cross-platform AI conversation archive & unified memory hub",
   "workspaces": [

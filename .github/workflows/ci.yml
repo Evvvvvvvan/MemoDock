@@ -169,7 +169,7 @@ jobs:
             'TestCodexStream', 'TestCollectCodexActiveHistory', 'TestCollectMediaCodexArchive',
             'TestDraftSourceBoundaries', 'TestDesktopAttachmentSearch', 'TestRelayRecoveredDraftFiles',
             'TestDraftMasksBeforeClipping', 'TestDraftLanguagePreservesConversation',
-            'TestNativeImport', 'TestNativeImportStores', 'TestNativeImportTransaction',
+            'TestNativeImport', 'TestNativeImportStores', 'TestNativeImportTransaction', 'TestClaudeDesktopImport',
             'TestNativeAntigravity', 'TestWebHandoff'
           )
           $pattern = '^(TestWindows.*|TestDSHTransfer.*|' + ($cases -join '|') + ')$'

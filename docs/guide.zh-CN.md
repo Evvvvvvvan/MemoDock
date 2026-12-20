@@ -12,21 +12,21 @@
 
 ## 安装桌面应用
 
-打开[MemoDock 0.0.8](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.8)，按系统选一个文件。下载地址已公开，无需登录GitHub。
+打开[MemoDock 0.0.9](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.9)，按系统选一个文件。下载地址已公开，无需登录GitHub。
 
-**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.8。以后可以[在应用内升级](#在应用内升级)。
+**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.9。以后可以[在应用内升级](#在应用内升级)。
 
 | 系统 | 免安装 | 其他下载 |
 | --- | --- | --- |
-| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-macos-arm64.dmg) |
-| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64.zip) |
+| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-macos-arm64.dmg) |
+| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-windows-x64.zip) |
 
 GitHub自动生成的 **Source code** 只包含源码，想直接运行应用，请选上表里的文件。
 
-**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
+**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
 
-- macOS终端用 `shasum -a 256 MemoDock-0.0.8-macos-arm64.zip`
-- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.8-windows-x64.exe).Hash`
+- macOS终端用 `shasum -a 256 MemoDock-0.0.9-macos-arm64.zip`
+- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.9-windows-x64.exe).Hash`
 
 Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即使校验值一致，系统也可能拦截首次启动。请保持安全防护开启。
 
@@ -40,7 +40,7 @@ Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即�
 
 首次启动时，记忆坞会自动读取支持的本地历史。如果只想试样例，避免收录个人对话，可以使用没有个人历史的独立系统账号。单独更改归档目录不会改变读取来源。
 
-在「数据与设置 → 常规」确认版本号是 `0.0.8`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
+在「数据与设置 → 常规」确认版本号是 `0.0.9`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
 
 桌面端默认跟随系统首选语言，也可以指定简体中文或英文，重启后生效。程序位置有变动时，请核对[Stdio客户端配置](mcp.md)里的启动路径。
 
@@ -115,7 +115,7 @@ Grok Bot支持两种结构。一种用 `id`、`title`、`messages[{role,content}
 
 ## 浏览器扩展
 
-下载[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-browser-extension.zip)，解压到准备长期保留的文件夹，确认里面有 `manifest.json`。Chrome和Edge需为116或更高版本。扩展跟随浏览器语言，支持英文和简体中文。对话原文和导出的内容保持原样。
+下载[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-browser-extension.zip)，解压到准备长期保留的文件夹，确认里面有 `manifest.json`。Chrome和Edge需为116或更高版本。扩展跟随浏览器语言，支持英文和简体中文。对话原文和导出的内容保持原样。
 
 如果你想从源码构建，可以在仓库根目录用Node.js 24运行以下命令。
 
@@ -222,7 +222,14 @@ macOS版会在 `/Applications` 下的ChatGPT或Codex应用中找兼容的可执�
 
 **Claude Code**
 
-点「一键导入」，在目标目录运行 `claude --resume`，从列表里选择这段对话。直接导入使用项目目录下的JSONL会话文件。需要把文件带到另一台电脑时，也可以另存。核对项目目录，点「保存JSONL…」。文件里包含目标项目路径。点「复制命令」，检查生成的 `claude --resume` 命令里的目录和文件。请用支持从JSONL恢复的Claude Code，在终端或Windows PowerShell里执行这条命令。命令带有 `--fork-session`，会在新会话里继续。
+先从应用菜单退出Claude，核对目标项目，再点「一键导入」。记忆坞写入本机项目历史，核对正文，再给兼容的Claude桌面端登记一条Code会话并请求打开。到**Code**页找标题以“MemoDock ·”开头的会话。导入不会向模型发送消息，也不会在普通Chat页创建云端历史。
+
+- **0.0.8已经导入过。** 对相同正文选择原项目，再导入一次。核对通过后只补缺失的列表项，保留你在Claude里改过的标题和追加的消息。
+- **导入时Claude仍在运行。** 先保存手头工作，从菜单退出Claude，再回记忆坞点「打开Claude」。只关窗口可能不会刷新列表。记忆坞不会强退Claude。
+- **显示「仅命令行」。** 记忆坞无法唯一确认桌面工作区、没有可用的桌面历史，或者命令行使用了自定义目录。点「复制恢复命令」，在已安装Claude Code的终端运行。命令会切到对应项目，用 `claude --resume <ID>` 继续同一会话。
+- **桌面端的适用条件。** 当前账号已有本地Code会话，并能识别其列表格式。存在多个工作区时，记忆坞在本机查找Claude最近一次加载Code列表的目录。它不会把你的会话复制到所有工作区，也不会照搬其他会话的自动执行权限。升级客户端后，列表格式可能变化。
+
+要把独立文件带到另一台电脑，先选「保存JSONL…」。文件包含项目路径。点「复制命令」，核对命令中的项目目录和文件名，再在终端或Windows PowerShell中执行。文件恢复使用 `--fork-session`，会创建新会话。
 
 **其他本机工具**
 

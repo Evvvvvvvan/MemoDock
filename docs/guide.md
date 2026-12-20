@@ -12,21 +12,21 @@
 
 ## Install the desktop app
 
-Open [MemoDock 0.0.8](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.8) and choose one file for your system. Downloads are public. You don’t need a GitHub account.
+Open [MemoDock 0.0.9](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.9) and choose one file for your system. Downloads are public. You don’t need a GitHub account.
 
-**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.8 once. For future releases, [update from settings](#update-memodock).
+**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.9 once. For future releases, [update from settings](#update-memodock).
 
 | System | Run without an installer | Other downloads |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-macos-arm64.dmg) |
-| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64.zip) |
+| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-macos-arm64.dmg) |
+| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-windows-x64.zip) |
 
 Skip GitHub’s **Source code** archives. They contain source files for developers.
 
-**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
+**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
 
-- macOS Terminal — `shasum -a 256 MemoDock-0.0.8-macos-arm64.zip`
-- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.8-windows-x64.exe).Hash`
+- macOS Terminal — `shasum -a 256 MemoDock-0.0.9-macos-arm64.zip`
+- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.9-windows-x64.exe).Hash`
 
 The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch, even if the checksum matches. Leave its protections enabled.
 
@@ -40,7 +40,7 @@ If macOS only warns that it cannot verify the developer, check the source and SH
 
 On first launch MemoDock reads supported local histories automatically. To try the sample without collecting personal chats, use a separate OS account with no personal histories. Changing the archive location alone still leaves the source folders in scope.
 
-Check **Settings &amp; data → General** for `0.0.8` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
+Check **Settings &amp; data → General** for `0.0.9` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
 
 The app follows your system language. Select English or Simplified Chinese and restart MemoDock to override it. If the executable moved, check the path in any [Stdio client configuration](mcp.md).
 
@@ -115,7 +115,7 @@ Drop a file on the import page or select it there. ZIP and JSON archives import 
 
 ## Browser extension
 
-Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
+Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
 
 To build the extension from source instead, run the following commands from the repository root with Node.js 24.
 
@@ -218,9 +218,14 @@ For a portable copy, the v3 ZIP option is still available. Choose **Save ZIP…*
 
 **Claude Code**
 
-Choose **Import now**. Run `claude --resume` in the project directory to choose the imported chat. MemoDock creates a JSONL session in the local project history. You can also save a separate file for another machine.
+Quit Claude from its app menu, check the project folder and click **Import now**. MemoDock saves and verifies the local history. When it recognizes the active Claude Desktop workspace, it also registers the session and asks Claude to open it. Look for “MemoDock · …” in **Code**. This does not send a prompt or create a cloud conversation in Chat.
 
-Check the project folder and choose **Save JSONL…**. The file includes the project path. Click **Copy command**, review the folder and file in the generated `claude --resume` command, then run it with a compatible Claude Code CLI in Terminal or Windows PowerShell. The command uses `--fork-session` to resume in a new session.
+- **Already imported in 0.0.8?** Import the same transcript to the same folder. MemoDock checks the existing messages before adding a missing sidebar entry. Your renamed title and any follow-up messages stay in place.
+- **Claude was running during import?** Save your work and quit Claude from its app menu, then click **Open Claude** in MemoDock. Closing the window alone may leave the old list in memory. MemoDock never force-quits Claude.
+- **CLI only?** The desktop workspace may be ambiguous, the Code list may be empty, or you may be using a custom CLI folder. Click **Copy resume command** and paste it into a terminal with Claude Code installed. It changes to the project directory and runs `claude --resume <ID>` to continue the same session.
+- **Desktop requirements.** The current account needs an existing local Code session and a compatible index. For multiple workspaces MemoDock checks which Code directory Claude last loaded, using the local app log. It never writes to every workspace or copies permission grants from another chat. Claude updates can change the format.
+
+For a separate file, choose **Save JSONL…** before importing. The file includes the project path. Click **Copy command**, review the folder and filename, then run the command in Terminal or Windows PowerShell. File recovery uses `--fork-session` to create a new session.
 
 **Other local tools**
 

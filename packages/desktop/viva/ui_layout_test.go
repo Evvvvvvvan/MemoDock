@@ -123,6 +123,27 @@ func TestDesktopLayoutBounds(t *testing.T) {
 						t.Error("导入目标数量不符", cat, len(hits))
 					}
 				}
+				d.chooseTarget("claude_code")
+				check(tr("一键导入"), tr("保存 JSONL…"))
+				m.requests = make(chan []byte, 2)
+				m.pending = map[int64]callback{}
+				m.startTransfer(d)
+				m.dispatch(packet{ID: m.nextID, Result: []byte(`{"id":"sample","path":"sample.jsonl","count":972,"desktopId":"local_sample","desktopNeedsRefresh":true}`)})
+				if d.claudeStatus == "" || d.claudeID == "" {
+					t.Fatal("未提示桌面端刷新")
+				}
+				check(tr("已加入 Code 列表"), tr("会话位置"), tr("复制恢复命令"), tr("打开 Claude"))
+				d.chooseTarget("codex")
+				if d.claudeStatus != "" || d.claudeID != "" {
+					t.Fatal("切换目标后仍显示旧的桌面会话")
+				}
+				d.chooseTarget("claude_code")
+				m.startTransfer(d)
+				m.dispatch(packet{ID: m.nextID, Result: []byte(`{"id":"sample","path":"sample.jsonl","count":972}`)})
+				check(tr("仅命令行"), tr("复制恢复命令"))
+				if d.claudeStatus == "" || d.claudeID != "" {
+					t.Fatal("命令行记录不能当作桌面会话")
+				}
 			})
 		}
 	}

@@ -437,8 +437,11 @@ func TestTransferScope(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		want = `Set-Location -LiteralPath '/a b' -ErrorAction Stop; if ($?) { claude --resume '/tmp/x''y.jsonl' --fork-session }`
 	}
-	if cmd := claudeResumeCommand("/a b", "/tmp/x'y.jsonl"); cmd != want {
+	if cmd := claudeResumeCommand("/a b", "/tmp/x'y.jsonl", true); cmd != want {
 		t.Fatal("路径中的空格和单引号必须保留")
+	}
+	if cmd := claudeResumeCommand("/a b", "existing-id", false); !strings.Contains(cmd, "claude --resume 'existing-id'") || strings.Contains(cmd, "--fork-session") {
+		t.Fatal("恢复已登记会话不能创建副本")
 	}
 }
 

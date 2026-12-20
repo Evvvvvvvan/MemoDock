@@ -41,6 +41,102 @@ func nativeFixture(t *testing.T) (*service, M, string) {
 	return s, M{"id": row["id"], "syncedAt": conv["syncedAt"], "cwd": cwd}, home
 }
 
+func TestClaudeDesktopImport(t *testing.T) {
+	s, opts, home := nativeFixture(t)
+	opts["target"] = "claude_code"
+	projects := filepath.Join(home, ".claude", "projects")
+	if err := os.MkdirAll(projects, 0700); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.importSession(t.Context(), opts)
+	if err != nil || first["desktopId"] != "" {
+		t.Fatal("仅安装命令行时不写桌面端", err)
+	}
+	transcript := str(first["path"])
+	original, err := os.ReadFile(transcript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Join(config, "Claude-3p")
+	account := importUUID()
+	settings := filepath.Join(base, "config.json")
+	writeCollectFixture(t, settings, []byte(jsonText(M{"lastKnownAccountUuid": account})), 0)
+	root := filepath.Join(base, "claude-code-sessions", account)
+	selected, other := filepath.Join(root, importUUID()), filepath.Join(root, importUUID())
+	for _, dir := range []string{selected, other} {
+		id := "local_" + importUUID()
+		record := M{"sessionId": id, "cliSessionId": importUUID(), "model": "atlas", "lastActivityAt": 1234,
+			"permissionMode": "auto", "enabledMcpTools": M{"private": true}, "cwd": "/unrelated"}
+		writeCollectFixture(t, filepath.Join(dir, id+".json"), []byte(jsonText(record)), 0)
+	}
+	if claudeDesktopDir(projects) != "" || claudeDesktopDir(filepath.Join(home, "custom")) != "" {
+		t.Fatal("无法确定工作区时不应选择目录")
+	}
+	log := filepath.Join(base, "logs", "main.log")
+	if runtime.GOOS == "darwin" {
+		log = filepath.Join(home, "Library", "Logs", "Claude-3p", "main.log")
+	}
+	logText := "2026-12-19 05:02:31 [info] Loaded 1 persisted sessions from " + other + "\n" +
+		"2026-12-20 05:02:31 [info] Loaded 1 persisted sessions from " + selected + " (1 archived deferred)\r\n" +
+		"2026-12-20 05:02:32 [info] Loaded 2 persisted sessions from " + filepath.Join(base, "local-agent-mode-sessions") + "\n"
+	writeCollectFixture(t, log, []byte(logText), 0)
+	got, err := s.importSession(t.Context(), opts)
+	if err != nil || got["existing"] != true || got["id"] != first["id"] || !strings.HasPrefix(str(got["desktopId"]), "local_") {
+		t.Fatal("没有为旧版会话补上桌面索引", err)
+	}
+	index := filepath.Join(selected, str(got["desktopId"])+".json")
+	record, _, err := sessionIndex(index)
+	if err != nil || record["cliSessionId"] != got["id"] || record["cwd"] != opts["cwd"] || record["sessionId"] != got["desktopId"] ||
+		record["title"] != got["title"] || strings.Contains(str(record["title"]), "hidden-title") || record["model"] != "atlas" ||
+		record["permissionMode"] != "ask" || record["enabledMcpTools"] != nil {
+		t.Fatal("桌面索引未关联正文、标题未遮盖或继承了其他会话权限", err)
+	}
+	// 用户在桌面端改名并续聊后，再次导入仍应复用原有记录。
+	record["title"] = "My own title"
+	record["lastFocusedAt"] = 4567
+	writeCollectFixture(t, index, []byte(jsonText(record)), 0)
+	if ready, err := claudeDesktopReady(str(got["desktopId"]), str(first["id"])); err != nil || !ready {
+		t.Fatal("已由桌面端打开的会话不应再次提示退出", err)
+	}
+	if _, err := claudeDesktopReady(str(got["desktopId"]), importUUID()); !errors.Is(err, errClaudeIndex) {
+		t.Fatal("不能打开与正文不一致的会话")
+	}
+	extra := M{"type": "user", "message": M{"role": "user", "content": "Another question"}, "sessionId": first["id"], "cwd": opts["cwd"], "uuid": importUUID()}
+	extended := append(original, []byte(jsonText(extra)+"\n")...)
+	writeCollectFixture(t, transcript, extended, 0)
+	again, err := s.importSession(t.Context(), opts)
+	if err != nil || again["desktopId"] != got["desktopId"] || again["title"] != "My own title" || again["desktopNeedsRefresh"] != false {
+		t.Fatal("重复导入未复用桌面会话", err)
+	}
+	if raw, err := os.ReadFile(transcript); err != nil || !bytes.Equal(raw, extended) {
+		t.Fatal("续聊内容被替换")
+	}
+	if row, _, err := sessionIndex(index); err != nil || row["title"] != "My own title" {
+		t.Fatal("自定义标题被替换")
+	}
+	for dir, n := range map[string]int{selected: 2, other: 1} {
+		if files, err := os.ReadDir(dir); err != nil || len(files) != n {
+			t.Fatal("写入了其他工作区或产生重复记录")
+		}
+	}
+	record["cliSessionId"] = importUUID()
+	writeCollectFixture(t, index, []byte(jsonText(record)), 0)
+	if _, err := s.importSession(t.Context(), opts); !errors.Is(err, errClaudeIndex) {
+		t.Fatal("索引冲突时不能复用或覆盖", err)
+	}
+	if row, _, err := sessionIndex(index); err != nil || row["cliSessionId"] != record["cliSessionId"] {
+		t.Fatal("覆盖了冲突索引", err)
+	}
+	writeCollectFixture(t, settings, []byte(jsonText(M{"lastKnownAccountUuid": importUUID()})), 0)
+	if _, err := claudeDesktopReady(str(got["desktopId"]), str(first["id"])); !errors.Is(err, errClaudeIndex) {
+		t.Fatal("切换账号后仍复用原桌面记录")
+	}
+}
+
 func TestNativeImport(t *testing.T) {
 	s, opts, home := nativeFixture(t)
 	registry := filepath.Join(home, ".dsh", "storages", "workspace.json")

@@ -20,6 +20,11 @@ func (d *continueDraft) targetState(id string) string {
 		return tr("填入 Grok 网页")
 	case !backend.IsLocalAgent(id):
 		return tr("网页填入")
+	case id == "claude_code" && id == d.target && d.sessionPath != "":
+		if d.claudeID == "" {
+			return tr("仅命令行")
+		}
+		return tr("已加入 Code 列表")
 	case id == "codex" && d.thread != "" || id == d.target && d.sessionPath != "":
 		return tr("会话已就绪")
 	case d.info.Issues[id] != "":
@@ -39,6 +44,7 @@ func (d *continueDraft) chooseTarget(id string) {
 		return
 	}
 	d.target, d.problem, d.sessionPath, d.sessionReceipt, d.webStatus = id, "", "", "", ""
+	d.claudeID, d.claudeStatus = "", ""
 }
 
 func (d *continueDraft) destinationGroup() string {

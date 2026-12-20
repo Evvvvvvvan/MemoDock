@@ -32,6 +32,7 @@ type transferState struct {
 	thread, receipt             string
 	zipPath, jsonlPath          string
 	sessionPath, sessionReceipt string
+	claudeID, claudeStatus      string
 	webID, webStatus            string
 }
 
@@ -172,6 +173,8 @@ func (m *model) transferPanel(d *continueDraft) {
 	divider()
 	if d.problem != "" {
 		ui.Wrap(d.problem).FillWidth().FontSize(12).Color(t.Danger).LineHeight(17).MaxLines(3).EllipsisTooltip(true)
+	} else if d.claudeStatus != "" {
+		ui.Wrap(d.claudeStatus).FillWidth().Color(t.Info).FontSize(13).LineHeight(18)
 	} else if d.webStatus != "" {
 		ui.Wrap(d.webStatus).FillWidth().Color(t.Info).FontSize(13).LineHeight(18)
 	}
@@ -208,6 +211,9 @@ func (d *continueDraft) instructions() string {
 		return tr("在默认浏览器中打开新对话，向配对的扩展交接全部正文。网页可读取这些文字，不会自动发送。")
 	}
 	if d.sessionPath != "" {
+		if d.target == "claude_code" {
+			return d.sessionReceipt
+		}
 		return d.sessionReceipt + tr("。在目标工具的项目历史中查找这条会话，必要时重新打开工具。")
 	}
 	switch d.target {
@@ -244,7 +250,7 @@ func (d *continueDraft) instructions() string {
 			}
 			return tr("JSONL 已保存。请在可运行 claude 的终端执行复制的命令，以新会话恢复。")
 		}
-		return tr("直接写入所选项目的 Claude Code 历史。导入后可在项目中恢复会话，也可另存 JSONL。")
+		return tr("建议先退出 Claude。导入后会尝试在桌面端的 Code 页打开会话，不发送消息。无法确认桌面工作区时只写入命令行历史。")
 	case "antigravity":
 		return tr("实验性导入，仅适用于已打开过的 Antigravity 项目和兼容的 v1 轨迹库。请先退出应用。")
 	case "cursor":
@@ -263,6 +269,7 @@ func (d *transferState) applyTransferInfo(info transferInfo) {
 		// 每个目标项目有自己的会话，不能沿用其他目录的打开入口。
 		d.thread, d.receipt, d.jsonlPath, d.problem = "", "", "", ""
 		d.sessionPath, d.sessionReceipt = "", ""
+		d.claudeID, d.claudeStatus = "", ""
 	}
 	d.info = info
 }
@@ -302,8 +309,22 @@ func (m *model) transferActions(d *continueDraft) {
 		}
 		return
 	}
-	if d.target == "deepseek_harness" || d.target == "claude_code" && d.info.Cwd != "" {
+	if d.target == "deepseek_harness" || d.target == "claude_code" && d.info.Cwd != "" && d.sessionPath == "" {
 		m.transferExport(d)
+	}
+	if d.target == "claude_code" && d.sessionPath != "" {
+		if ui.Button(tr("会话位置")).Small().Outline().Tooltip(d.sessionPath).Clicked() && !revealPath(d.sessionPath) {
+			d.problem = tr("无法显示会话文件")
+		}
+		ui.Spacer()
+		id := strings.TrimSuffix(filepath.Base(d.sessionPath), ".jsonl")
+		if ui.Button(tr("复制恢复命令")).Small().Outline().Clicked() {
+			m.copyReaderText(claudeResumeCommand(d.info.Cwd, id, false))
+		}
+		if d.claudeID != "" && ui.Button(tr("打开 Claude")).Small().Primary().Clicked() {
+			m.checkClaude(d, id)
+		}
+		return
 	}
 	ui.Spacer()
 	if d.target == "codex" && !d.info.Codex || d.target != "codex" && d.info.Targets != nil && !d.info.Targets[d.target] {
@@ -363,7 +384,7 @@ func (m *model) transferExport(d *continueDraft) {
 			d.problem = tr("无法显示文件，请重新保存")
 		}
 		if d.target == "claude_code" && ui.Button(tr("复制命令")).Small().Outline().Clicked() {
-			m.copyReaderText(claudeResumeCommand(d.info.Cwd, path))
+			m.copyReaderText(claudeResumeCommand(d.info.Cwd, path, true))
 		}
 		label = tr("另存…")
 	}
@@ -376,13 +397,44 @@ func (m *model) transferExport(d *continueDraft) {
 	}
 }
 
-func claudeResumeCommand(cwd, path string) string {
+func claudeResumeCommand(cwd, source string, exported bool) string {
+	// 独立导出的 JSONL 以新会话打开，已登记的本地会话直接按 ID 续写。
+	fork := ""
+	if exported {
+		fork = " --fork-session"
+	}
 	if runtime.GOOS == "windows" {
 		quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
-		return "Set-Location -LiteralPath " + quote(cwd) + " -ErrorAction Stop; if ($?) { claude --resume " + quote(path) + " --fork-session }"
+		return "Set-Location -LiteralPath " + quote(cwd) + " -ErrorAction Stop; if ($?) { claude --resume " + quote(source) + fork + " }"
 	}
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
-	return "cd -- " + quote(cwd) + " && claude --resume " + quote(path) + " --fork-session"
+	return "cd -- " + quote(cwd) + " && claude --resume " + quote(source) + fork
+}
+
+func (m *model) checkClaude(d *continueDraft, cli string) {
+	d.busy = true
+	m.backend("claudeDesktopReady", []any{map[string]string{"id": d.claudeID, "cli": cli}}, nil, func(raw json.RawMessage, err error) {
+		d.busy = false
+		if m.reading.draft != d || m.reading.panel != "continue" || d.tab != "导入会话" || m.pane != "" {
+			return
+		}
+		if err != nil {
+			d.problem = tr(err.Error())
+		} else if string(raw) != "true" {
+			d.problem = tr("Claude 仍在运行。请从应用菜单退出，关闭窗口不会刷新列表。")
+		} else {
+			d.openClaude()
+		}
+	})
+}
+
+func (d *continueDraft) openClaude() {
+	d.problem = ""
+	if err := openClaudeSession(d.claudeID); err != nil {
+		d.problem = tr("会话已保存。无法打开 Claude，请手动进入 Code 页或使用恢复命令。")
+		return
+	}
+	d.claudeStatus = tr("已请求 Claude 打开会话。若列表未刷新，请完全退出 Claude 后再打开。")
 }
 
 func (m *model) startTransfer(d *continueDraft) {
@@ -416,6 +468,8 @@ func (m *model) runTransfer(d *continueDraft, method string) {
 		d.busy = false
 		var result struct {
 			ID, Filename, Path, Title string
+			DesktopID                 string
+			DesktopNeedsRefresh       bool
 			Count                     int
 			Existing, Named           bool
 			Data                      []byte
@@ -438,6 +492,19 @@ func (m *model) runTransfer(d *continueDraft, method string) {
 				d.sessionReceipt = fmt.Sprintf(tr("已找到原有会话 · %d 条文字"), result.Count)
 			}
 			d.sessionReceipt += " · " + result.Title
+			if d.target == "claude_code" {
+				d.claudeID = result.DesktopID
+				switch {
+				case d.claudeID == "":
+					d.claudeStatus = tr("已写入命令行历史，未确认桌面工作区。请复制恢复命令，在安装了 Claude Code 的终端执行。")
+				case result.DesktopNeedsRefresh:
+					d.claudeStatus = tr("已登记到 Code 列表。请完全退出 Claude，再点「打开 Claude」刷新列表。")
+				case m.reading.panel == "continue" && d.tab == "导入会话" && m.pane == "":
+					d.openClaude()
+				default:
+					d.claudeStatus = tr("已登记到 Code 列表，可打开 Claude 继续。")
+				}
+			}
 			return
 		}
 		if method == "importCodex" {

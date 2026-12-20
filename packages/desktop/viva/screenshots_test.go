@@ -174,6 +174,19 @@ func TestHandoffScreens(t *testing.T) {
 			control(tr("导入目标 · ")+"DeepSeek Harness", true)
 			control(tr("一键导入"), false)
 			capture("local-import")
+			control(tr("导入目标 · ")+"Claude Code", true)
+			control(tr("一键导入"), true)
+			// 演示桌面端已在运行时的回执，不打开本机客户端。
+			raw, err = json.Marshal(map[string]any{
+				"id": "atlas", "path": "atlas.jsonl", "count": 4, "title": "MemoDock · Antigravity · " + m.reader.Title,
+				"desktopId": "local_atlas", "desktopNeedsRefresh": true,
+			})
+			check(err)
+			m.dispatch(packet{ID: m.nextID, Result: raw})
+			paint()
+			control(tr("复制恢复命令"), false)
+			control(tr("打开 Claude"), false)
+			capture("claude-import")
 			control(fmt.Sprintf(tr("网页 AI · %d"), 15), true)
 			control(tr("填入网页"), false)
 			capture("web-import")

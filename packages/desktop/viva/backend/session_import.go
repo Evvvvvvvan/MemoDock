@@ -265,7 +265,11 @@ func (s *service) importSession(ctx context.Context, opts M) (M, error) {
 		if err != nil {
 			return nil, err
 		}
-		return entry.installFile(filepath.Join(root, name, id+".jsonl"), data["data"].([]byte), source.lines, nil)
+		path := filepath.Join(root, name, id+".jsonl")
+		if target == "claude_code" {
+			return entry.installClaude(path, data["data"].([]byte))
+		}
+		return entry.installFile(path, data["data"].([]byte), source.lines, nil)
 	}
 	return nil, errSessionLayout
 }

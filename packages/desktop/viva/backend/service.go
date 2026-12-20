@@ -353,6 +353,8 @@ func (s *service) invoke(ctx context.Context, method string, args []any, preview
 		return s.transferInfo(obj(arg))
 	case "claudeTransfer":
 		return s.claudeTransfer(obj(arg))
+	case "claudeDesktopReady":
+		return claudeDesktopReady(str(obj(arg)["id"]), str(obj(arg)["cli"]))
 	case "dshTransfer":
 		return s.dshTransfer(obj(arg))
 	case "sendToWeb":

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"memodock/desktop/backend"
 	"net/url"
 	"path/filepath"
 	"runtime"
@@ -503,11 +504,7 @@ func (d *continueDraft) resumeCommand() string {
 	}
 	switch d.target {
 	case "hermes":
-		profile := "default"
-		dir := filepath.Dir(d.sessionPath)
-		if filepath.Base(filepath.Dir(dir)) == "profiles" {
-			profile = filepath.Base(dir)
-		}
+		profile := backend.HermesProfileName(d.sessionPath)
 		return projectCommand(d.info.Cwd, "hermes --resume", d.sessionID, " --profile "+terminalQuote(profile))
 	case "gemini_cli":
 		return projectCommand(d.info.Cwd, "gemini --resume", d.sessionID, "")

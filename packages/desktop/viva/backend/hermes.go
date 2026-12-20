@@ -13,6 +13,15 @@ import (
 
 var hermesProfile = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
+// HermesProfileName 由已选中的会话库确定所属配置，桌面列表和命令行恢复必须指向同一份历史。
+func HermesProfileName(path string) string {
+	dir := filepath.Dir(path)
+	if filepath.Base(filepath.Dir(dir)) == "profiles" {
+		return filepath.Base(dir)
+	}
+	return "default"
+}
+
 // 和 Hermes 启动器一样只使用当前配置，避免同名会话跨配置混入。
 func hermesDatabase(home string) string {
 	root := strings.TrimSpace(os.Getenv("HERMES_HOME"))
@@ -52,7 +61,11 @@ func hermesDatabase(home string) string {
 			root = filepath.Join(root, "profiles", name)
 		}
 	}
-	return filepath.Join(root, "state.db")
+	path := filepath.Join(root, "state.db")
+	if !hermesProfile.MatchString(HermesProfileName(path)) {
+		return ""
+	}
+	return path
 }
 
 func hermesColumns(db *Store, write bool) (map[string]bool, map[string]bool, error) {
@@ -275,7 +288,7 @@ func (e localSession) installHermes() (result M, err error) {
 		// 时间前缀遵循 Hermes 会话编号，固定后缀由来源、正文和工作目录共同决定。
 		suffix := strings.ReplaceAll(e.id, "-", "")[:24]
 		fields := "id,cwd,title"
-		for _, col := range []string{"hidden", "archived"} {
+		for _, col := range []string{"hidden", "archived", "profile_name"} {
 			if sessions[col] {
 				fields += "," + col
 			}
@@ -285,8 +298,12 @@ func (e localSession) installHermes() (result M, err error) {
 			return err
 		}
 		existing := len(hits) > 0
+		profile := HermesProfileName(e.root)
 		if existing {
 			row := hits[0]
+			if owner := str(row["profile_name"]); owner != "" && owner != profile {
+				return errSessionMismatch
+			}
 			if len(hits) != 1 || !sameProject(str(row["cwd"]), e.cwd) || truth(row["hidden"]) || truth(row["archived"]) {
 				return errSessionMismatch
 			}
@@ -303,8 +320,10 @@ func (e localSession) installHermes() (result M, err error) {
 			}
 			// Hermes 可将无路由的 CLI 历史接入本机运行时。账号、权限和模型由客户端在恢复时选择。
 			first := stamp.UnixMilli() - int64(len(e.lines)-1)
-			if err := tx.Exec("INSERT INTO sessions(id,source,cwd,title,started_at,message_count) VALUES(?,?,?,?,?,?)",
-				e.id, "cli", e.cwd, e.title, float64(first)/1000, len(e.lines)); err != nil {
+			if err := insertSessionRow(tx, "sessions", sessions, M{
+				"id": e.id, "source": "cli", "cwd": e.cwd, "title": e.title,
+				"profile_name": profile, "started_at": float64(first) / 1000, "message_count": len(e.lines),
+			}); err != nil {
 				return err
 			}
 			var plan []string

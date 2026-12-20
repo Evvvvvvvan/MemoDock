@@ -14,7 +14,7 @@ func hermesFixture(t *testing.T, path string) *Store {
 	t.Helper()
 	return sessionFixtureDB(t, path,
 		"PRAGMA journal_mode=WAL",
-		"CREATE TABLE sessions(id TEXT PRIMARY KEY, source TEXT NOT NULL, title TEXT UNIQUE, started_at REAL NOT NULL, cwd TEXT, model TEXT, message_count INTEGER, hidden INTEGER DEFAULT 0, archived INTEGER DEFAULT 0, session_key TEXT)",
+		"CREATE TABLE sessions(id TEXT PRIMARY KEY, source TEXT NOT NULL, title TEXT UNIQUE, started_at REAL NOT NULL, cwd TEXT, model TEXT, message_count INTEGER, hidden INTEGER DEFAULT 0, archived INTEGER DEFAULT 0, session_key TEXT, profile_name TEXT)",
 		"CREATE TABLE messages(id INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), role TEXT NOT NULL, content TEXT, timestamp REAL NOT NULL, active INTEGER DEFAULT 1, compacted INTEGER DEFAULT 0, display_order INTEGER, display_kind TEXT, display_metadata TEXT, _compressed_summary INTEGER DEFAULT 0)",
 		"CREATE VIRTUAL TABLE messages_fts USING fts5(content)",
 		"CREATE TRIGGER messages_fts_insert AFTER INSERT ON messages BEGIN INSERT INTO messages_fts(rowid,content) VALUES(new.id,new.content); END")
@@ -129,7 +129,7 @@ func TestHermesImport(t *testing.T) {
 	}
 	id := str(entry["id"])
 	one, err := db.One("SELECT * FROM sessions WHERE id=?", id)
-	if err != nil || one["cwd"] != opts["cwd"] || one["source"] != "cli" || integer(one["message_count"]) != 5 || one["session_key"] != nil || strings.Contains(str(one["title"]), "hidden-title") {
+	if err != nil || one["cwd"] != opts["cwd"] || one["source"] != "cli" || one["profile_name"] != "default" || integer(one["message_count"]) != 5 || one["session_key"] != nil || strings.Contains(str(one["title"]), "hidden-title") {
 		t.Fatal(one, err)
 	}
 	data, err := db.Query("SELECT content FROM messages ORDER BY id")
@@ -157,6 +157,30 @@ func TestHermesImport(t *testing.T) {
 	}
 	if row, err := db.One("SELECT count(*) AS n,max(content='Saved follow-up') AS kept FROM messages"); err != nil || integer(row["n"]) != 6 || !truth(row["kept"]) {
 		t.Fatal(row, err)
+	}
+}
+
+func TestHermesProfileOwner(t *testing.T) {
+	s, opts, home := nativeFixture(t)
+	opts["target"] = "hermes"
+	root := filepath.Join(home, "test-root")
+	t.Setenv("HERMES_HOME", root)
+	writeCollectFixture(t, filepath.Join(root, "active_profile"), []byte("atlas-team"), 1)
+	path := filepath.Join(root, "profiles", "atlas-team", "state.db")
+	db := hermesFixture(t, path)
+	row, err := s.importSession(t.Context(), opts)
+	if err != nil || row["path"] != path {
+		t.Fatal(row, err)
+	}
+	owner, err := db.One("SELECT profile_name,session_key FROM sessions WHERE id=?", row["id"])
+	if err != nil || owner["profile_name"] != "atlas-team" || owner["session_key"] != nil {
+		t.Fatal("桌面端需要准确的配置归属，不能继承路由", owner, err)
+	}
+	if err := db.Exec("UPDATE sessions SET profile_name='other' WHERE id=?", row["id"]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.importSession(t.Context(), opts); !errors.Is(err, errSessionMismatch) {
+		t.Fatal("不能复用其他配置的会话", err)
 	}
 }
 

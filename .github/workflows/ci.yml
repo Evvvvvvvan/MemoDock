@@ -171,7 +171,7 @@ jobs:
             'TestDraftMasksBeforeClipping', 'TestDraftLanguagePreservesConversation',
             'TestNativeImport', 'TestNativeImportStores', 'TestNativeImportClientHistory', 'TestNativeImportTransaction', 'TestClaudeDesktopImport',
             'TestNativeAntigravity', 'TestWebHandoff',
-            'TestHermesHistory', 'TestHermesImport', 'TestHermesIndexCompatibility', 'TestHermesImportRollback'
+            'TestHermesHistory', 'TestHermesImport', 'TestHermesProfileOwner', 'TestHermesIndexCompatibility', 'TestHermesImportRollback'
           )
           $pattern = '^(TestWindows.*|TestDSHTransfer.*|' + ($cases -join '|') + ')$'
           $results = & $test '-test.v' '-test.run' $pattern '-test.timeout' 120s 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/codex-check.log"

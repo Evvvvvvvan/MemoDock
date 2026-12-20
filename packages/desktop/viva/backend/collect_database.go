@@ -29,9 +29,12 @@ func collectDatabase(agent, path string, mtime float64) (result []M, err error) 
 		tables[strings.ToLower(str(row["name"]))] = true
 	}
 	var chats []*collectChat
-	if agent == "cursor" {
+	switch agent {
+	case "cursor":
 		chats, err = collectCursor(db, path, tables)
-	} else {
+	case "hermes":
+		chats, err = collectHermes(db, path)
+	default:
 		chats, err = collectZCode(db, tables)
 	}
 	if err != nil {

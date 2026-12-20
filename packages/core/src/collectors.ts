@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { execFileSync, fork, type ChildProcess } from 'node:child_process';
 import os from 'node:os';
@@ -6,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import zlib from 'node:zlib';
 import { MemoDockStore } from './db.js';
 import {
+  AttachmentInput,
   AgentSyncItem,
   AgentSyncSummary,
   LocalAgentId,
@@ -26,6 +28,7 @@ export interface CollectorRoots {
   deepseekHarnessDir?: string;
   workbuddyDir?: string;
   zcodeDbPath?: string;
+  hermesDbPath?: string;
   qwenWorkDir?: string;
   qwenWorkDirs?: string[];
   grokBotDir?: string;
@@ -42,11 +45,40 @@ export const ALL_LOCAL_AGENTS: readonly LocalAgentId[] = [
   'workbuddy',
   'zcode',
   'qwen_work',
+  'hermes',
   'grok_bot',
 ];
 
 export function isLocalAgentId(value: string): value is LocalAgentId {
   return (ALL_LOCAL_AGENTS as readonly string[]).includes(value);
+}
+
+function defaultHermesDb(home: string): string {
+  const explicit = process.env.HERMES_HOME?.trim();
+  const suffix = process.env.HERMES_DATA_DIR_SUFFIX || '';
+  if (!explicit && /[/\\]/.test(suffix)) return '';
+  let root = explicit || path.join(home, '.hermes' + suffix);
+  if (!explicit && process.platform === 'win32') {
+    const native = path.join(process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'hermes' + suffix);
+    if (fs.existsSync(native) || !fs.existsSync(path.join(root, 'state.db'))) root = native;
+  }
+  if (root.startsWith('~/')) root = path.join(home, root.slice(2));
+  if (!path.isAbsolute(root) || (process.platform === 'win32' && path.parse(root).root.length !== 3)) return '';
+  root = path.resolve(root);
+  if (path.basename(path.dirname(root)) !== 'profiles') {
+    const marker = path.join(root, 'active_profile');
+    let name = '';
+    try {
+      name = fs.readFileSync(marker, 'utf8').trim().toLowerCase();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return '';
+    }
+    if (name && name !== 'default') {
+      if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(name)) return '';
+      root = path.join(root, 'profiles', name);
+    }
+  }
+  return path.join(root, 'state.db');
 }
 
 function defaultCursorStorageDir(home: string): string {
@@ -79,6 +111,7 @@ interface ResolvedCollectorRoots {
   deepseekHarnessDir: string;
   workbuddyDir: string;
   zcodeDbPath: string;
+  hermesDbPath: string;
   qwenWorkDirs: string[];
   grokBotDir: string;
 }
@@ -101,6 +134,7 @@ function resolveRoots(override?: CollectorRoots): ResolvedCollectorRoots {
     deepseekHarnessDir: override?.deepseekHarnessDir || path.join(home, '.dsh', 'sessions'),
     workbuddyDir: override?.workbuddyDir || path.join(home, '.workbuddy', 'projects'),
     zcodeDbPath: override?.zcodeDbPath || path.join(home, '.zcode', 'cli', 'db', 'db.sqlite'),
+    hermesDbPath: override?.hermesDbPath ?? defaultHermesDb(home),
     qwenWorkDirs: qwenDirs,
     grokBotDir: override?.grokBotDir || path.join(home, '.grokbot', 'exports'),
   };
@@ -1788,6 +1822,75 @@ function parseMaybeJsonContent(raw: unknown): { content: string; thinking: strin
   return { content: trimmed, thinking: '' };
 }
 
+function parseHermesDb(filePath: string, sourceMtimeMs: number): UpsertConversationInput[] {
+  const db = new DatabaseSync(filePath, { readOnly: true });
+  try {
+    db.exec('PRAGMA busy_timeout=3000; PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; BEGIN');
+    const columns = (table: string) => new Set(db.prepare('SELECT name FROM pragma_table_info(?)').all(table).map(r => r.name));
+    const sessions = columns('sessions');
+    const messages = columns('messages');
+    const fields = ['id', 'started_at', ...['title', 'cwd', 'model', 'ended_at'].filter(k => sessions.has(k))];
+    const rows = db.prepare('SELECT ' + fields.join(',') + ' FROM sessions' + (sessions.has('hidden') ? ' WHERE hidden=0' : '')).all();
+    // 压缩历史与重写后的活动版本共享同一个显示位置，只收录可见问答。
+    const where = ['session_id=?'];
+    const visible = ["role IN ('user','assistant')"];
+    if (messages.has('active')) where.push(messages.has('compacted') ? '(active=1 OR compacted=1)' : 'active=1');
+    if (messages.has('display_kind')) visible.push("COALESCE(display_kind,'') NOT IN ('hidden','failed_turn')");
+    if (messages.has('_compressed_summary')) visible.push('COALESCE(_compressed_summary,0)=0');
+    if (messages.has('display_metadata')) {
+      where.push("CASE WHEN json_valid(display_metadata) THEN COALESCE(json_extract(display_metadata,'$.model_only'),0)=0 ELSE 1 END");
+    }
+    const source = ' FROM messages WHERE ' + where.join(' AND ');
+    const keep = visible.join(' AND ');
+    const select = 'SELECT id,role,CAST(content AS BLOB) AS body,timestamp';
+    const priority = messages.has('active') ? 'active DESC,id DESC' : 'id DESC';
+    const history = db.prepare(messages.has('display_order')
+      ? 'SELECT id,role,body,timestamp FROM (' + select + ',display_order,' + keep + ' AS visible,row_number() OVER (' +
+        'PARTITION BY display_order,CASE WHEN display_order IS NULL THEN id END ORDER BY ' + priority + ') AS choice' +
+        source + ') WHERE choice=1 AND visible ORDER BY COALESCE(display_order,id),id'
+      : select + source + ' AND ' + keep + ' ORDER BY id');
+    const prefix = 'hermes-' + createHash('sha256').update(path.dirname(filePath)).digest('hex').slice(0, 16) + '-';
+    const result: UpsertConversationInput[] = [];
+    for (const row of rows) {
+      if (typeof row.id !== 'string' || !row.id) continue;
+      const lines: MessageInput[] = [];
+      for (const msg of history.iterate(row.id)) {
+        let content = msg.body instanceof Uint8Array ? Buffer.from(msg.body).toString() : '';
+        const attachments: AttachmentInput[] = [];
+        if (content.startsWith('\0json:')) {
+          const parts = JSON.parse(content.slice(6));
+          if (!Array.isArray(parts)) throw new LogGapError('Hermes消息内容不完整');
+          content = extractDshContentBlocks(parts).texts.join('\n');
+          for (const p of parts) {
+            const data = p?.type === 'image' && p.source?.type === 'base64'
+              ? 'data:' + p.source.media_type + ';base64,' + p.source.data
+              : p?.image_url?.url ?? p?.image_url;
+            if (typeof data === 'string' && /^data:image\/[\w.+-]+;base64,/.test(data) && attachments.length < 32) {
+              attachments.push({ dataUrl: data, filename: 'hermes-' + msg.id + '-' + (attachments.length + 1) });
+            }
+          }
+        }
+        if (!content.trim() && !attachments.length) continue;
+        lines.push({ externalId: String(msg.id), role: msg.role === 'user' ? 'user' : 'assistant',
+          content: content.trim() ? content : '[图片消息]', attachments, createdAt: toIsoTime(msg.timestamp) });
+      }
+      if (!lines.length) continue;
+      const first = lines.find(m => m.role === 'user') ?? lines[0];
+      result.push({
+        externalId: prefix + row.id, platform: 'hermes',
+        title: cleanTitle(String(row.title || first.content), 'Hermes ' + row.id.slice(0, 8)),
+        model: String(row.model || ''), workspaceCwd: String(row.cwd || ''),
+        createdAt: toIsoTime(row.started_at) ?? lines[0].createdAt,
+        updatedAt: lines[lines.length - 1].createdAt ?? toIsoTime(row.ended_at),
+        sourcePath: filePath, sourceMtimeMs, sourceKind: 'agent_collector', messages: lines,
+      });
+    }
+    return result;
+  } finally {
+    db.close();
+  }
+}
+
 export function parseZCodeDb(filePath: string): UpsertConversationInput[] {
   const results: UpsertConversationInput[] = [];
   const stat = fs.statSync(filePath);
@@ -2183,6 +2286,7 @@ function findFilesByAgent(roots: ResolvedCollectorRoots): Record<LocalAgentId, (
       (p) => p.endsWith('.jsonl') && !path.basename(p).startsWith('agent-'),
       4
     ),
+    hermes: () => fs.existsSync(roots.hermesDbPath) ? [roots.hermesDbPath] : [],
     zcode: () => fs.existsSync(roots.zcodeDbPath) ? [roots.zcodeDbPath] : [],
     qwen_work: () => findQwenWorkFiles(roots.qwenWorkDirs),
     grok_bot: () => walkFiles(roots.grokBotDir, (p) => p.endsWith('.json'), 3),
@@ -2191,6 +2295,10 @@ function findFilesByAgent(roots: ResolvedCollectorRoots): Record<LocalAgentId, (
 
 function getEffectiveFileMtime(agent: LocalAgentId, filePath: string): number {
   let mtimeMs = fs.statSync(filePath).mtimeMs;
+  if (agent === 'hermes') {
+    const wal = fs.statSync(filePath + '-wal', { throwIfNoEntry: false });
+    if (wal?.isFile()) mtimeMs = Math.max(mtimeMs, wal.mtimeMs);
+  }
   if (agent === 'antigravity') {
     const fullPath = path.join(path.dirname(filePath), 'transcript_full.jsonl');
     if (fs.existsSync(fullPath)) {
@@ -2246,6 +2354,7 @@ export function detectLocalAgents(
     deepseek_harness: roots.deepseekHarnessDir,
     workbuddy: roots.workbuddyDir,
     zcode: roots.zcodeDbPath,
+    hermes: roots.hermesDbPath,
     qwen_work: existingQwenRoot,
     grok_bot: roots.grokBotDir,
   };
@@ -2262,7 +2371,7 @@ export function detectLocalAgents(
     const syncedConversations = Number(byPlatform[agent] || 0);
     let estimatedSessions = 0;
 
-    if (agent === 'cursor' || agent === 'zcode') {
+    if (agent === 'cursor' || agent === 'zcode' || agent === 'hermes') {
       // Fast O(files) stat + scan-cache estimate: NEVER open SQLite DBs during status check!
       let uncachedNonEmpty = 0;
       for (const dbFile of files) {
@@ -2270,7 +2379,8 @@ export function detectLocalAgents(
           const stat = fs.statSync(dbFile);
           if (stat.size <= 0) continue;
           const cached = store?.getSourceScanRecord(dbFile);
-          if (cached && Math.abs(cached.mtimeMs - stat.mtimeMs) < 1) {
+          const modified = agent === 'hermes' ? getEffectiveFileMtime(agent, dbFile) : stat.mtimeMs;
+          if (cached && Math.abs(cached.mtimeMs - modified) < 1) {
             continue;
           }
           uncachedNonEmpty += 1;
@@ -2327,7 +2437,7 @@ export function detectLocalAgents(
 }
 
 const SINGLE_FILE_PARSERS: Record<
-  Exclude<LocalAgentId, 'cursor' | 'zcode'>,
+  Exclude<LocalAgentId, 'cursor' | 'zcode' | 'hermes'>,
   (filePath: string) => UpsertConversationInput | null
 > = {
   antigravity: parseAntigravityTranscript,
@@ -2341,8 +2451,7 @@ const SINGLE_FILE_PARSERS: Record<
   grok_bot: (file) => parseLocalChatJson(file, 'grok_bot'),
 };
 
-function syncZCodeDb(filePath: string, store: MemoDockStore): number {
-  const convs = parseZCodeDb(filePath);
+function syncSessionDb(convs: UpsertConversationInput[], store: MemoDockStore): number {
   for (const conv of convs) {
     store.upsertConversation({ ...conv, sourceKind: 'agent_collector' });
   }
@@ -2453,8 +2562,8 @@ function processOneAgentFile(
       return false;
     }
 
-    if (agent === 'zcode') {
-      const count = syncZCodeDb(file, store);
+    if (agent === 'zcode' || agent === 'hermes') {
+      const count = syncSessionDb(agent === 'hermes' ? parseHermesDb(file, mtimeMs) : parseZCodeDb(file), store);
       store.setSourceScanMtime(file, mtimeMs, count > 0 ? 'synced' : 'empty');
       item.synced += count;
       return false;

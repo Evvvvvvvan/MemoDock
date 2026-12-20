@@ -119,18 +119,20 @@ func TestDesktopLayoutBounds(t *testing.T) {
 						}
 						hits[hit.Label] = b
 					}
-					if len(hits) != map[string]int{"agent": 11, "web": 15}[cat] {
+					if len(hits) != map[string]int{"agent": 12, "web": 15}[cat] {
 						t.Error("导入目标数量不符", cat, len(hits))
 					}
 				}
 				d.chooseTarget("grok_bot")
 				check(tr("填入 Grok Bot"), tr("Grok 网页"), tr("编辑短稿"))
-				for _, target := range []string{"workbuddy", "deepseek_harness", "cursor", "qwen_work", "opencode", "gemini_cli", "zcode", "antigravity"} {
+				for _, target := range []string{"workbuddy", "deepseek_harness", "cursor", "qwen_work", "opencode", "gemini_cli", "zcode", "antigravity", "hermes"} {
 					d.chooseTarget(target)
 					d.sessionPath, d.sessionID, d.sessionTitle = "sample.json", "local-id", "Atlas"
 					d.sessionReceipt = tr("已写入本机") + " · " + d.sessionTitle
 					labels := []string{tr("会话位置"), tr("已写入本机")}
 					switch target {
+					case "hermes":
+						labels = []string{tr("已写入本机"), tr("复制标题"), tr("复制恢复命令"), tr("打开会话")}
 					case "gemini_cli", "opencode":
 						labels = append(labels, tr("复制恢复命令"))
 					case "workbuddy":

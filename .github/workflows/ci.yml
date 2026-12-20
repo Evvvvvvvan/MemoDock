@@ -135,7 +135,7 @@ jobs:
             'TestReaderReloadErrors', 'TestRelayDraftRecovery', 'TestRelayDetachDuringSync',
             'TestUpdateSettings', 'TestUpdateRestartGuard', 'TestWindowsEmbeddedResources', 'TestOfflineMathLayout', 'TestReaderFormulaBoundaries', 'TestReaderFormulaAndLinks',
             'TestDesktopLanguage', 'TestArchiveLayoutFile', 'TestArchivePreview',
-            'TestSyncKeepsEditedDraft', 'TestDraftChangesNeedReview', 'TestReopenTransfer', 'TestResumeDestination',
+            'TestSyncKeepsEditedDraft', 'TestDraftChangesNeedReview', 'TestReopenTransfer', 'TestResumeDestination', 'TestLocalSessionLinks',
             'TestTransferScope', 'TestCommandResultNavigation', 'TestCommandPreview',
             'TestDraftSyncAndSourceJump', 'TestDraftSyncOptionsOnly', 'TestHandoffNavigation',
             'TestReaderScopeAndMessageMatching', 'TestReaderOpenLatest', 'TestReaderWheelHistory',
@@ -170,7 +170,8 @@ jobs:
             'TestDraftSourceBoundaries', 'TestDesktopAttachmentSearch', 'TestRelayRecoveredDraftFiles',
             'TestDraftMasksBeforeClipping', 'TestDraftLanguagePreservesConversation',
             'TestNativeImport', 'TestNativeImportStores', 'TestNativeImportClientHistory', 'TestNativeImportTransaction', 'TestClaudeDesktopImport',
-            'TestNativeAntigravity', 'TestWebHandoff'
+            'TestNativeAntigravity', 'TestWebHandoff',
+            'TestHermesHistory', 'TestHermesImport', 'TestHermesImportRollback'
           )
           $pattern = '^(TestWindows.*|TestDSHTransfer.*|' + ($cases -join '|') + ')$'
           $results = & $test '-test.v' '-test.run' $pattern '-test.timeout' 120s 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/codex-check.log"

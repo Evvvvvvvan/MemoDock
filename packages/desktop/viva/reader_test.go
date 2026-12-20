@@ -874,6 +874,25 @@ func TestArchiveLayout(t *testing.T) {
 	}
 }
 
+func TestLocalSessionLinks(t *testing.T) {
+	d := &continueDraft{transferState: transferState{info: transferInfo{Cwd: "/Atlas & maps"}, sessionID: "20261220_102030_abcdef"}}
+	for target, link := range map[string]string{
+		"hermes":    "hermes://open/20261220_102030_abcdef",
+		"workbuddy": "workbuddy://chat/20261220_102030_abcdef",
+		"zcode":     "zcode://workspace/open?path=%2FAtlas+%26+maps",
+	} {
+		d.target = target
+		if d.sessionLink() != link || openPath(link, true) {
+			t.Fatal("会话跳转入口与普通网页链接应分开处理", target)
+		}
+	}
+	d.chooseTarget("codex")
+	d.chooseTarget("hermes")
+	if d.sessionLink() != "" {
+		t.Fatal("切换目标后不能跳转到旧会话")
+	}
+}
+
 func TestResumeDestination(t *testing.T) {
 	d := &continueDraft{transferState: transferState{target: "gemini_cli", info: transferInfo{Cwd: "/Atlas' maps"}, sessionID: "qa-id"}}
 	cmd := d.resumeCommand()
@@ -883,6 +902,14 @@ func TestResumeDestination(t *testing.T) {
 	d.target = "opencode"
 	if !strings.Contains(d.resumeCommand(), "opencode --session 'qa-id'") {
 		t.Fatal("没有指定要恢复的会话")
+	}
+	d.target = "hermes"
+	if !strings.Contains(d.resumeCommand(), "hermes --resume 'qa-id' --profile 'default'") {
+		t.Fatal("Hermes 恢复命令未指向已导入会话")
+	}
+	d.sessionPath = filepath.Join("profiles", "atlas-team", "state.db")
+	if !strings.Contains(d.resumeCommand(), "--profile 'atlas-team'") {
+		t.Fatal("恢复命令应使用导入时的配置")
 	}
 	d.applyTransferInfo(transferInfo{Cwd: "/other"})
 	if d.resumeCommand() != "" || d.sessionID != "" {

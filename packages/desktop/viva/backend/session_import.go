@@ -126,6 +126,9 @@ func (e localSession) checkSessionStore() error {
 	}
 	defer db.Close()
 	switch e.target {
+	case "hermes":
+		_, _, err := hermesColumns(db, true)
+		return err
 	case "cursor":
 		item, err := db.One("SELECT 1 AS found FROM ItemTable WHERE key='composer.composerData'")
 		if err != nil || item == nil {
@@ -255,6 +258,8 @@ func (s *service) importSession(ctx context.Context, opts M) (M, error) {
 		return entry.installWorkBuddy()
 	case "cursor":
 		return entry.installCursor()
+	case "hermes":
+		return entry.installHermes()
 	case "opencode", "zcode":
 		return entry.installParts()
 	case "qwen_work", "claude_code":

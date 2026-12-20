@@ -225,6 +225,7 @@ var platforms = map[string]M{
 	"workbuddy":        {"id": "workbuddy", "name": "WorkBuddy", "category": "agent", "color": "#8b5cf6"},
 	"zcode":            {"id": "zcode", "name": "ZCode", "category": "agent", "color": "#14b8a6"},
 	"qwen_work":        {"id": "qwen_work", "name": "千问办公", "category": "agent", "color": "#615ced"},
+	"hermes":           {"id": "hermes", "name": "Hermes", "category": "agent", "color": "#45464b"},
 	"grok_bot":         {"id": "grok_bot", "name": "Grok Bot", "category": "agent", "color": "#48738d"},
 	"custom":           {"id": "custom", "name": "其他导入", "category": "other", "color": "#64748b"},
 }

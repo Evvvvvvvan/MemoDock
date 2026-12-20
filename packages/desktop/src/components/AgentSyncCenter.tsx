@@ -92,6 +92,11 @@ const LOCAL_AGENTS: Array<{
     fallbackPath: '~/.qwenworkcn',
   },
   {
+    id: 'hermes',
+    desc: '读取当前Hermes配置的本地会话与项目目录',
+    fallbackPath: '~/.hermes/state.db',
+  },
+  {
     id: 'grok_bot',
     desc: '读取本地导出的JSON对话，每个文件一段会话',
     fallbackPath: '~/.grokbot/exports',

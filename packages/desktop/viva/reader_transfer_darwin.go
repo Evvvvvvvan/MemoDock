@@ -14,6 +14,10 @@ func openAntigravity() error {
 	return exec.Command("/usr/bin/open", "-b", "com.google.antigravity").Run()
 }
 
+func openAgentLink(link string) bool {
+	return openTarget(link, true)
+}
+
 func openProjectApp(target, cwd string) bool {
 	switch target {
 	case "deepseek_harness":

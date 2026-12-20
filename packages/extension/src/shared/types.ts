@@ -24,6 +24,7 @@ export type PlatformId =
   | 'workbuddy'
   | 'zcode'
   | 'qwen_work'
+  | 'hermes'
   | 'grok_bot'
   | 'custom';
 
@@ -62,6 +63,7 @@ export const PLATFORM_META: Record<PlatformId, PlatformMeta> = {
   workbuddy: { id: 'workbuddy', name: 'WorkBuddy', shortName: 'WorkBuddy', category: 'agent', color: '#8b5cf6' },
   zcode: { id: 'zcode', name: 'ZCode', shortName: 'ZCode', category: 'agent', color: '#14b8a6' },
   qwen_work: { id: 'qwen_work', name: '千问办公', shortName: '千问办公', category: 'agent', color: '#615ced' },
+  hermes: { id: 'hermes', name: 'Hermes', shortName: 'Hermes', category: 'agent', color: '#45464b' },
   grok_bot: { id: 'grok_bot', name: 'Grok Bot', shortName: 'Grok Bot', category: 'agent', color: '#48738d' },
   custom: { id: 'custom', name: '其他导入', shortName: '其他', category: 'other', color: '#64748b' },
 };
@@ -92,6 +94,7 @@ export const PLATFORM_ORDER: PlatformId[] = [
   'workbuddy',
   'zcode',
   'qwen_work',
+  'hermes',
   'grok_bot',
   'custom',
 ];

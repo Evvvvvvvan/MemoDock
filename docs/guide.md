@@ -12,21 +12,21 @@
 
 ## Install the desktop app
 
-Open [MemoDock 0.0.10](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.10) and choose one file for your system. Downloads are public. You don’t need a GitHub account.
+Open [MemoDock 0.0.11](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.11) and choose one file for your system. Downloads are public. You don’t need a GitHub account.
 
-**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.10 once. For future releases, [update from settings](#update-memodock).
+**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.11 once. For future releases, [update from settings](#update-memodock).
 
 | System | Run without an installer | Other downloads |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-macos-arm64.dmg) |
-| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-windows-x64.zip) |
+| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-macos-arm64.dmg) |
+| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-windows-x64.zip) |
 
 Skip GitHub’s **Source code** archives. They contain source files for developers.
 
-**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
+**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
 
-- macOS Terminal — `shasum -a 256 MemoDock-0.0.10-macos-arm64.zip`
-- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.10-windows-x64.exe).Hash`
+- macOS Terminal — `shasum -a 256 MemoDock-0.0.11-macos-arm64.zip`
+- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.11-windows-x64.exe).Hash`
 
 The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch, even if the checksum matches. Leave its protections enabled.
 
@@ -40,7 +40,7 @@ If macOS only warns that it cannot verify the developer, check the source and SH
 
 On first launch MemoDock reads supported local histories automatically. To try the sample without collecting personal chats, use a separate OS account with no personal histories. Changing the archive location alone still leaves the source folders in scope.
 
-Check **Settings &amp; data → General** for `0.0.10` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
+Check **Settings &amp; data → General** for `0.0.11` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
 
 The app follows your system language. Select English or Simplified Chinese and restart MemoDock to override it. If the executable moved, check the path in any [Stdio client configuration](mcp.md).
 
@@ -96,6 +96,7 @@ In local sync, select a tool name to inspect its paths and last check. A source 
 | WorkBuddy | `~/.workbuddy/projects/` | Claude-style or role-based JSONL. |
 | ZCode | `~/.zcode/cli/db/db.sqlite` | Sessions and messages in the local database. |
 | Qwen Work | `~/.qwenworkcn/`, `~/.qwen/` | JSON and JSONL chat records. |
+| Hermes | `~/.hermes/state.db` | Visible messages, timestamps, project folders and embedded images in the active profile. Skips hidden and withdrawn messages, tool calls and internal summaries. |
 | Grok Bot | `~/.grokbot/exports/` | One JSON conversation per file you place here. There is no account sync. |
 
 Grok Bot accepts `id`, `title`, `messages[{role,content}]` or `conversationId`, `responses[{sender,message}]`. A missing conversation may still be in a file the source is writing. Check the source details and retry after the file closes.
@@ -115,7 +116,7 @@ Drop a file on the import page or select it there. ZIP and JSON archives import 
 
 ## Browser extension
 
-Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
+Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
 
 To build the extension from source instead, run the following commands from the repository root with Node.js 24.
 
@@ -227,12 +228,25 @@ Quit Claude from its app menu, check the project folder and click **Import now**
 
 For a separate file, choose **Save JSONL…** before importing. The file includes the project path. Click **Copy command**, review the folder and filename, then run the command in Terminal or Windows PowerShell. File recovery uses `--fork-session` to create a new session.
 
+#### Hermes
+
+1. **From Hermes.** Choose Hermes in **Local sync** and sync once. Select Hermes in the sidebar and search for a phrase you remember. Open the result to read it or use **Import &amp; continue** to take it to Codex or another tool.
+2. **Into Hermes.** Create a local chat in Hermes first. Open the source conversation in MemoDock and choose **Import &amp; continue → Import chat → Hermes**. Check the project folder and the messages, then click **Import now**. The new session contains the reviewed messages. Account details, tool permissions, files and model settings stay behind.
+3. **Continue.** Click **Open chat** to pass the session ID to Hermes Desktop. The sidebar may take a moment to refresh. If nothing opens, use **Copy title** to find the chat or run the copied resume command in a terminal or Windows PowerShell. It switches to the project folder and runs `hermes --resume` for that session. Check the last question before you send a new message.
+
+![Hermes import receipt with the title and ways to resume the chat](images/hermes-import-en.png)
+
+**No local store?** The default is `~/.hermes/state.db` on macOS or `%LOCALAPPDATA%\hermes\state.db` on Windows. MemoDock follows the active profile selected by `hermes profile use`. Named profiles keep history under `profiles/<name>/state.db`. If you set `HERMES_HOME`, launch both apps from the same environment. Sync after switching profiles. Previously archived chats stay in MemoDock.
+
+**Importing again.** Choose the same project. MemoDock checks the original messages and keeps the existing session, including later replies and a new title. It stops if those original messages have changed in Hermes. Different source text or a different project can create another session.
+
 **Other local tools**
 
 Back up the target app’s data before using a new format. MemoDock backups cover its own archive. A local import adds history in the other app. Check the project, account and store version if a destination is unavailable.
 
 | Destination | Compatible local store |
 | --- | --- |
+| Hermes | Use the same profile. Click **Open chat** or copy the resume command. [Step by step](#hermes) |
 | Gemini CLI | Uses the project chats under `.gemini/tmp`. Click **Copy resume command** and run it in a terminal. It changes to the project folder and runs `gemini --resume` with the session ID. MemoDock can still find the session after Gemini converts it to JSONL. |
 | OpenCode | Create a session in the project and select a model. Use **Copy resume command** to get the exact `opencode --session` command. |
 | Cursor | Quit Cursor and choose a folder that matches one workspace. After import, click **Open project** and search for the title. MemoDock supports older workspace lists, the global chat index and chunked message headers. Your existing tabs stay selected. |
@@ -250,7 +264,7 @@ If 0.0.9 saved several chats from the same project in the wrong WorkBuddy folder
 **Desktop and web drafts**
 
 - **Grok Bot** requires sign-in and a primary Bot. Choose **Fill Grok Bot** to pass up to 1,000 characters to the app through its [official deep link](https://docs.grok.com/grok-bot/deep-links). Check for an existing draft first. Use **Shorten draft** for longer chats. To use the website instead, select **Grok web** and confirm the fill there.
-- **Web apps** require the [paired extension](#browser-extension) in your default browser. Update the extension separately to 1.2.1 or later. Click **Fill web chat** and keep the new tab active. The extension waits for an empty composer and checks that the complete draft stays in place. Complete any sign-in or verification on the site. If confirmation fails, check for a draft before trying again.
+- **Web apps** require the [paired extension](#browser-extension) in your default browser. Update the extension separately to 1.2.2 or later. Click **Fill web chat** and keep the new tab active. The extension waits for an empty composer and checks that the complete draft stays in place. Complete any sign-in or verification on the site. If confirmation fails, check for a draft before trying again.
 
 Both routes prepare a single unsent draft. The app or site can read the text as soon as it arrives. Review it before sending. This does not recreate individual turns in your online history.
 

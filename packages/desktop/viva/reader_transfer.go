@@ -220,6 +220,8 @@ func (d *continueDraft) instructions() string {
 		switch d.target {
 		case "claude_code":
 			return d.sessionReceipt
+		case "hermes":
+			return d.sessionReceipt + tr("。在同一配置中打开会话。列表未刷新时，可复制恢复命令在终端继续。")
 		case "gemini_cli", "opencode":
 			return d.sessionReceipt + tr("。复制恢复命令，在已安装该工具的终端中运行。")
 		case "workbuddy":
@@ -274,6 +276,8 @@ func (d *continueDraft) instructions() string {
 		return tr("需要唯一的本机账号和已有会话。导入后可请求 WorkBuddy 打开这条会话。")
 	case "qwen_work":
 		return tr("写入本机历史。登录后在相同项目下查找，办公端和命令行的列表可能不同。")
+	case "hermes":
+		return tr("将正文存入当前 Hermes 配置，保留项目目录，不会自动发送。")
 	case "gemini_cli", "opencode":
 		return tr("导入后可复制命令，在终端中从同一条会话继续。不会自动发送。")
 	default:
@@ -388,6 +392,23 @@ func (m *model) transferActions(d *continueDraft) {
 		return
 	}
 	if d.sessionPath != "" {
+		if d.target == "hermes" {
+			if ui.Button(tr("复制标题")).Small().Outline().Tooltip(d.sessionTitle).Clicked() {
+				m.copyReaderText(d.sessionTitle)
+			}
+			if ui.Button(tr("复制恢复命令")).Small().Outline().Tooltip(d.sessionPath).Clicked() {
+				m.copyReaderText(d.resumeCommand())
+			}
+			if ui.Button(tr("打开会话")).Small().Primary().Clicked() {
+				d.problem = ""
+				if !d.openSessionApp() {
+					d.problem = tr("无法打开 Hermes。请复制恢复命令，在安装了 Hermes 的终端执行。")
+				} else {
+					m.notice(tr("已请求 Hermes 打开会话，请核对标题。"))
+				}
+			}
+			return
+		}
 		if ui.Button(tr("会话位置")).Small().Outline().Tooltip(d.sessionPath).Clicked() && !revealPath(d.sessionPath) {
 			d.problem = tr("无法显示会话文件")
 		}
@@ -449,18 +470,31 @@ func (m *model) transferExport(d *continueDraft) {
 	}
 }
 
+// 只从导入回执生成应用链接，正文中的链接仍由 openPath 检查。
+func (d *continueDraft) sessionLink() string {
+	if d.target == "zcode" && d.info.Cwd != "" {
+		return "zcode://workspace/open?path=" + url.QueryEscape(d.info.Cwd)
+	}
+	if d.sessionID != "" {
+		switch d.target {
+		case "hermes":
+			return "hermes://open/" + url.PathEscape(d.sessionID)
+		case "workbuddy":
+			return "workbuddy://chat/" + url.PathEscape(d.sessionID)
+		}
+	}
+	return ""
+}
+
 func (d *continueDraft) openSessionApp() bool {
 	switch d.target {
 	case "antigravity":
 		return openAntigravity() == nil
-	case "workbuddy":
-		return d.sessionID != "" && openTarget("workbuddy://chat/"+url.PathEscape(d.sessionID), true)
-	case "zcode":
-		return openTarget("zcode://workspace/open?path="+url.QueryEscape(d.info.Cwd), true)
 	case "cursor", "deepseek_harness", "qwen_work":
 		return openProjectApp(d.target, d.info.Cwd)
 	}
-	return false
+	link := d.sessionLink()
+	return link != "" && openAgentLink(link)
 }
 
 func (d *continueDraft) resumeCommand() string {
@@ -468,6 +502,13 @@ func (d *continueDraft) resumeCommand() string {
 		return ""
 	}
 	switch d.target {
+	case "hermes":
+		profile := "default"
+		dir := filepath.Dir(d.sessionPath)
+		if filepath.Base(filepath.Dir(dir)) == "profiles" {
+			profile = filepath.Base(dir)
+		}
+		return projectCommand(d.info.Cwd, "hermes --resume", d.sessionID, " --profile "+terminalQuote(profile))
 	case "gemini_cli":
 		return projectCommand(d.info.Cwd, "gemini --resume", d.sessionID, "")
 	case "opencode":
@@ -489,7 +530,7 @@ func openBotDraft(text string) (string, string) {
 	if link == "" {
 		return "", tr("请将续聊稿编辑为 1 到 1,000 个字符，再填入 Grok Bot。未截断或发送。")
 	}
-	if !openTarget(link, true) {
+	if !openAgentLink(link) {
 		return "", tr("无法打开 Grok Bot。请检查客户端，或选择 Grok 网页。")
 	}
 	return tr("已请求 Grok Bot 填入草稿。请检查默认机器人的输入框，尚未发送。"), ""
@@ -504,14 +545,20 @@ func claudeResumeCommand(cwd, source string, exported bool) string {
 	return projectCommand(cwd, "claude --resume", source, fork)
 }
 
-// 只有固定的程序和选项进入命令部分，项目路径、会话编号和文件名都按当前终端引用。
-func projectCommand(cwd, command, source, fork string) string {
+func terminalQuote(s string) string {
 	if runtime.GOOS == "windows" {
-		quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
-		return "Set-Location -LiteralPath " + quote(cwd) + " -ErrorAction Stop; if ($?) { " + command + " " + quote(source) + fork + " }"
+		return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 	}
-	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
-	return "cd -- " + quote(cwd) + " && " + command + " " + quote(source) + fork
+	return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
+}
+
+// 只有固定的程序和选项进入命令部分，项目路径、会话编号和文件名都按当前终端引用。
+func projectCommand(cwd, command, source, options string) string {
+	invoke := command + " " + terminalQuote(source) + options
+	if runtime.GOOS == "windows" {
+		return "Set-Location -LiteralPath " + terminalQuote(cwd) + " -ErrorAction Stop; if ($?) { " + invoke + " }"
+	}
+	return "cd -- " + terminalQuote(cwd) + " && " + invoke
 }
 
 func (m *model) checkClaude(d *continueDraft, cli string) {

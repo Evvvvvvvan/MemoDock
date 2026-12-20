@@ -12,6 +12,7 @@
 | [codex](platforms/codex.png) | ChatGPT 26.1212.42035 | icon-codex-light.png，等比缩至128px |
 | [chatgpt](platforms/chatgpt.png) | ChatGPT 26.1212.42035 | electron.icns |
 | [claude](platforms/claude.png) | Claude 19.39161.1 | electron.icns |
+| [hermes](platforms/hermes.png) | Hermes Agent 0.22.5（Nous Research） | Desktop内的icon.icns |
 | [grok_bot](platforms/grok_bot.png) | Grok Bot 1.3.0 | icon.icns |
 | [deepseek_harness](platforms/deepseek_harness.png) | DeepSeek Harness 0.3.0-rc.2 | icon.icns |
 

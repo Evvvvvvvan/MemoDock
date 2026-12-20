@@ -10,9 +10,9 @@
 
 <p align="center">
   English · <a href="README.zh-CN.md">简体中文</a> &nbsp; / &nbsp;
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-macos-arm64.zip">Mac app ZIP</a> ·
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-windows-x64.exe">Windows standalone EXE</a> ·
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-browser-extension.zip">Browser extension ZIP</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-macos-arm64.zip">Mac app ZIP</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-windows-x64.exe">Windows standalone EXE</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-browser-extension.zip">Browser extension ZIP</a> ·
   <a href="docs/guide.md">User guide</a> ·
   <a href="docs/mcp.md">MCP</a>
 </p>
@@ -21,7 +21,7 @@ You hit a usage limit in Antigravity halfway through a fix. You open the same fo
 
 **MemoDock keeps a searchable local archive of your AI conversations.** Review what Codex will see before you import the conversation, or pick a few messages and edit a draft for another assistant. Later, follow a saved decision or a screenshot back to the original discussion. Archiving and search are free and work offline without a MemoDock account or a model.
 
-**Imported a chat but can’t open it?** In 0.0.10, select the same conversation and project again. If the messages still match, MemoDock can repair missing model information in existing OpenCode and Qwen Work Flash sessions. [Find your chat](#where-to-continue-a-chat) · [Update from 0.0.2–0.0.9](docs/guide.md#update-memodock) or [install manually from 0.0.1](#get-started).
+**New in 0.0.11 · Continue a chat in either direction with Hermes.** Search for a phrase you remember from a Hermes session, then take that conversation to Codex. Or import a chat into Hermes and jump straight to the last question. [Find your chat](#where-to-continue-a-chat) · [Update from 0.0.2–0.0.10](docs/guide.md#update-memodock) or [install manually from 0.0.1](#get-started).
 
 ## From Antigravity to Codex
 
@@ -71,7 +71,7 @@ If a sync moves this chat out of view, you can keep working. Your edits, destina
 
 ## Where to continue a chat
 
-Open **Import &amp; continue → Import chat**. Choose from 11 local tools or switch to 15 web apps. Your archived conversation stays in MemoDock.
+Open **Import &amp; continue → Import chat**. Choose from 12 local tools or switch to 15 web apps. Your archived conversation stays in MemoDock.
 
 ![The local app grid with DeepSeek Harness selected, the Atlas project folder, Review messages and Import now.](docs/images/local-import-en.png)
 
@@ -80,6 +80,7 @@ Open **Import &amp; continue → Import chat**. Choose from 11 local tools or sw
 | Codex | Select the project and click **Import into Codex**. | Choose **Open in Codex**. |
 | DeepSeek Harness | Quit Harness, select the project and click **Import now**. | Click **Open app** and look for the MemoDock title in that workspace. The ZIP is optional. |
 | Claude Code | Quit Claude, choose the project and click **Import now**. | Check the **Code** tab. If you see **CLI only**, use **Copy resume command**. [Where it went](docs/guide.md#import-chat) |
+| Hermes | Initialize the active profile in Hermes, choose the project and click **Import now**. | Click **Open chat** or use **Copy resume command** in a terminal. |
 | Gemini CLI, OpenCode | Import to the original project folder. | Click **Copy resume command** and run it in a terminal with that CLI installed. The command includes the folder and session ID. |
 | Cursor | Open the folder in Cursor once and quit the app before importing. | Click **Open project** and look for the title in chat history. |
 | WorkBuddy | Use a local store with one identifiable account. | Click **Open chat**. If it doesn’t open, sign in to the same account and search by title. |
@@ -89,11 +90,17 @@ Open **Import &amp; continue → Import chat**. Choose from 11 local tools or sw
 | Grok Bot | Click **Fill Grok Bot** or shorten the draft first. | Check your primary Bot’s empty message box. Requires sign-in. Up to 1,000 characters, never sent automatically. |
 | 15 web apps | [Pair your extension](docs/guide.md#browser-extension) and choose **Fill web chat**. | Review the draft in the browser. The site may ask you to sign in or verify your identity. |
 
+**From Antigravity to Hermes.** Click **Open chat** even if the Hermes sidebar hasn’t refreshed. Check the title and the last question before you send your next message. [Profiles and recovery](docs/guide.md#hermes)
+
+![After saving to Hermes, copy the title, copy the resume command or open the chat](docs/images/hermes-import-en.png)
+
 **What does “Saved locally” mean?** MemoDock checked the saved messages. What the destination shows still depends on your account, workspace and app version. Here’s the Atlas chat after a WorkBuddy import. If the app doesn’t take you to the conversation, use **Copy title** to search its history.
 
 ![The WorkBuddy import shows the chat title and actions to open it, copy the title or locate the file](docs/images/workbuddy-import-en.png)
 
 ![Claude was already running. The status above Open Claude explains how to refresh the Code list.](docs/images/claude-import-en.png)
+
+**See a title but can’t open the chat?** For OpenCode or Qwen Work Flash, select a model in the project and import the same conversation to the same folder. If the messages match, MemoDock can repair missing model information.
 
 Grok Bot opens your primary Bot’s composer. Choose **Grok web** to switch to the browser and confirm there instead. You decide when to send.
 
@@ -111,7 +118,7 @@ Choose **Import to MemoDock → Sync now** to collect chats from enabled local a
 
 | Where your work lives | How to bring it in |
 | --- | --- |
-| A local coding agent | Sync session files from [11 local sources](docs/guide.md#local-sources). Turn scheduled sync on or off per source, or run it once. |
+| A local coding agent | Sync session files from [12 local sources](docs/guide.md#local-sources). Turn scheduled sync on or off per source, or run it once. |
 | A ChatGPT, Claude, DeepSeek or Gemini export | Drop a supported ZIP or JSON file into **Import to MemoDock**. You can also import a MemoDock conversation archive. [Check the formats](docs/guide.md#import-files). |
 | A chat open in your browser | Pair the Chrome or Edge extension. It captures messages available on the page across [15 web services](docs/guide.md#browser-extension). |
 | A requirements document or meeting notes | Preview a UTF-8 Markdown or plain text file, import it and link it to a project. |
@@ -146,18 +153,18 @@ For a decision you'll need again, click **Remember** and compare the suggested s
 
 ## Get started
 
-Download [MemoDock 0.0.10](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.10) without signing in. Pick one file below. GitHub’s **Source code** archives are for developers.
+Download [MemoDock 0.0.11](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.11) without signing in. Pick one file below. GitHub’s **Source code** archives are for developers.
 
 | Platform | Run without an installer | Other downloads |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | Extract the [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-macos-arm64.zip) and open `MemoDock.app`. | Open the [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-macos-arm64.dmg) and drag MemoDock to Applications. |
-| Windows x64 | Double-click the [standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-windows-x64.exe). It runs on its own. | Use the [installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-windows-x64-setup.exe) for a Start menu shortcut or extract the [portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-windows-x64.zip). |
+| macOS 14+ on Apple silicon | Extract the [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-macos-arm64.zip) and open `MemoDock.app`. | Open the [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-macos-arm64.dmg) and drag MemoDock to Applications. |
+| Windows x64 | Double-click the [standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-windows-x64.exe). It runs on its own. | Use the [installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-windows-x64-setup.exe) for a Start menu shortcut or extract the [portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-windows-x64.zip). |
 
-[Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/SHA256SUMS.txt) before opening it. The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch. Keep system protections enabled.
+[Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/SHA256SUMS.txt) before opening it. The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch. Keep system protections enabled.
 
 **Using 0.0.1?** It has no update button. [Back up your archive](docs/guide.md#backup-and-restore), save unfinished drafts and quit MemoDock. Install the current release once using the links above.
 
-**Using 0.0.2–0.0.9?** Open **Settings &amp; data → General → Check for updates**. On Mac, [back up your data](docs/guide.md#backup-and-restore) outside `MemoDock.app` first. If your data folder is inside the app, move it out before updating. In 0.0.3 and later, you’ll find the update controls under **Software update**. [First launch on Mac](docs/guide.md#install-the-desktop-app) · [Updates and rollback](docs/guide.md#update-memodock)
+**Using 0.0.2–0.0.10?** Open **Settings &amp; data → General → Check for updates**. On Mac, [back up your data](docs/guide.md#backup-and-restore) outside `MemoDock.app` first. If your data folder is inside the app, move it out before updating. In 0.0.3 and later, you’ll find the update controls under **Software update**. [First launch on Mac](docs/guide.md#install-the-desktop-app) · [Updates and rollback](docs/guide.md#update-memodock)
 
 The desktop app follows your system language. To switch between English and Simplified Chinese, choose a language in settings and restart MemoDock. Both platforms format supported math offline. You can read `$x^2$` as x² alongside shell variables like `$HOME` and prices like `$19`. Unrecognized formulas stay readable as source text.
 

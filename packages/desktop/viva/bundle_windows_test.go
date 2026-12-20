@@ -19,7 +19,7 @@ func TestWindowsEmbeddedResources(t *testing.T) {
 	if err := m.loadAssets(); err != nil {
 		t.Fatal(err)
 	}
-	if m.icons["memodock"].Width == 0 || len(m.windowIcon.RGBA) == 0 || m.icons["codex"].Width != 40 {
+	if m.icons["memodock"].Width == 0 || len(m.windowIcon.RGBA) == 0 || m.icons["codex"].Width != 40 || m.icons["hermes"].Width != 40 {
 		t.Fatal("单文件程序没有加载应用、托盘或平台图标")
 	}
 	for _, name := range []string{"Go-LICENSE", "Viva-LICENSE", "KaTeX-LICENSE", "SQLite-NOTICE.txt", "Zig-LICENSE", "MinGW-COPYING"} {

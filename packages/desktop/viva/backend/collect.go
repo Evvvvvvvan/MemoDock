@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-var LocalAgents = []string{"antigravity", "codex", "claude_code", "gemini_cli", "cursor", "opencode", "deepseek_harness", "workbuddy", "zcode", "qwen_work", "grok_bot"}
+var LocalAgents = []string{"antigravity", "codex", "claude_code", "gemini_cli", "cursor", "opencode", "deepseek_harness", "workbuddy", "zcode", "qwen_work", "hermes", "grok_bot"}
 
 func IsLocalAgent(id string) bool { return slices.Contains(LocalAgents, id) }
 
@@ -61,6 +61,7 @@ func collectRoots() (map[string][]string, error) {
 		"workbuddy":        {filepath.Join(home, ".workbuddy/projects")},
 		"zcode":            {filepath.Join(home, ".zcode/cli/db/db.sqlite")},
 		"qwen_work":        {filepath.Join(home, ".qwenworkcn"), filepath.Join(home, ".qwen")},
+		"hermes":           {hermesDatabase(home)},
 		"grok_bot":         {filepath.Join(home, ".grokbot/exports")},
 	}, nil
 }
@@ -80,7 +81,7 @@ func collectFiles(agent string, roots []string) ([]string, error) {
 		return nil, nil
 	}
 	switch agent {
-	case "zcode":
+	case "zcode", "hermes":
 		add(root)
 		return paths, nil
 	case "antigravity", "cursor":
@@ -174,6 +175,10 @@ func collectFiles(agent string, roots []string) ([]string, error) {
 	return paths, nil
 }
 
+func databaseAgent(agent string) bool {
+	return agent == "cursor" || agent == "zcode" || agent == "hermes"
+}
+
 func collectStat(agent, path string) (fs.FileInfo, float64, error) {
 	st, err := os.Stat(path)
 	if err != nil {
@@ -184,7 +189,7 @@ func collectStat(agent, path string) (fs.FileInfo, float64, error) {
 	switch agent {
 	case "antigravity":
 		other = filepath.Join(filepath.Dir(path), "transcript_full.jsonl")
-	case "cursor", "zcode":
+	case "cursor", "zcode", "hermes":
 		other = path + "-wal"
 	}
 	if other != "" {
@@ -225,7 +230,7 @@ func (s *Store) Detect() ([]M, error) {
 			}
 		}
 		files, scanErr := collectFiles(id, dirs)
-		db := id == "cursor" || id == "zcode"
+		db := databaseAgent(id)
 		count := 0
 		if db {
 			count = synced[id]
@@ -380,7 +385,7 @@ func (s *Store) collectOne(agent, path string, retry bool) (int, bool, bool, err
 		}
 	}
 	var inputs []M
-	if agent == "cursor" || agent == "zcode" {
+	if databaseAgent(agent) {
 		inputs, err = collectDatabase(agent, path, mtime)
 	} else {
 		input := &collectChat{path: path, id: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), agent: agent}
@@ -450,7 +455,7 @@ func (s *Store) collectOne(agent, path string, retry bool) (int, bool, bool, err
 			status = mediaSynced
 		}
 		bad := input["parseHadBadLines"] == true
-		if recheck && agent != "cursor" && agent != "zcode" {
+		if recheck && !databaseAgent(agent) {
 			if cwd := str(input["workspaceCwd"]); cwd != "" {
 				count, err = s.FillSourceWorkspace(agent, path, cwd)
 			}

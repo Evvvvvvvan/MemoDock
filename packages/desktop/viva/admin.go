@@ -364,6 +364,7 @@ var sourceNotes = map[string]string{
 	"workbuddy":        "读取本地项目中的 JSONL 会话。",
 	"zcode":            "只读查看本地 SQLite 会话库。",
 	"qwen_work":        "读取本地工作区中的历史会话。",
+	"hermes":           "只读同步当前 Hermes 配置中的会话正文、项目目录和内嵌图片。",
 	"grok_bot":         "读取本地导出的 JSON，每个文件对应一段会话。",
 }
 

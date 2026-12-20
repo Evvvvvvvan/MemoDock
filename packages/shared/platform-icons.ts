@@ -25,6 +25,7 @@ import deepseek_harness from './platforms/deepseek_harness.png';
 import workbuddy from './platforms/workbuddy.svg';
 import zcode from './platforms/zcode.png';
 import qwen_work from './platforms/qwen_work.png';
+import hermes from './platforms/hermes.png';
 import grok_bot from './platforms/grok_bot.png';
 
 export const platformIcons: Record<PlatformId, string> = {
@@ -53,6 +54,7 @@ export const platformIcons: Record<PlatformId, string> = {
   workbuddy,
   zcode,
   qwen_work,
+  hermes,
   grok_bot,
   custom: '',
 };

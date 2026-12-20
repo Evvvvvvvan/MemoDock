@@ -21,6 +21,9 @@ func setFixtureHome(t *testing.T, home string) {
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
 	t.Setenv("CODEX_HOME", "")
+	t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
+	t.Setenv("HERMES_HOME", "")
+	t.Setenv("HERMES_DATA_DIR_SUFFIX", "")
 }
 
 func writeCollectFixture(t *testing.T, path string, data []byte, stamp int64) {

@@ -503,7 +503,7 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
     }
   });
 
-  it('detects & collects all 11 local agents (incl. Antigravity transcript_full merge, DSH multi-frame zstd, WorkBuddy, ZCode, Qwen Work) with source_scan_cache empty-file skip', () => {
+  it('detects & collects all 12 local agents (incl. Antigravity transcript_full merge, DSH multi-frame zstd, WorkBuddy, ZCode, Qwen Work) with source_scan_cache empty-file skip', () => {
     const fixtureRoot = path.join(tmpRoot, 'agent-fixtures');
     const agDir1 = path.join(fixtureRoot, 'ag', 'conv-ag-1234', '.system_generated', 'logs');
     const agEmptyDir = path.join(fixtureRoot, 'ag', 'conv-ag-empty', '.system_generated', 'logs');
@@ -928,6 +928,23 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
     );
     fs.writeFileSync(path.join(qwenWorkDir, 'settings.json'), '{"theme":"light"}', 'utf-8');
 
+    const hermesDbPath = path.join(fixtureRoot, 'state.db');
+    const hermes = new DatabaseSync(hermesDbPath);
+    hermes.exec(`CREATE TABLE sessions(id TEXT PRIMARY KEY, source TEXT, title TEXT, cwd TEXT, model TEXT, started_at REAL, hidden INTEGER);
+      CREATE TABLE messages(id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, timestamp REAL, active INTEGER, compacted INTEGER, display_order INTEGER, display_kind TEXT, display_metadata TEXT, _compressed_summary INTEGER DEFAULT 0);
+      INSERT INTO sessions VALUES ('h1','cli','Hermes Atlas','/atlas','local',1765000000,0), ('h2','cli','Hidden','/atlas','local',1765000000,1);`);
+    const add = hermes.prepare('INSERT INTO messages(session_id,role,content,timestamp,active,compacted,display_order,display_kind,display_metadata) VALUES(?,?,?,1765000001,?,?,?,?,?)');
+    add.run('h1', 'user', 'Before compression', 0, 1, 1, null, null);
+    add.run('h1', 'assistant', 'Previous draft', 0, 1, 2, null, null);
+    add.run('h1', 'assistant', 'Atlas response', 1, 0, 2, null, null);
+    add.run('h1', 'tool', 'Tool output', 1, 0, 3, null, null);
+    add.run('h1', 'user', 'Superseded private text', 0, 1, 4, null, null);
+    add.run('h1', 'user', 'Private instruction', 1, 0, 4, 'hidden', null);
+    add.run('h1', 'user', 'Model only', 1, 0, 5, null, '{"model_only":true}');
+    add.run('h1', 'user', '\0json:[{"type":"text","text":"Atlas next"}]', 1, 0, 6, null, null);
+    add.run('h2', 'user', 'Hidden question', 1, 0, 1, null, null);
+    hermes.close();
+
     const grokBotDir = path.join(fixtureRoot, 'grok-export');
     fs.mkdirSync(grokBotDir);
     fs.writeFileSync(path.join(grokBotDir, 'chat.json'), JSON.stringify({
@@ -948,23 +965,29 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
       deepseekHarnessDir: path.join(fixtureRoot, 'dsh'),
       workbuddyDir: path.join(fixtureRoot, 'workbuddy'),
       zcodeDbPath,
+      hermesDbPath,
       qwenWorkDir: path.join(fixtureRoot, 'qwenwork'),
     };
 
     const store = new MemoDockStore(path.join(tmpRoot, 'collectors-store'));
     try {
-      // Pre-sync detection covers ALL 11 local agents
+      // Pre-sync detection covers ALL 12 local agents
       const preDetect = detectLocalAgents(store, { roots });
-      assert.equal(preDetect.length, 11, 'detectLocalAgents must return all 11 local agents');
+      assert.equal(preDetect.length, 12, 'detectLocalAgents must return all 12 local agents');
       for (const status of preDetect) {
         assert.equal(status.exists, true, `${status.agent} root should exist`);
         assert.ok(status.detectedFiles >= 1, `${status.agent} should detect files`);
         assert.equal(status.syncedConversations, 0);
       }
 
-      // First sync: 10 single-conv agents + 2 Cursor DBs = 12 synced conversations
+      // First sync: 11 single-conv agents + 2 Cursor DBs = 13 synced conversations
       const first = syncLocalAgents(store, { roots });
-      assert.equal(first.totalSynced, 12);
+      assert.equal(first.totalSynced, 13);
+      const fromHermes = store.search({ platform: 'hermes' });
+      assert.equal(fromHermes.total, 1);
+      const imported = store.getConversation(fromHermes.items[0].id);
+      assert.equal(imported.workspaceCwd, '/atlas');
+      assert.deepEqual(imported.messages.map(m => m.content), ['Before compression', 'Atlas response', 'Atlas next']);
       for (const item of first.results) {
         assert.equal(item.errors.length, 0, `${item.agent} had errors: ${item.errors.join('; ')}`);
         const expected = item.agent === 'cursor' ? 2 : 1;

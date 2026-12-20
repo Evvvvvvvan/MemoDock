@@ -28,6 +28,11 @@ func openRegisteredApp(target string) error {
 	return windows.ShellExecute(0, nil, uri, nil, nil, windows.SW_SHOWNORMAL)
 }
 
+// Viva 的网页入口不接受本机应用协议，交给 Windows 已登记的处理程序。
+func openAgentLink(link string) bool {
+	return openRegisteredApp(link) == nil
+}
+
 func openProjectApp(target, cwd string) bool {
 	switch target {
 	case "deepseek_harness":

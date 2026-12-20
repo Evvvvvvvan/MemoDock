@@ -1,3 +1,37 @@
+## MemoDock 0.0.11
+
+**[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-windows-x64.exe)**
+
+[Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-macos-arm64.dmg) · [Windows installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/SHA256SUMS.txt)
+
+**Take a conversation into Hermes or bring it back.** Sync the active Hermes profile, search for a line you remember and continue in another tool. To go the other way, choose **Import chat → Hermes**, check the project folder and messages, then click **Import now**.
+
+**Open chat** asks Hermes Desktop to jump to the saved session, even if its list is stale. For the CLI, copy the command to resume that session in the same project and profile. Nothing is sent automatically. [See the steps](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.11/docs/guide.md#hermes)
+
+Windows now sends the Hermes, WorkBuddy, ZCode and Grok Bot actions to their registered desktop apps. Links in messages still open only HTTP or HTTPS pages.
+
+[Browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-browser-extension.zip) · Update separately to 1.2.2 to see Hermes as a source. Local transfers work without the extension.
+
+**Updating from 0.0.2–0.0.10?** Choose **Settings &amp; data → General → Check for updates**. Version 0.0.1 needs a manual install. [Updates and rollback](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.11/docs/guide.md#update-memodock)
+
+The Windows executables are unsigned. The Mac app has an ad hoc signature and no Apple notarization. If macOS only warns about an unverified developer, verify the source and checksum first. If you trust this copy, try opening the app, then choose **System Settings → Privacy &amp; Security → Open Anyway** for MemoDock. Stop if the checksum differs or macOS reports damage or malware. [Apple’s instructions](https://support.apple.com/en-us/102445)
+
+**[Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-macos-arm64.zip) · [Windows单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-windows-x64.exe)**
+
+[Mac版DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-macos-arm64.dmg) · [Windows安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-windows-x64-setup.exe) · [Windows便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/SHA256SUMS.txt)
+
+**Hermes和其他工具之间可以双向续聊了。** 在「本地同步」里选Hermes，搜一句还记得的话，找到原文后可以交给其他工具。反过来，打开任意一段对话，选「导入会话 → Hermes」，核对项目和正文后点「一键导入」。
+
+即使Hermes侧栏还没刷新，也可以点「打开会话」跳到刚才的记录。命令行用户可以复制恢复命令，在同一项目和配置下继续。记忆坞不会帮你发送新消息。[查看步骤](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.11/docs/guide.zh-CN.md#hermes)
+
+Windows版通过系统登记的应用打开Hermes、WorkBuddy、ZCode和Grok Bot。聊天正文里的链接仍然只允许打开HTTP或HTTPS网页。
+
+[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-browser-extension.zip) · 单独更新到1.2.2后，扩展面板也能识别Hermes来源。只用本机工具时无需安装扩展。
+
+**从0.0.2至0.0.10升级**，打开「数据与设置 → 常规」，点「检查更新」。0.0.1需要手动安装。[升级与回退说明](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.11/docs/guide.zh-CN.md#在应用内升级)
+
+Windows程序未签名。Mac版采用临时签名，未经Apple公证。如果Mac只提示“无法验证开发者”，先核对下载来源和校验值。确认信任后，尝试打开一次记忆坞，再到「系统设置 → 隐私与安全性」找到MemoDock，点「仍要打开」。校验值不符、应用已损坏或系统提示有害时，请停止打开。[Apple官方说明](https://support.apple.com/zh-cn/102445)
+
 ## MemoDock 0.0.10
 
 **[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-windows-x64.exe)**

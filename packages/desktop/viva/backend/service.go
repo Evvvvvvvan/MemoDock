@@ -154,43 +154,32 @@ func firstPage(dir string, limit int) M {
 		ChatList       struct {
 			ID    string
 			Index int
+			Inset float32
 		}
 	}
-	offset := 0
-	data, e := os.ReadFile(filepath.Join(dir, "desktop-layout.json"))
-	if e == nil && json.Unmarshal(data, &resume) == nil && resume.ChatList.ID == "" && resume.ConversationID != "" && limit > 0 {
-		position, e := s.conversationPosition(resume.ConversationID)
-		if e != nil {
-			return nil
+	params := M{"window": limit}
+	selected := ""
+	if data, e := os.ReadFile(filepath.Join(dir, "desktop-layout.json")); e == nil && json.Unmarshal(data, &resume) == nil {
+		selected = resume.ConversationID
+		// 旧布局只有选中会话，首屏也要按完整顺序定位，不能把窗口内的首行当作列表开头。
+		if resume.ChatList.ID == "" {
+			params["anchor"] = selected
+		} else if resume.ChatList.Index != 0 || resume.ChatList.Inset > 0 {
+			params["anchor"], params["index"] = resume.ChatList.ID, resume.ChatList.Index
 		}
-		offset = max(0, position) / limit * limit
 	}
-	var list M
-	if resume.ChatList.ID != "" {
-		// 用户可以留在列表深处，同时阅读屏幕外选中的会话。
-		list, err = s.queryConversations(M{"window": limit, "anchor": resume.ChatList.ID, "index": resume.ChatList.Index}, true)
-		offset = integer(list["offset"])
-	} else {
-		list, err = s.Search(M{"limit": limit, "offset": offset})
-	}
+	list, err := s.queryConversations(params, true)
 	if err != nil {
 		return nil
 	}
-	items := maps(list["items"])
-	if len(items) == 0 {
+	ids := texts(list["ids"])
+	if len(ids) == 0 {
 		return nil
 	}
-	selected := str(items[0]["id"])
-	if slices.Contains(texts(list["ids"]), resume.ConversationID) {
-		selected = resume.ConversationID
+	// 用户可以留在列表深处，同时阅读屏幕外选中的会话。
+	if !slices.Contains(ids, selected) {
+		selected = ids[0]
 	}
-	for _, item := range items {
-		if item["id"] == resume.ConversationID {
-			selected = resume.ConversationID
-			break
-		}
-	}
-	list["offset"] = offset
 	conv, err := s.Conversation(selected)
 	if err != nil || conv == nil {
 		return nil

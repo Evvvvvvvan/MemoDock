@@ -37,11 +37,15 @@ func TestFirstPageResume(t *testing.T) {
 	assertPage := func(index int) {
 		t.Helper()
 		first := firstPage(dir, limit)
-		offset := index / limit * limit
+		offset := integer(first["offset"])
+		ids := texts(first["ids"])
 		items := maps(first["items"])
+		if len(ids) != len(rows) || ids[index] != rows[index]["id"] || offset < 0 || offset > index || offset+len(items) <= index {
+			t.Fatalf("首屏缺少完整顺序或未覆盖选中的会话 %d", index)
+		}
 		want := rows[offset:min(len(rows), offset+limit)]
-		if first["offset"] != offset || first["total"] != len(rows) || len(items) != len(want) {
-			t.Fatalf("恢复会话 %d 的页码或总数异常，偏移 %v，总数 %v，本页 %d 条", index, first["offset"], first["total"], len(items))
+		if first["total"] != len(rows) || len(items) != len(want) || len(items) != min(limit, len(rows)) {
+			t.Fatalf("恢复会话 %d 的范围或总数异常，偏移 %v，总数 %v，窗口 %d 条", index, first["offset"], first["total"], len(items))
 		}
 		for i, row := range want {
 			if items[i]["id"] != row["id"] {

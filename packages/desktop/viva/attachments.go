@@ -167,6 +167,7 @@ func (m *model) visibleThumbnails(first, last int) {
 	if first == m.thumbStart && last == m.thumbEnd {
 		return
 	}
+	down := first > m.thumbStart
 	m.thumbStart, m.thumbEnd = first, last
 	if first >= last {
 		m.queueThumbnails(nil)
@@ -200,8 +201,13 @@ func (m *model) visibleThumbnails(first, last int) {
 		m.thumbs[a.LocalPath] = gfx.Bitmap{}
 		work = append(work, a)
 	}
-	for i := first; i < last; i++ {
-		add(i)
+	// 优先解码刚进入视口的一端，快速滑动时减少在即将离屏的图片上等待。
+	for i := range last - first {
+		if down {
+			add(last - 1 - i)
+		} else {
+			add(first + i)
+		}
 	}
 	for i := 0; i < 8; i++ {
 		add(last + i)

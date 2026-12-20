@@ -70,10 +70,13 @@ func scrubMemory(text string, opt M, project string, files []string) (string, ma
 }
 
 func memoryClip(text string, limit int) string {
+	return clipMemoryWithMarker(text, limit, "\n…（中间已截断）…\n")
+}
+
+func clipMemoryWithMarker(text string, limit int, marker string) string {
 	if memoryLen(text) <= limit {
 		return text
 	}
-	const marker = "\n…（中间已截断）…\n"
 	left := limit - memoryLen(marker)
 	if left <= 0 {
 		return "…"
@@ -124,10 +127,25 @@ func composeMemory(project string, items []M, req M) M {
 		}
 		return v
 	}
+	// 只翻译交接稿的固定说明、分组和出处，不对原文、摘要和手写稿做字符串替换。
+	english := truth(req["english"])
+	labels := memoryLabels
+	title, note, goalLabel := "项目接力 · ", "以下是之前的讨论。请以这次的要求为准，先核对当前代码和测试结果。", "目标　"
+	thinking, filesLabel, separator := "思考过程　", "附件　", "、"
+	heading, citation, cut := "【%s】", "[%s · %s · %s · %s · 第%d条]", "\n…（中间已截断）…\n"
+	if english {
+		title, note, goalLabel = "Project handoff · ", "Use these excerpts as background. Follow the current request and check the code and test results first.", "Goal · "
+		thinking, filesLabel, separator = "Reasoning · ", "Files · ", ", "
+		heading, citation, cut = "[%s]", "[%s · %s · %s · %s · #%d]", "\n… [excerpt] …\n"
+		labels = map[string]string{
+			"decision": "Decision", "verified": "Verified", "pending": "To verify", "next": "Next step",
+			"fact": "Fact", "rule": "Rule", "skill": "Steps", "note": "Unverified excerpt",
+		}
+	}
 	origins := map[int]string{}
-	lines := []string{"项目接力 · " + clean(filepath.Base(project)), "历史摘录仅供参考。先核对当前代码和验证结果，再按本次要求继续。"}
+	lines := []string{title + clean(filepath.Base(project)), note}
 	if goal := strings.TrimSpace(str(req["goal"])); goal != "" {
-		lines = append(lines, "目标　"+clean(goal))
+		lines = append(lines, goalLabel+clean(goal))
 	}
 	if truth(opt["paths"]) {
 		lines = append(lines, clean(project))
@@ -146,22 +164,22 @@ func composeMemory(project string, items []M, req M) M {
 			continue
 		}
 		sort.SliceStable(group, func(i, j int) bool { return str(group[i]["createdAt"]) < str(group[j]["createdAt"]) })
-		label := memoryLabels[k]
-		if k == "note" {
+		label := labels[k]
+		if !english && k == "note" {
 			label = "历史发言 · 未核实"
 		}
-		lines = append(lines, "", "【"+label+"】")
+		lines = append(lines, "", fmt.Sprintf(heading, label))
 		for _, e := range group {
 			source := obj(e["source"])
 			parts := []string{memoryBody(e)}
 			if v := str(e["thinking"]); v != "" {
 				counts["thinking"]++
 				if truth(opt["thinking"]) {
-					parts = append(parts, "思考过程　"+v)
+					parts = append(parts, thinking+v)
 				}
 			}
 			if f := texts(e["files"]); truth(opt["files"]) && len(f) > 0 {
-				parts = append(parts, "附件　"+strings.Join(f, "、"))
+				parts = append(parts, filesLabel+strings.Join(f, separator))
 			}
 			if u := str(source["url"]); u != "" {
 				if truth(opt["links"]) {
@@ -177,9 +195,16 @@ func composeMemory(project string, items []M, req M) M {
 			if opt == nil || truth(opt["sources"]) {
 				origins[len(lines)] = str(e["stamp"])
 				id := str(e["conversationId"])
-				lines = append(lines, fmt.Sprintf("[%s · %s · %s · %s · 第%d条]", platformName(str(source["platform"])), roleName(str(e["role"])), memoryTime(str(e["createdAt"]), "2006/1/2"), id[max(0, len(id)-7):], integer(e["seq"])+1))
+				role, date := roleName(str(e["role"])), memoryTime(str(e["createdAt"]), "2006/1/2")
+				if english {
+					role = map[string]string{"用户": "User", "助手": "Assistant", "系统": "System"}[role]
+					if date == "时间未知" {
+						date = "Unknown date"
+					}
+				}
+				lines = append(lines, fmt.Sprintf(citation, platformName(str(source["platform"])), role, date, id[max(0, len(id)-7):], integer(e["seq"])+1))
 			}
-			lines = append(lines, "> "+strings.ReplaceAll(memoryClip(body, budget), "\n", "\n> "))
+			lines = append(lines, "> "+strings.ReplaceAll(clipMemoryWithMarker(body, budget, cut), "\n", "\n> "))
 		}
 	}
 	v := strings.Join(lines, "\n")

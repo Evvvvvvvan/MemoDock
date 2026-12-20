@@ -159,7 +159,7 @@ export function createMcpWithSync(
   // 3. Cross-platform full-text conversation search
   server.tool(
     'search_conversations',
-    '在MemoDock本地统一记忆库中全文检索跨平台AI对话（支持15个网页端ChatGPT/Claude/Gemini/DeepSeek/Kimi/豆包/通义千问/腾讯元宝/Grok/Perplexity/Google AI Studio/Poe/扣子Coze/智谱清言/Google AI Mode，及11个本地Agent：Antigravity/Codex/Claude Code/Gemini CLI/Cursor/OpenCode/DeepSeek Harness/WorkBuddy/ZCode/千问办公/Grok Bot本地导出）',
+    '按关键词搜索记忆坞中已归档的对话。支持15个网页AI和12个本地来源，包括Codex、Claude Code、Hermes、Antigravity和Grok Bot导出文件。',
     {
       query: z.string().describe('中英文搜索关键词，如“慢SQL”“工时报表”“Auth0登录”'),
       platform: z
@@ -324,7 +324,7 @@ export function createMcpWithSync(
   // 8. Trigger local agent incremental sync & get memory stats
   server.tool(
     'sync_and_stats',
-    '立即增量同步本机11个Agent会话(Antigravity/Codex/Claude Code/Gemini CLI/Cursor/OpenCode/DeepSeek Harness/WorkBuddy/ZCode/千问办公/Grok Bot本地导出)，并返回MemoDock统一记忆库统计',
+    '同步已启用的本地来源并返回归档统计。支持Antigravity、Codex、Claude Code、Gemini CLI、Cursor、OpenCode、DeepSeek Harness、WorkBuddy、ZCode、千问办公、Hermes及Grok Bot导出文件。只查统计时将runSync设为false。',
     {
       runSync: z.boolean().optional().default(true).describe('是否执行增量同步'),
     },

@@ -12,21 +12,21 @@
 
 ## 安装桌面应用
 
-打开[MemoDock 0.0.11](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.11)，按系统选一个文件。下载地址已公开，无需登录GitHub。
+打开[MemoDock 0.0.12](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.12)，按系统选一个文件。下载地址已公开，无需登录GitHub。
 
-**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.11。以后可以[在应用内升级](#在应用内升级)。
+**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.12。以后可以[在应用内升级](#在应用内升级)。
 
 | 系统 | 免安装 | 其他下载 |
 | --- | --- | --- |
-| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-macos-arm64.dmg) |
-| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-windows-x64.zip) |
+| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-macos-arm64.dmg) |
+| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-windows-x64.zip) |
 
 GitHub自动生成的 **Source code** 只包含源码，想直接运行应用，请选上表里的文件。
 
-**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
+**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
 
-- macOS终端用 `shasum -a 256 MemoDock-0.0.11-macos-arm64.zip`
-- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.11-windows-x64.exe).Hash`
+- macOS终端用 `shasum -a 256 MemoDock-0.0.12-macos-arm64.zip`
+- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.12-windows-x64.exe).Hash`
 
 Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即使校验值一致，系统也可能拦截首次启动。请保持安全防护开启。
 
@@ -40,7 +40,7 @@ Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即�
 
 首次启动时，记忆坞会自动读取支持的本地历史。如果只想试样例，避免收录个人对话，可以使用没有个人历史的独立系统账号。单独更改归档目录不会改变读取来源。
 
-在「数据与设置 → 常规」确认版本号是 `0.0.11`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
+在「数据与设置 → 常规」确认版本号是 `0.0.12`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
 
 桌面端默认跟随系统首选语言，也可以指定简体中文或英文，重启后生效。程序位置有变动时，请核对[Stdio客户端配置](mcp.md)里的启动路径。
 
@@ -116,7 +116,7 @@ Grok Bot支持两种结构。一种用 `id`、`title`、`messages[{role,content}
 
 ## 浏览器扩展
 
-下载[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-browser-extension.zip)，解压到准备长期保留的文件夹，确认里面有 `manifest.json`。Chrome和Edge需为116或更高版本。扩展跟随浏览器语言，支持英文和简体中文。对话原文和导出的内容保持原样。
+下载[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-browser-extension.zip)，解压到准备长期保留的文件夹，确认里面有 `manifest.json`。Chrome和Edge需为116或更高版本。扩展跟随浏览器语言，支持英文和简体中文。对话原文和导出的内容保持原样。
 
 如果你想从源码构建，可以在仓库根目录用Node.js 24运行以下命令。
 
@@ -268,7 +268,7 @@ macOS版会在 `/Applications` 下的ChatGPT或Codex应用中找兼容的可执�
 **桌面草稿和网页草稿**
 
 - **Grok Bot** 需要登录并设置默认机器人。点「填入Grok Bot」，通过[官方链接](https://docs.grok.com/grok-bot/deep-links)把最多1,000字符交给客户端。已有草稿时请自行处理。内容过长可以点「编辑短稿」。要切换到网站，先选「Grok网页」，再单独确认填入。
-- **网页AI** 请在默认浏览器[安装并配对扩展](#浏览器扩展)。升级桌面端后也请更新扩展至1.2.2或更高版本。点「填入网页」，让新标签保留在前台。扩展会等输入框就绪，再核对草稿是否完整保留。网站要求登录、验证身份或限制访问时，先在网站上处理。没收到确认时请先检查是否已有草稿，避免重复粘贴。
+- **网页AI** 请在默认浏览器[安装并配对扩展](#浏览器扩展)。扩展需要单独更新，本页提供的是1.2.3版。点「填入网页」，让新标签保留在前台。扩展会等输入框就绪，再核对草稿是否完整保留。网站要求登录、验证身份或限制访问时，先在网站上处理。没收到确认时请先检查是否已有草稿，避免重复粘贴。
 
 这两种操作只填入一份待发送的草稿。客户端或网站在填入时就能读取内容，发送前请再核对一次。云端不会因此新增一段逐轮历史。
 

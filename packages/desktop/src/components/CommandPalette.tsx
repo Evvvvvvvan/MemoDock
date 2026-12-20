@@ -92,7 +92,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'cmd-sync',
         group: 'command',
         title: '立即同步本地Agent会话',
-        subtitle: '增量扫描Antigravity、Codex、Claude Code、DeepSeek Harness、Cursor等11个本地工具',
+        subtitle: '同步已启用来源中新增或更新的对话',
         icon: <RefreshCw size={15} />,
         run: () => {
           onSyncAgents();
@@ -169,7 +169,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'cmd-agents',
         group: 'command',
         title: '前往本地Agent同步中心',
-        subtitle: '查看11个本地工具检测路径、开关与单工具同步状态',
+        subtitle: '查看12个本地来源的路径和同步状态，选择要同步的工具',
         icon: <Cpu size={15} />,
         run: () => {
           onNavigate('agents');

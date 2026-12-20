@@ -70,7 +70,7 @@ const CAPABILITY_LABELS: Record<string, string> = {
   losslessBackupExport: '无损含附件ZIP与热备份恢复',
   thinkingIndexing: '深度思考链保留与检索',
   pairingSecurity: 'Host防重绑定与6位配对鉴权',
-  localAgents: '11个本地Agent采集',
+  localAgents: '12个本地来源的采集情况',
   webPlatforms: '15大网页AI采集',
   losslessZipExport: '无损含附件ZIP导出',
   hotBackupRestore: '热备份与一键恢复',
@@ -104,7 +104,7 @@ function formatCapabilityLabel(key: string): string {
   if (/mcp/i.test(key)) return 'MCP跨AI互通';
   if (/backup/i.test(key)) return '热备份与恢复';
   if (/export|zip/i.test(key)) return '无损ZIP导出';
-  if (/agent/i.test(key)) return '11个本地Agent同步';
+  if (/agent/i.test(key)) return '12个本地来源的同步状态';
   if (/search|fts/i.test(key)) return '全文与思考链检索';
   if (/attach/i.test(key)) return '本地附件归档';
   if (/sync/i.test(key)) return '多端实时同步';

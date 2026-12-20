@@ -168,7 +168,7 @@ jobs:
             'TestDesktopListWindow', 'TestFirstPageResume',
             'TestCodexStream', 'TestCollectCodexActiveHistory', 'TestCollectMediaCodexArchive',
             'TestDraftSourceBoundaries', 'TestDesktopAttachmentSearch', 'TestRelayRecoveredDraftFiles',
-            'TestDraftMasksBeforeClipping', 'TestDraftLanguagePreservesConversation',
+            'TestDraftMasksBeforeClipping', 'TestDraftLanguagePreservesConversation', 'TestProjectHandoffLanguage',
             'TestNativeImport', 'TestNativeImportStores', 'TestNativeImportClientHistory', 'TestNativeImportTransaction', 'TestClaudeDesktopImport',
             'TestNativeAntigravity', 'TestWebHandoff',
             'TestHermesHistory', 'TestHermesImport', 'TestHermesProfileOwner', 'TestHermesIndexCompatibility', 'TestHermesImportRollback'

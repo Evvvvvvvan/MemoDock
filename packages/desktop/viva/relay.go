@@ -589,7 +589,7 @@ func (m *model) relayCompose(debounce bool) {
 	}
 	run := func() {
 		r.composeDelay = nil
-		req := map[string]any{"type": "compose", "project": r.project, "stamps": r.selected, "goal": r.goal, "privacy": r.privacy}
+		req := map[string]any{"type": "compose", "project": r.project, "stamps": r.selected, "goal": r.goal, "privacy": r.privacy, "english": useEnglish.Load()}
 		if r.manual {
 			req["draft"] = r.draft
 			req["draftFiles"] = r.draftFiles

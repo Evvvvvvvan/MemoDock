@@ -1,3 +1,33 @@
+## MemoDock 0.0.12
+
+**[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-windows-x64.exe)**
+
+[Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-macos-arm64.dmg) · [Windows installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/SHA256SUMS.txt)
+
+**Project handoffs now follow your language setting.** With the English interface, MemoDock writes the headings, labels and source references in English. It leaves quotes and your own writing in their original language.
+
+**Try the [Atlas walkthrough](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.12/README.md#find-a-chat-by-its-attachment).** Find a test file, jump to the message that mentioned it and see the same conversation open in Hermes. [Compare the handoff with confirmed memory](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.12/README.md#come-back-two-weeks-later) to see why a planned test still needs a result.
+
+[Browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-browser-extension.zip) · Version 1.2.3 clarifies what the extension saves and how to search while the desktop app is offline. Local agents work without the extension. The MCP tool descriptions now count Hermes among the 12 local sources.
+
+**Updating from 0.0.2–0.0.11?** Choose **Settings &amp; data → General → Check for updates**. Version 0.0.1 needs a manual install. [Updates and rollback](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.12/docs/guide.md#update-memodock)
+
+The Windows executables are unsigned. The Mac app has an ad hoc signature and no Apple notarization. If macOS only warns about an unverified developer, verify the source and checksum first. If you trust this copy, try opening the app, then choose **System Settings → Privacy &amp; Security → Open Anyway** for MemoDock. Stop if the checksum differs or macOS reports damage or malware. [Apple’s instructions](https://support.apple.com/en-us/102445)
+
+**[Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-macos-arm64.zip) · [Windows单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-windows-x64.exe)**
+
+[Mac版DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-macos-arm64.dmg) · [Windows安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-windows-x64-setup.exe) · [Windows便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/SHA256SUMS.txt)
+
+**项目交接稿的标题、标记和出处跟随界面语言。** 选英文后，这些说明会用英文。引用的原话和手写内容保留原来的语言。
+
+**用[Atlas示例](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.12/README.zh-CN.md#从附件找回当时的对话)试一遍。** 从测试文件找到当时的提问，看看同一段问答导入Hermes后是什么样。再对照[项目交接稿和已确认记忆](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.12/README.zh-CN.md#过两周再回来分清哪些已决定哪些还没测)，分清哪些事已经定了，哪一步还没测。
+
+[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-browser-extension.zip) · 1.2.3版说明了哪些网页对话会存到本机，断开桌面端后还能搜到什么。只用本机工具时无需安装扩展。MCP工具说明也已把Hermes计入12个本地来源。
+
+**从0.0.2至0.0.11升级**，打开「数据与设置 → 常规」，点「检查更新」。0.0.1需要手动安装。[升级与回退说明](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.12/docs/guide.zh-CN.md#在应用内升级)
+
+Windows程序未签名。Mac版采用临时签名，未经Apple公证。如果Mac只提示“无法验证开发者”，先核对下载来源和校验值。确认信任后，尝试打开一次记忆坞，再到「系统设置 → 隐私与安全性」找到MemoDock，点「仍要打开」。校验值不符、应用已损坏或系统提示有害时，请停止打开。[Apple官方说明](https://support.apple.com/zh-cn/102445)
+
 ## MemoDock 0.0.11
 
 **[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.11/MemoDock-0.0.11-windows-x64.exe)**

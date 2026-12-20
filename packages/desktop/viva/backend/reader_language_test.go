@@ -19,6 +19,35 @@ func TestDraftLanguagePreservesConversation(t *testing.T) {
 	}
 }
 
+func TestProjectHandoffLanguage(t *testing.T) {
+	const text = "用户 · 已决定 · [Decision]"
+	entries := []M{
+		{"stamp": "a", "kind": "decision", "role": "user", "seq": 2, "content": text, "source": M{"platform": "codex"}},
+		{"stamp": "b", "kind": "pending", "role": "assistant", "seq": 3, "content": "Check the map.", "source": M{"platform": "hermes"}},
+	}
+	for _, english := range []bool{false, true} {
+		req := M{"type": "compose", "english": english, "goal": "Atlas", "privacy": M{"sources": true}}
+		out := composeMemory("/Projects/Atlas", entries, req)
+		v := str(out["value"])
+		want := []string{"项目接力 · Atlas", "【已决定】", "【待验证】", "Codex · 用户", "第3条", "Hermes · 助手"}
+		if english {
+			want = []string{"Project handoff · Atlas", "[Decision]", "[To verify]", "Codex · User", "#3", "Hermes · Assistant"}
+		}
+		for _, label := range append(want, text, "Check the map.") {
+			if !strings.Contains(v, label) {
+				t.Fatalf("交接说明或原文缺失 %q", label)
+			}
+		}
+		if v != strings.Join(texts(out["lines"]), "\n") || len(out["origins"].(map[int]string)) != 2 {
+			t.Fatal("复制稿与预览或原文定位不符")
+		}
+		req["draft"] = text
+		if got := composeMemory("/Projects/Atlas", entries, req); got["value"] != text {
+			t.Fatal("界面语言不能改写手写稿")
+		}
+	}
+}
+
 func TestDraftMasksBeforeClipping(t *testing.T) {
 	body := "问题 password=" + strings.Repeat("dummy", 950) + " 结尾"
 	c := M{"title": "token=demo-title", "platform": "custom", "url": "https://invalid.example/?token=demo-url", "messages": []M{{"role": "user", "content": body}}}

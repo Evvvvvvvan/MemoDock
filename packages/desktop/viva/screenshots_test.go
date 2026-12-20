@@ -136,6 +136,15 @@ func TestHandoffScreens(t *testing.T) {
 					}
 				}
 				if out := os.Getenv("MEMODOCK_DOC_IMAGES"); out != "" {
+					// 英文长说明会把最后一轮问答推到滚动区下方，配图需要完整展示这轮对话。
+					if code == "en" && (name == "handoff" || name == "local-import" || name == "web-import") {
+						check(session.Resize(1220, 784))
+						paint()
+						defer func() {
+							check(session.Resize(1220, 716))
+							paint()
+						}()
+					}
 					check(session.Screenshot(filepath.Join(out, name+"-"+code+".png")))
 				}
 			}

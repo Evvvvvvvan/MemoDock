@@ -456,7 +456,7 @@ func (m *model) relayDraft() {
 						}
 					} else if i == 0 {
 						ui.Wrap(line).FillWidth().Bold().FontSize(16).LineHeight(23)
-					} else if strings.HasPrefix(line, "【") {
+					} else if strings.HasPrefix(line, "【") || strings.HasPrefix(line, "[") {
 						ui.Wrap(line).FillWidth().Bold().FontSize(14).PadTop(6)
 					} else {
 						ui.Wrap(line).FillWidth().LineHeight(22).FontSize(14)

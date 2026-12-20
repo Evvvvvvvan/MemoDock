@@ -1357,7 +1357,67 @@ chrome.contextMenus?.onClicked.addListener((info, tab) => {
   }
 });
 
-chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+async function receiveHandoff(tabId: number, port: number, id: string, landing: string): Promise<void> {
+  const settings = await getSettings();
+  if (port !== settings.port || !settings.authToken) return;
+  async function exchange(action: string, options: Record<string, string> = {}) {
+    const response = await fetchWithTimeout(`${apiBase(port)}/api/handoff`, {
+      method: 'POST',
+      headers: buildDesktopHeaders(settings.authToken, { 'Content-Type': 'application/json' }),
+      redirect: 'error',
+      cache: 'no-store',
+      body: JSON.stringify({ id, action, ...options }),
+    });
+    if (!response.ok) throw new Error('Handoff expired');
+    return response.json() as Promise<{ target: PlatformId; url: string; text: string }>;
+  }
+
+  const { target, url } = await exchange('prepare');
+  const destination = new URL(url);
+  let status = 'missing';
+  try {
+    if (destination.protocol !== 'https:' || (await chrome.tabs.get(tabId)).url !== landing) {
+      status = 'wrongPage';
+      return;
+    }
+    await chrome.tabs.update(tabId, { url });
+    // 只等新打开的标签加载；先确认页面与空输入框，再从本机领取一次正文。
+    const message = { type: 'WEB_HANDOFF', target, origin: destination.origin } as const;
+    for (let i = 0; i < 75; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      const current = (await chrome.tabs.get(tabId)).url;
+      if (!current || current === landing) continue;
+      if (new URL(current).origin !== destination.origin) {
+        status = 'wrongPage';
+        break;
+      }
+      const state = await chrome.tabs.sendMessage(tabId, message).catch(() => 'missing');
+      if (!state || state === 'missing') continue;
+      if (state !== 'ready') {
+        status = state === 'occupied' || state === 'wrongPage' ? state : 'rejected';
+        break;
+      }
+      const claim = await exchange('take', { target });
+      status = 'rejected';
+      if (claim.target !== target || !claim.text) break;
+      const after = await chrome.tabs.sendMessage(tabId, { ...message, text: claim.text });
+      if (typeof after === 'string' && ['filled', 'occupied', 'wrongPage', 'truncated', 'missing'].includes(after)) status = after;
+      break;
+    }
+  } finally {
+    await exchange('finish', { status });
+  }
+}
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.status === 'complete' && tab.url) {
+    const handoff = /^http:\/\/127\.0\.0\.1:(\d{1,5})\/handoff#([a-f0-9-]{36})$/.exec(tab.url);
+    if (handoff) {
+      void receiveHandoff(tabId, Number(handoff[1]), handoff[2], tab.url).catch(() => {
+        // 原标签已关闭或配对已失效，桌面端会回收过期交接。
+      });
+    }
+  }
   if (changeInfo.url) {
     chrome.tabs
       .sendMessage(tabId, { type: 'URL_CHANGED', url: changeInfo.url } as ContentRequest)

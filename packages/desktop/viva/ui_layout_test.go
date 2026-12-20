@@ -1,0 +1,123 @@
+package main
+
+import (
+	"fmt"
+	"runtime"
+	"strings"
+	"testing"
+
+	"memodock/desktop/backend"
+
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
+)
+
+// 点击区存在并不说明文字完整。按平台实际字重核对操作文字，滚出视口的正文和文件名允许省略。
+func TestDesktopLayoutBounds(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer useEnglish.Store(useEnglish.Load())
+	for _, english := range []bool{false, true} {
+		useEnglish.Store(english)
+		for _, size := range []struct {
+			w, h int
+			side float32
+		}{{980, 610, 184}, {1090, 670, 300}, {1240, 790, 216}, {1440, 900, 248}} {
+			t.Run(fmt.Sprintf("%t-%d", english, size.w), func(t *testing.T) {
+				m := relayFixture(t)
+				m.icons = map[string]gfx.Bitmap{}
+				m.loadSymbols()
+				m.sidebarSplit.Pos = size.side
+				m.listSplit.Pos = 262
+				m.palette = ui.LightTheme()
+				m.stats.TotalConversations = 248
+				m.selected = "atlas"
+				m.rows = []summary{{ID: "atlas", Title: strings.Repeat("Atlas · Offline map ", 10), Platform: "codex", MessageCount: 972}}
+				m.total = 1
+				m.reader = detail{summary: m.rows[0], Messages: []message{{ID: "1", Role: "user", Content: "Atlas"}}}
+				m.prepareReaderDetails()
+				page := ui.NewPage(ui.PageConfig{View: m.page, Theme: &m.palette})
+				c := new(gfx.Canvas)
+				c.SetTextEngine(app.PlatformTextEngine())
+				c.SetPixelScale(2)
+				driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: size.w, Height: size.h, Invalidator: &m.wake}), c)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer driver.Close()
+				check := func(want ...string) {
+					t.Helper()
+					if err := driver.Paint(); err != nil {
+						t.Fatal(err)
+					}
+					snap := driver.Snapshot()
+					for _, label := range want {
+						found := false
+						for _, line := range snap.Texts {
+							if line.Value != label {
+								continue
+							}
+							found = true
+							l, r := line.Bounds.X, line.Bounds.X+c.TextWidthWeight(label, line.Style.Size, line.Style.Weight)
+							if l < -0.1 || r > float32(size.w)+.1 || line.HasClip && (l < line.ClipOf.X-.1 || r > line.ClipOf.Right()+.1) {
+								t.Errorf("文字被裁切 %q %.2f..%.2f, %+v", label, l, r, line.ClipOf)
+							}
+						}
+						if !found {
+							t.Errorf("文字缺失或被省略 %q", label)
+						}
+					}
+				}
+				heading := tr("项目动态")
+				if english && float32(size.w)-size.side < 980 {
+					heading = tr("动态")
+				}
+				check(heading, fmt.Sprintf(tr("%d 段对话"), 1))
+				m.pane = "import"
+				check(tr("本地文档"), tr("管理来源"))
+				m.pane = ""
+				m.starred = true
+				check(tr("记忆坞"), tr("我的收藏"), tr("导入与续聊"))
+				m.reading.panel = "continue"
+				d := &continueDraft{transferState: transferState{tab: "导入会话", target: "deepseek_harness", info: transferInfo{Count: 972, Turns: 133, Masked: 19, Cwd: "/Atlas", Codex: true}}}
+				m.reading.draft = d
+				for _, cat := range []string{"agent", "web"} {
+					var labels []string
+					for _, p := range backend.Platforms() {
+						if p["category"] == cat {
+							labels = append(labels, tr(p["name"].(string)))
+						}
+					}
+					if cat == "agent" {
+						labels = append(labels, tr("一键导入"), tr("保存 ZIP…"))
+					} else {
+						d.chooseTarget("chatgpt")
+						labels = append(labels, tr("填入网页"))
+					}
+					check(labels...)
+					hits := map[string]gfx.Rect{}
+					for _, hit := range driver.Snapshot().Hits {
+						if hit.IsLabel || hit.Backdrop || !strings.HasPrefix(hit.Label, tr("导入目标 · ")) {
+							continue
+						}
+						b := hit.Bounds
+						if b.Width <= 0 || b.Height <= 0 || b.X < 0 || b.Right() > float32(size.w)+.1 {
+							t.Error("目标不可操作", hit.Label)
+						}
+						for other, r := range hits {
+							if min(r.Right(), b.Right()) > max(r.X, b.X)+.1 && min(r.Y+r.Height, b.Y+b.Height) > max(r.Y, b.Y)+.1 {
+								t.Error("目标重叠", other, hit.Label)
+							}
+						}
+						hits[hit.Label] = b
+					}
+					if len(hits) != map[string]int{"agent": 11, "web": 15}[cat] {
+						t.Error("导入目标数量不符", cat, len(hits))
+					}
+				}
+			})
+		}
+	}
+}

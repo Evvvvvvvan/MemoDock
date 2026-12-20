@@ -511,6 +511,10 @@ func (c *collectChat) claude(data []byte) {
 		ts := str(row["timestamp"])
 		c.stamp(ts)
 		role := str(row["type"])
+		if c.agent == "workbuddy" && role == "message" {
+			role = str(row["role"])
+			row["message"] = M{"id": row["id"], "content": row["content"]}
+		}
 		switch role {
 		case "custom-title":
 			c.title = pickText(strings.TrimSpace(str(row["customTitle"])), c.title)
@@ -545,7 +549,7 @@ func (c *collectChat) claude(data []byte) {
 				}
 				continue
 			}
-			if b["type"] != "text" {
+			if b["type"] != "text" && !(c.agent == "workbuddy" && (b["type"] == "input_text" || b["type"] == "output_text")) {
 				continue
 			}
 			text := strings.TrimSpace(str(b["text"]))

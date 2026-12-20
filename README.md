@@ -10,8 +10,9 @@
 
 <p align="center">
   English · <a href="README.zh-CN.md">简体中文</a> &nbsp; / &nbsp;
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-macos-arm64.zip">Mac app ZIP</a> ·
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-windows-x64.exe">Windows standalone EXE</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-macos-arm64.zip">Mac app ZIP</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64.exe">Windows standalone EXE</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-browser-extension.zip">Browser extension ZIP</a> ·
   <a href="docs/guide.md">User guide</a> ·
   <a href="docs/mcp.md">MCP</a>
 </p>
@@ -20,7 +21,7 @@ You hit a usage limit in Antigravity halfway through a fix. You open the same fo
 
 **MemoDock keeps a searchable local archive of your AI conversations.** Review what Codex will see before you import the conversation, or pick a few messages and edit a draft for another assistant. Later, follow a saved decision or a screenshot back to the original discussion. Archiving and search are free and work offline without a MemoDock account or a model.
 
-**New in 0.0.7** · The [attachment list](docs/guide.md#search-and-attachments) shows the full text of each action, even in a narrow window. [Update from 0.0.2–0.0.6](docs/guide.md#update-memodock) or [install manually from 0.0.1](#get-started).
+**New in 0.0.8** · Move a whole chat into DeepSeek Harness or Claude Code without juggling files. [Compare destinations](#where-to-continue-a-chat) · [Update from 0.0.2–0.0.7](docs/guide.md#update-memodock) or [install manually from 0.0.1](#get-started).
 
 ## From Antigravity to Codex
 
@@ -36,7 +37,7 @@ In this example, Atlas should show the last saved route when a train loses signa
 
 ![Read-only review of the four numbered Atlas messages, from losing signal in the tunnel to testing what happens on reconnect](docs/images/review-en.png)
 
-Choose **Back to import → Import into Codex…** and confirm. MemoDock checks the saved history. Importing the same chat with unchanged text into the same project reuses a matching thread. Click **Open in Codex** when you're ready. You send the next message yourself.
+Choose **Back to import → Import into Codex**. MemoDock checks the saved history. Importing the same chat with unchanged text into the same project reuses a matching thread. Click **Open in Codex** when you're ready. You send the next message yourself.
 
 **What does Codex still need?** The third message mentions `route-test.txt`. The file stays in MemoDock, so include its steps in your question. With the map code in your working copy, you could ask the following.
 
@@ -66,18 +67,30 @@ Suppose you want help writing a regression test, but the rest of the chat contai
 
 If a sync moves this chat out of view, you can keep working. Your edits, destination and privacy settings stay in place. Select any custom messages again if the source changed. Visiting an attachment’s source in this chat also keeps your draft. **Edited the header yourself?** If MemoDock can’t safely hide the path and link, copying pauses. Save your edits, then regenerate or turn off hiding and check the text yourself. [How masking and regeneration work](docs/guide.md#handoff-draft)
 
-**Your selection applies only to the draft.** Switching back to **Import chat** brings all four Atlas messages back into scope. That distinction also applies when you save a ZIP for DeepSeek Harness or a JSONL file for Claude Code.
+**Your selection applies only to the draft.** Switch back to **Import chat** and all four Atlas messages are included.
 
-| Destination | In MemoDock | In the other tool |
+## Where to continue a chat
+
+Open **Import &amp; continue → Import chat**. Choose from 11 local tools or switch to 15 web apps. Your archived conversation stays in MemoDock.
+
+![The local app grid with DeepSeek Harness selected, the Atlas project folder, Review messages and Import now.](docs/images/local-import-en.png)
+
+| Destination | In MemoDock | Where to find the chat |
 | --- | --- | --- |
-| **Codex** | Select a project and confirm the import. | Open the local thread and ask your next question. |
-| **DeepSeek Harness** | Choose **Save ZIP…** to create a v3 conversation archive. | Use the DeepSeek conversation import option in data management. Choose the ZIP and workspace. Importing twice creates a duplicate. |
-| **Claude Code** | Select a project, save the JSONL file and click **Copy command**. | Review the path and run the command in a terminal with a Claude Code CLI that can resume from JSONL. |
-| **Antigravity, web apps and other chat tools** | Review and copy a **Handoff draft**. | Paste it into a chat. The optional browser extension can also fill a supported web composer. |
+| Codex | Select the project and click **Import into Codex**. | Choose **Open in Codex**. |
+| DeepSeek Harness | Quit Harness, choose the project and click **Import now**. | Reopen the workspace. Look for a session titled “MemoDock · …”. No ZIP is needed. |
+| Claude Code, Gemini CLI | Choose the project and click **Import now**. | Use the client's resume picker in the same folder. |
+| Antigravity, Cursor | Open the project in the target app once, then quit the app before importing. | Reopen the project history. Antigravity support is experimental and limited to compatible v1 stores. |
+| OpenCode, WorkBuddy, ZCode, Qwen Work | Choose an existing local project and click **Import now**. | Check the project history. [See version and account requirements](docs/guide.md#import-chat). |
+| Grok Bot and 15 web apps | [Pair the extension](docs/guide.md#browser-extension) in your default browser, then click **Fill web chat**. | Review the unsent draft. Grok Bot uses Grok on the web and leaves its desktop history unchanged. |
+
+![Web apps with ChatGPT selected and the Fill web chat button.](docs/images/web-import-en.png)
+
+**Try Atlas first.** Local import writes a new session or updates a project index. The format can change when a client updates. If the store or project is unavailable, create a chat there and check again. You can still save a ZIP for Harness or a JSONL file for Claude Code.
 
 ## Get your chats into MemoDock
 
-**Import to MemoDock** in the sidebar reads files into your archive. **Import &amp; continue** inside a chat takes that conversation to another tool. If you just used Antigravity, Codex or Claude Code on this computer, you can usually sync the local history without exporting a file.
+Choose **Import to MemoDock → Sync now** to collect chats from enabled local apps. Select **Manage sources** to choose individual apps. You can also drop an export or a note on this page.
 
 ![Import to MemoDock showing supported chat exports and document formats](docs/images/archive-en.png)
 
@@ -118,25 +131,25 @@ For a decision you'll need again, click **Remember** and compare the suggested s
 
 ## Get started
 
-Download [MemoDock 0.0.7](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.7) without signing in. Pick one file below. GitHub’s **Source code** archives are for developers.
+Download [MemoDock 0.0.8](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.8) without signing in. Pick one file below. GitHub’s **Source code** archives are for developers.
 
 | Platform | Run without an installer | Other downloads |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | Extract the [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-macos-arm64.zip) and open `MemoDock.app`. | Open the [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-macos-arm64.dmg) and drag MemoDock to Applications. |
-| Windows x64 | Double-click the [standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-windows-x64.exe). It runs on its own. | Use the [installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-windows-x64-setup.exe) for a Start menu shortcut or extract the [portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-windows-x64.zip). |
+| macOS 14+ on Apple silicon | Extract the [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-macos-arm64.zip) and open `MemoDock.app`. | Open the [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-macos-arm64.dmg) and drag MemoDock to Applications. |
+| Windows x64 | Double-click the [standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64.exe). It runs on its own. | Use the [installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64-setup.exe) for a Start menu shortcut or extract the [portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64.zip). |
 
-[Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/SHA256SUMS.txt) before opening it. The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch. Keep system protections enabled.
+[Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/SHA256SUMS.txt) before opening it. The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch. Keep system protections enabled.
 
 **Using 0.0.1?** It has no update button. [Back up your archive](docs/guide.md#backup-and-restore), save unfinished drafts and quit MemoDock. Install the current release once using the links above.
 
-**Using 0.0.2–0.0.6?** Open **Settings &amp; data → General → Check for updates**. On Mac, [back up your data](docs/guide.md#backup-and-restore) outside `MemoDock.app` first. If your data folder is inside the app, move it out before updating. In 0.0.3 and later, you’ll find the update controls under **Software update**. [First launch on Mac](docs/guide.md#install-the-desktop-app) · [Updates and rollback](docs/guide.md#update-memodock)
+**Using 0.0.2–0.0.7?** Open **Settings &amp; data → General → Check for updates**. On Mac, [back up your data](docs/guide.md#backup-and-restore) outside `MemoDock.app` first. If your data folder is inside the app, move it out before updating. In 0.0.3 and later, you’ll find the update controls under **Software update**. [First launch on Mac](docs/guide.md#install-the-desktop-app) · [Updates and rollback](docs/guide.md#update-memodock)
 
 The desktop app follows your system language. To switch between English and Simplified Chinese, choose a language in settings and restart MemoDock. Both platforms format supported math offline. You can read `$x^2$` as x² alongside shell variables like `$HOME` and prices like `$19`. Unrecognized formulas stay readable as source text.
 
 ## What stays local
 
 - **Archive.** On first launch, MemoDock automatically syncs supported local histories. Change the sources or schedule in **Local sync**. Chats, indexes and attachments live in `~/.memodock/` by default. Fetching a missing image contacts its host.
-- **Updates.** MemoDock checks the public release on GitHub when you request an update check and again before downloading. It sends no chats or attachments.
+- **Sharing.** Review messages first. Redaction can miss private text. Local imports create a session and may update the target app’s project index. The model may receive the history when you ask your next question. Websites can read a draft as soon as it is filled in.
 - **Handoffs.** Check the masked text in **Review messages** before a full import. Automatic masking can miss private details. When you ask a question in Codex, its model may receive the history. A website can read a draft as soon as you put it in a chat box.
 - **Client access.** Browsers must pair. Enable **Strict pairing** to require a token from other local HTTP clients too. Only connect trusted MCP clients. A project filter still lets a client use other tools to search the entire archive.
 - **Backups.** A database snapshot preserves project links, progress and memory. A full conversation ZIP includes saved attachment files. [Keep both](docs/guide.md#backup-and-restore) to restore a project with its files.

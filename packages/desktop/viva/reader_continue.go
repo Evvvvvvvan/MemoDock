@@ -207,10 +207,9 @@ func (m *model) continuePanel() {
 	ui.Column().FillWidth().MaxWidth(readerWidth + 40).Self(ui.Center).Grow(1).PadX(20).PadY(pad).Gap(gap).Children(func() {
 		ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
 			ui.Choice(&d.tab, []string{"导入会话", "续聊稿"}, tr).Width(222).Height(29).FontSize(13).Disabled(d.busy)
-			if d.tab == "导入会话" {
-				ui.Text(tr("Antigravity 和网页 AI 可用续聊稿")).Width(0).Grow(1).TextEnd().Muted().FontSize(11).Ellipsis().EllipsisTooltip(true)
-			} else {
-				ui.Spacer()
+			ui.Spacer()
+			if d.tab == "导入会话" && !d.reviewing && d.info.Count > 0 {
+				m.destinationSwitch(d)
 			}
 		})
 		ui.Key(d.tab)

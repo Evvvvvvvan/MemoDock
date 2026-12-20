@@ -33,6 +33,8 @@ type syncRun struct {
 }
 type service struct {
 	*Store
+	webMu      sync.Mutex
+	webDraft   *webHandoff
 	memory     *Memory
 	exe, token string
 	port       int
@@ -353,6 +355,12 @@ func (s *service) invoke(ctx context.Context, method string, args []any, preview
 		return s.claudeTransfer(obj(arg))
 	case "dshTransfer":
 		return s.dshTransfer(obj(arg))
+	case "sendToWeb":
+		return s.sendToWeb(ctx, obj(arg), preview)
+	case "cancelWeb":
+		return s.finishWeb(str(arg), "cancelled")
+	case "importSession":
+		return s.importSession(ctx, obj(arg))
 	case "importCodex":
 		return s.importCodex(ctx, obj(arg))
 	case "readerContinuation":

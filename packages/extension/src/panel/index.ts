@@ -217,7 +217,7 @@ function renderShell(): void {
         </div>
       </div>
       <div class="md-header-actions">
-        <button id="btn-conn" class="md-conn-pill offline" title="${ui('connectionSettings')}">
+        <button id="btn-conn" class="md-conn-pill offline" aria-controls="settings-drawer" aria-expanded="false" title="${ui('connectionSettings')}">
           <span class="md-status-dot"></span>
           <span id="conn-label">${ui('checking')}</span>
         </button>
@@ -230,6 +230,10 @@ function renderShell(): void {
     </header>
 
     <section id="settings-drawer" class="md-settings hidden">
+      <div class="md-settings-row">
+        <strong>${ui('extensionSettings')}</strong>
+        <button type="button" id="btn-close-settings" class="md-btn md-btn-sm">${ui('closeSettings')}</button>
+      </div>
       <div class="md-settings-row">
         <div>
           <div class="md-settings-label">${ui('port')}</div>
@@ -426,6 +430,7 @@ function updateHeaderAndSettings(): void {
   }
 
   drawer?.classList.toggle('hidden', !state.settingsOpen);
+  connBtn?.setAttribute('aria-expanded', String(state.settingsOpen));
   if (portInput && document.activeElement !== portInput) {
     portInput.value = String(state.settings.port);
   }
@@ -1021,6 +1026,12 @@ function bindShellEvents(): void {
     updateHeaderAndSettings();
   });
 
+  document.getElementById('btn-close-settings')?.addEventListener('click', () => {
+    state.settingsOpen = false;
+    updateHeaderAndSettings();
+    btnConn?.focus();
+  });
+
   btnOpenPanel?.addEventListener('click', async () => {
     const res = await sendBg<{ ok: boolean }>({ type: 'OPEN_SIDE_PANEL' });
     if (res?.ok) {
@@ -1521,17 +1532,19 @@ function bindShellEvents(): void {
     if (
       e.key === '/' &&
       state.viewMode === 'list' &&
+      !state.settingsOpen &&
       document.activeElement !== searchInput &&
       document.activeElement?.tagName !== 'INPUT'
     ) {
       e.preventDefault();
       searchInput?.focus();
     } else if (e.key === 'Escape') {
-      if (state.viewMode === 'detail') {
-        closeDetailView();
-      } else if (state.settingsOpen) {
+      if (state.settingsOpen) {
         state.settingsOpen = false;
         updateHeaderAndSettings();
+        btnConn?.focus();
+      } else if (state.viewMode === 'detail') {
+        closeDetailView();
       } else if (searchInput && state.query) {
         searchInput.value = '';
         state.query = '';

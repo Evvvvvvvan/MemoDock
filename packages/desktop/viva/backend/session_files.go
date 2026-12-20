@@ -1,0 +1,197 @@
+package backend
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+)
+
+func sameProject(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
+func (e localSession) installGemini() (M, error) {
+	project := hash(e.cwd)
+	slug := project
+	registry := filepath.Join(filepath.Dir(e.root), "projects.json")
+	if _, err := os.Lstat(registry); !errors.Is(err, os.ErrNotExist) {
+		meta, _, err := sessionIndex(registry)
+		if err != nil {
+			return nil, err
+		}
+		projects := obj(meta["projects"])
+		if projects == nil {
+			return nil, errSessionLayout
+		}
+		slug = "memodock-" + project[:16]
+		for cwd, key := range projects {
+			if sameProject(cwd, e.cwd) {
+				slug = str(key)
+				break
+			}
+		}
+		if !filepath.IsLocal(slug) || filepath.Base(slug) != slug || slug == "." {
+			return nil, errSessionLayout
+		}
+		dir := filepath.Join(e.root, slug)
+		if err = sessionDir(e.root, dir); err != nil {
+			return nil, err
+		}
+		// Gemini CLI 通过项目标记认领目录。已有归属不符时不能把会话混入另一个同名项目。
+		marker := filepath.Join(dir, ".project_root")
+		owner, err := os.ReadFile(marker)
+		if errors.Is(err, os.ErrNotExist) {
+			if err = publishSession(marker, []byte(e.cwd)); err != nil {
+				return nil, err
+			}
+		} else if err != nil || !sameProject(strings.TrimSpace(string(owner)), e.cwd) {
+			return nil, errSessionLayout
+		}
+	}
+	stamp := pickText(e.lines[0].stamp, collectTime(e.conv["createdAt"]), "1970-01-01T00:00:00.000Z")
+	start := stamp
+	var messages []M
+	for _, line := range e.lines {
+		role := line.role
+		if role == "assistant" {
+			role = "gemini"
+		}
+		stamp = max(stamp, line.stamp)
+		messages = append(messages, M{"id": importUUID(), "type": role, "timestamp": stamp, "content": []M{{"text": line.text}}})
+	}
+	record := M{"sessionId": e.id, "projectHash": project, "startTime": start, "lastUpdated": stamp, "cwd": e.cwd, "summary": e.title, "kind": "main", "messages": messages}
+	name := "session-" + strings.ReplaceAll(start[:16], ":", "-") + "-" + e.id[:8] + ".json"
+	path := filepath.Join(e.root, slug, "chats", name)
+	// 续聊时新版 CLI 会将旧记录转存为同名 JSONL，优先核对已经迁移的版本。
+	if collectRegular(path + "l") {
+		data, err := os.ReadFile(path + "l")
+		if err != nil {
+			return nil, err
+		}
+		var history []M
+		var meta M
+		for line := range bytes.SplitSeq(data, []byte("\n")) {
+			if len(bytes.TrimSpace(line)) == 0 {
+				continue
+			}
+			var v M
+			if json.Unmarshal(line, &v) != nil {
+				return nil, errSessionMismatch
+			}
+			if v["sessionId"] != nil {
+				meta = v
+			}
+			if v["type"] == "user" || v["type"] == "gemini" {
+				history = append(history, v)
+			}
+		}
+		if meta["sessionId"] != e.id || meta["projectHash"] != project {
+			return nil, errSessionMismatch
+		}
+		meta["messages"] = history
+		c := collectChat{agent: "gemini_cli", path: path + "l"}
+		if c.localJSON([]byte(jsonText(meta))) != nil || !sameTranscript(c.messages, e.lines) {
+			return nil, errSessionMismatch
+		}
+		return e.receipt(path+"l", true), nil
+	}
+	return e.installFile(path, []byte(jsonText(record)), e.lines, nil)
+}
+
+func workBuddyOwner(db *Store) (map[string]bool, any, error) {
+	columns, err := sessionColumns(db, "sessions", "id", "cwd", "created_at")
+	if err != nil {
+		return nil, nil, err
+	}
+	if !columns["title"] && !columns["name"] {
+		return nil, nil, errSessionLayout
+	}
+	if columns["user_id"] {
+		users, err := db.Query("SELECT DISTINCT user_id FROM sessions WHERE user_id IS NOT NULL AND user_id<>'' LIMIT 2")
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(users) != 1 {
+			return nil, nil, errAccount
+		}
+		return columns, users[0]["user_id"], nil
+	}
+	return columns, nil, nil
+}
+
+func (e localSession) installWorkBuddy() (M, error) {
+	db, err := sessionDatabase(filepath.Join(filepath.Dir(e.root), "workbuddy.db"))
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	columns, owner, err := workBuddyOwner(db)
+	if err != nil {
+		return nil, err
+	}
+	// 文件与桌面端的历史索引必须指向相同的项目和账号，不能在多账号之间猜测归属。
+	stamp := time.Now().UnixMilli()
+	fields := M{"id": e.id, "cwd": e.cwd, "created_at": stamp, "updated_at": stamp, "last_active_at": stamp, "title": e.title, "name": e.title, "status": "completed", "mode": "ask", "is_background_automation": 0}
+	if owner != nil {
+		fields["user_id"] = owner
+	}
+	slug := projectSlug(e.cwd)
+	row, err := db.One("SELECT id FROM sessions WHERE cwd=? ORDER BY created_at DESC LIMIT 1", e.cwd)
+	if err != nil {
+		return nil, err
+	}
+	if prev := str(row["id"]); threadUUID.MatchString(prev) {
+		dirs, err := os.ReadDir(e.root)
+		if err != nil {
+			return nil, err
+		}
+		for _, dir := range dirs {
+			if dir.IsDir() && collectRegular(filepath.Join(e.root, dir.Name(), prev+".jsonl")) {
+				slug = dir.Name()
+				break
+			}
+		}
+	}
+	path := filepath.Join(e.root, slug, e.id+".jsonl")
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	for i, line := range e.lines {
+		kind := "input_text"
+		if line.role == "assistant" {
+			kind = "output_text"
+		}
+		msg := M{"type": "message", "id": importUUID(), "role": line.role, "content": []M{{"type": kind, "text": line.text}}, "sessionId": e.id, "cwd": e.cwd, "timestamp": pickText(line.stamp, iso(time.UnixMilli(stamp+int64(i))))}
+		if err = enc.Encode(msg); err != nil {
+			return nil, err
+		}
+	}
+	return e.installFile(path, buf.Bytes(), e.lines, func() error {
+		return db.Transaction(func(tx *Store) error {
+			old, err := tx.One("SELECT cwd FROM sessions WHERE id=?", e.id)
+			if err != nil {
+				return err
+			}
+			if old == nil {
+				if err = insertSessionRow(tx, "sessions", columns, fields); err != nil {
+					return err
+				}
+			}
+			found, err := tx.One("SELECT id FROM sessions WHERE id=? AND cwd=?", e.id, e.cwd)
+			if err != nil {
+				return err
+			}
+			if found == nil {
+				return errSessionMismatch
+			}
+			return nil
+		})
+	})
+}

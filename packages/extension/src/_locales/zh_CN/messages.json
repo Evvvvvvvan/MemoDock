@@ -30,6 +30,8 @@
   "connected": {"message": "桌面端已连接"},
   "connectedPending": {"message": "已连接 · 补传$COUNT$", "placeholders": {"count": {"content": "$1"}}},
   "connectionInfo": {"message": "已连接127.0.0.1:$PORT$(v$VERSION$)$TOTAL$", "placeholders": {"port": {"content": "$1"}, "version": {"content": "$2"}, "total": {"content": "$3"}}},
+  "extensionSettings": {"message": "扩展设置"},
+  "closeSettings": {"message": "完成"},
   "connectionSettings": {"message": "查看本地桌面端连接与端口设置"},
   "contextMenu": {"message": "打开MemoDock侧边栏搜索"},
   "continueChat": {"message": "续聊"},

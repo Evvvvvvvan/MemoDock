@@ -149,9 +149,7 @@ func cursorChat(row M, tabID string, lookup *Store) (*collectChat, error) {
 	}
 	return c, nil
 }
-func collectCursor(db *Store, path string, tables map[string]bool) ([]*collectChat, error) {
-	dir := filepath.Dir(path)
-	ws := filepath.Base(dir)
+func cursorProject(dir string) string {
 	cwd := ""
 	if raw, e := os.ReadFile(filepath.Join(dir, "workspace.json")); e == nil {
 		var conf M
@@ -166,6 +164,13 @@ func collectCursor(db *Store, path string, tables map[string]bool) ([]*collectCh
 			}
 		}
 	}
+	return cwd
+}
+
+func collectCursor(db *Store, path string, tables map[string]bool) ([]*collectChat, error) {
+	dir := filepath.Dir(path)
+	ws := filepath.Base(dir)
+	cwd := cursorProject(dir)
 	var chats []*collectChat
 	add := func(c *collectChat) {
 		if c != nil && len(c.messages) > 0 {

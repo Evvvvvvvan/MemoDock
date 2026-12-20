@@ -237,7 +237,8 @@ func (s *service) transferInfo(opts M) (M, error) {
 	}
 	conv, lines := source.conv, source.lines
 	info := M{"codex": codexAvailable(), "intro": source.intro}
-	cwd, _ := transferDirectory(M{"cwd": conv["workspaceCwd"]})
+	cwd, _ := transferDirectory(M{"cwd": pickText(opts["cwd"], conv["workspaceCwd"])})
+	info["targets"], info["issues"] = sessionTargets(cwd)
 	info["cwd"], info["count"], info["masked"] = cwd, len(lines), source.masked
 	turns, merged, users := 0, 0, 0
 	for i, line := range lines {

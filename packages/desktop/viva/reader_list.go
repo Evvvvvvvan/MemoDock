@@ -114,7 +114,8 @@ func (m *model) listTools() {
 			label = tr("已筛选")
 		}
 		filter := ui.Button(label).Icon(m.symbol("line.3.horizontal.decrease.circle")).Ghost().XSmall().Color(ui.PageTheme().MutedForeground)
-		if m.filter != "" || f.tag != "" {
+		compactTools := m.filter != "" || f.tag != "" || m.listSplit.Pos < 324 && (m.starred || m.query != "" || f.timeRange != "")
+		if compactTools {
 			filter.IconOnly().Size(26, 26).Tooltip(label)
 		}
 		if f.filterOpen || label == tr("已筛选") {
@@ -137,7 +138,7 @@ func (m *model) listTools() {
 			batch = tr("完成")
 		}
 		selectRows := ui.Button(batch).Icon(m.symbol("checkmark.circle")).Ghost().XSmall().Color(ui.PageTheme().MutedForeground).Disabled(f.busy)
-		if (m.filter != "" || f.tag != "") && f.selection == nil {
+		if compactTools && f.selection == nil {
 			selectRows.IconOnly().Size(26, 26).Tooltip(batch)
 		}
 		if selectRows.Clicked() {
@@ -215,12 +216,12 @@ func (m *model) batchTools() {
 		ui.Row().FillWidth().Gap(4).Items(ui.Center).Children(func() {
 			ui.Textf(tr("已选 %d"), len(f.selection)).Muted().FontSize(12)
 			ui.Spacer()
-			if ui.Button(tr("全选结果")).XSmall().Ghost().Disabled(f.busy || m.loading).Clicked() {
+			if ui.Button(tr("全选结果")).XSmall().PadX(5).Ghost().Disabled(f.busy || m.loading).Clicked() {
 				for _, id := range m.chatView.ids {
 					f.selection[id] = true
 				}
 			}
-			if ui.Button(tr("清空")).XSmall().Ghost().Disabled(disabled).Clicked() {
+			if ui.Button(tr("清空选择")).XSmall().PadX(5).Ghost().Disabled(disabled).Clicked() {
 				clear(f.selection)
 			}
 		})

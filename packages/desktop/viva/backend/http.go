@@ -267,8 +267,16 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	route := r.Method + " " + r.URL.Path
+	if route == "GET /handoff" {
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cache-Control", "no-store")
+		fmt.Fprint(w, handoffPage)
+		return
+	}
 	public := route == "GET /api/health" || route == "GET /api/auth/status" || route == "POST /api/auth/pair" || route == "POST /api/auth/pairing-code"
-	required := browser(r.Header) || truth(s.Config()["requirePairingToken"])
+	required := route == "POST /api/handoff" || browser(r.Header) || truth(s.Config()["requirePairingToken"])
 	authorized := s.authorized(r)
 	if required && !authorized && !public {
 		sendJSON(w, 401, M{"error": "Pairing token required", "pairingRequired": true})
@@ -296,6 +304,10 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			failHTTP(w, bad("请求需要JSON对象"))
 			return
 		}
+	}
+	if route == "POST /api/handoff" {
+		s.webRequest(w, r, body)
+		return
 	}
 	if route == "POST /api/recall" {
 		result, commit, err := s.recall(r.Context(), body)

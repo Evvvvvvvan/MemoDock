@@ -54,13 +54,13 @@ func (m *model) relayPage() {
 					ui.Spacer()
 				}
 				if r.project != "" {
-					if ui.Button(tr("关联对话")).Small().Ghost().Disabled(r.busy).Clicked() {
+					if ui.Button(tr("关联对话")).Small().Ghost().PadX(7).Disabled(r.busy).Clicked() {
 						r.panel = "links"
 					}
-					if ui.Button(tr("记忆概览")).Small().Ghost().Clicked() {
+					if ui.Button(tr("记忆概览")).Small().Ghost().PadX(7).Clicked() {
 						r.panel = "overview"
 					}
-					if ui.Button(tr("进度记录")).Small().Ghost().Disabled(len(r.board.Snapshots) == 0).Clicked() {
+					if ui.Button(tr("进度记录")).Small().Ghost().PadX(7).Disabled(len(r.board.Snapshots) == 0).Clicked() {
 						r.panel = "history"
 					}
 				}
@@ -150,14 +150,17 @@ func (m *model) relayFeed() {
 	ui.Column().Grow(1).Width(0).MinWidth(370).MaxWidth(610).FillHeight().Children(func() {
 		ui.Column().FillWidth().PadX(20).PadY(12).Gap(9).Children(func() {
 			relayLine(28, func() {
-				ui.Text(tr("项目动态")).FontSize(16).Bold()
-				ui.Textf(tr("%d 段对话"), len(b.Conversations)).Muted().FontSize(12)
-				ui.Spacer()
-				if ui.Button(tr("复盘")).Small().Ghost().Tooltip(tr("根据当前筛选结果生成复盘")).Disabled(len(r.items) == 0 || r.busy).Clicked() {
+				title := tr("项目动态")
+				if useEnglish.Load() && ui.PageBounds().Width-m.sidebarWidth() < 980 {
+					title = tr("动态")
+				}
+				ui.Text(title).FontSize(16).Bold().Shrink(0)
+				ui.Textf(tr("%d 段对话"), len(b.Conversations)).Muted().FontSize(12).Width(0).Grow(1).Ellipsis().EllipsisTooltip(true)
+				if ui.Button(tr("复盘")).Small().PadX(7).Ghost().Tooltip(tr("根据当前筛选结果生成复盘")).Disabled(len(r.items) == 0 || r.busy).Clicked() {
 					m.relayTool("digest", r.items)
 				}
 				n := len(r.rules) + len(b.Proposals)
-				review := ui.Button(fmt.Sprintf(tr("待审核 %d"), n)).Small().Outline().Disabled(r.busy)
+				review := ui.Button(fmt.Sprintf(tr("待审核 %d"), n)).Small().PadX(8).Outline().Disabled(r.busy)
 				if n > 0 {
 					review.Color(ui.PageTheme().Info)
 				}

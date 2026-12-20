@@ -335,7 +335,7 @@ func TestNativeReader(t *testing.T) {
 	m.pending[1].done(json.RawMessage(`{"count":800,"codex":true,"cwd":"/tmp","turns":400}`), nil)
 	paint()
 	check("导入目标 · Codex", false)
-	check("导入 Codex…", false)
+	check("导入 Codex", false)
 	check("导入目标 · DeepSeek Harness", true)
 	paint()
 	check("保存 ZIP…", false)

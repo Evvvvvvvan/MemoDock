@@ -196,6 +196,10 @@ func (m *model) nav(icon, label string, count int, active bool, fn func()) {
 	if !m.compact && m.sidebarSplit.Pos < 208 {
 		row.PadX(4).Gap(4)
 		size = 12
+		if count >= 1000 && icon == "deepseek_harness" {
+			row.PadX(3).Gap(3)
+			size = 11.5
+		}
 	}
 	if m.compact {
 		row.Tooltip(label)
@@ -286,6 +290,9 @@ func (m *model) sidebar() {
 	width := m.sidebarWidth()
 	ui.Column().Width(width).Shrink(0).FillHeight().Background(t.Muted).PadX(10).PadTop(8).Gap(2).Children(func() {
 		back := m.pane != "" || m.back != "" || m.attachmentPreview.ID != ""
+		if !m.compact && (m.attachmentPreview.ID != "" || m.pane == "relay" && m.relayState.panel != "") {
+			back = false
+		}
 		ui.Row().FillWidth().Height(44).PadX(4).Gap(5).Items(ui.Center).Children(func() {
 			if !m.compact {
 				if back {
@@ -293,11 +300,11 @@ func (m *model) sidebar() {
 						m.goBack()
 					}
 				} else {
-					m.icon("memodock", 34)
-					size := float32(17)
+					iconSize, size := float32(34), float32(17)
 					if useEnglish.Load() && width < 205 {
-						size = 15
+						iconSize, size = 29, 14
 					}
+					m.icon("memodock", iconSize)
 					ui.Text(tr("记忆坞")).FontSize(size).Bold()
 				}
 				ui.Spacer()

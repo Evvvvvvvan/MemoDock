@@ -350,6 +350,7 @@ export type ContentRequest =
   | { type: 'COPY_CONTINUE_PROMPT' }
   | { type: 'INSERT_CONTINUE_PROMPT' }
   | { type: 'INSERT_TEXT_TO_INPUT'; text: string }
+  | { type: 'WEB_HANDOFF'; target: PlatformId; origin: string; text?: string }
   | { type: 'EXPORT_MARKDOWN' }
   | { type: 'SET_PILL_VISIBLE'; visible: boolean }
   | { type: 'URL_CHANGED'; url: string };

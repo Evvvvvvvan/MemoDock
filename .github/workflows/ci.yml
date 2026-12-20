@@ -55,11 +55,12 @@ jobs:
           mkdir zig
           tar -xJf zig.txz -C zig --strip-components 1
           echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
-      - name: Cross-build Windows and checksum the Mac and Windows downloads
+      - name: Package the browser extension and checksum the desktop and extension downloads
         env:
           MEMODOCK_WINDOWS_TEST_DIR: ${{ runner.temp }}/windows-tests
         run: |
           /usr/bin/python3 -B packages/desktop/build-windows.py
+          python3 -B scripts/release.py extension packages/desktop/release/viva
           cd packages/desktop/release/viva
           shasum -a 256 MemoDock-*.dmg MemoDock-*.zip MemoDock-*.exe | LC_ALL=C sort -k2 > SHA256SUMS.txt
           shasum -a 256 -c SHA256SUMS.txt
@@ -140,7 +141,7 @@ jobs:
             'TestReaderScopeAndMessageMatching', 'TestReaderOpenLatest', 'TestReaderWheelHistory',
             'TestLayoutResumeVisibleRow', 'TestListResume', 'TestListWindow', 'TestListClearFilters',
             'TestAttachmentListSource', 'TestAttachmentRecoveryAndSource', 'TestAttachmentRecoverySwitch',
-            'TestAttachmentLabelsAndReturn', 'TestAttachmentScrollAndZoom', 'TestAttachmentActionText', 'TestTransferDirectoryRefresh',
+            'TestAttachmentLabelsAndReturn', 'TestAttachmentScrollAndZoom', 'TestAttachmentActionText', 'TestDesktopLayoutBounds', 'TestTransferDirectoryRefresh',
             'TestFilteredDraftRefresh', 'TestReaderReopenFilteredRow', 'TestReaderRefreshSearch'
           )
           $pattern = '^(TestWindows.*|' + ($cases -join '|') + ')$'
@@ -167,7 +168,9 @@ jobs:
             'TestDesktopListWindow', 'TestFirstPageResume',
             'TestCodexStream', 'TestCollectCodexActiveHistory', 'TestCollectMediaCodexArchive',
             'TestDraftSourceBoundaries', 'TestDesktopAttachmentSearch', 'TestRelayRecoveredDraftFiles',
-            'TestDraftMasksBeforeClipping', 'TestDraftLanguagePreservesConversation'
+            'TestDraftMasksBeforeClipping', 'TestDraftLanguagePreservesConversation',
+            'TestNativeImport', 'TestNativeImportStores', 'TestNativeImportTransaction',
+            'TestNativeAntigravity', 'TestWebHandoff'
           )
           $pattern = '^(TestWindows.*|TestDSHTransfer.*|' + ($cases -join '|') + ')$'
           $results = & $test '-test.v' '-test.run' $pattern '-test.timeout' 120s 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/codex-check.log"

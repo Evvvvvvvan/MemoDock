@@ -116,6 +116,24 @@ func openSQLite(dir, path string, readonly bool) (*Store, error) {
 	return openSQLFlags(dir, path, flags)
 }
 
+// 只允许向已存在的客户端会话库追加，不能在错误路径建空库或执行本应用的迁移。
+func sessionDatabase(path string) (*Store, error) {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, errSessionLayout
+	}
+	db, err := openSQLFlags(filepath.Dir(path), path, C.SQLITE_OPEN_READWRITE)
+	if err != nil {
+		return nil, err
+	}
+	for _, sql := range []string{"PRAGMA trusted_schema=OFF", "PRAGMA foreign_keys=ON"} {
+		if err = db.Exec(sql); err != nil {
+			return nil, errors.Join(err, db.Close())
+		}
+	}
+	return db, nil
+}
+
 func openSQLFlags(dir, path string, flags C.int) (*Store, error) {
 	if path == "" || strings.IndexByte(path, 0) >= 0 {
 		return nil, errors.New("无效数据库路径")

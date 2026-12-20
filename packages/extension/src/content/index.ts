@@ -19,7 +19,7 @@ import {
   UpsertConversationInput,
 } from '../shared/types';
 import { findAdapterForPage, PlatformAdapter } from './adapters';
-import { insertTextIntoAiComposer } from './composer';
+import { fillNewChat, insertTextIntoAiComposer } from './composer';
 import { FloatingStatusPill } from './floating-pill';
 
 const DEBOUNCE_QUIET_MS = 1600;
@@ -234,6 +234,12 @@ class MemoDockContentSync {
               return { ok: await this.copyContinuePrompt() };
             case 'INSERT_CONTINUE_PROMPT':
               return { ok: await this.insertContinuePrompt() };
+            case 'WEB_HANDOFF': {
+              if (_sender.id !== chrome.runtime.id || window !== window.top) return 'wrongPage';
+              const status = await fillNewChat(this.adapter, msg.target, msg.origin, msg.text);
+              if (status === 'filled') this.pill?.showToast(ui('insertedDraft'));
+              return status;
+            }
             case 'INSERT_TEXT_TO_INPUT':
               return this.handleInsertTextToInput(msg.text);
             case 'EXPORT_MARKDOWN':

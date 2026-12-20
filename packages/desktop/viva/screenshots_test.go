@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"memodock/desktop/backend"
 	"os"
 	"path/filepath"
@@ -160,12 +161,23 @@ func TestHandoffScreens(t *testing.T) {
 			paint()
 			capture("source")
 			control(tr("导入与续聊"), true)
-			raw, err = json.Marshal(transferInfo{Cwd: "/Projects/Atlas", Count: 4, Users: 2, Turns: 2, LastUser: q, LastReply: a, Codex: true})
+			available := map[string]bool{"deepseek_harness": true, "antigravity": true, "claude_code": true}
+			for i := range m.platforms {
+				m.platforms[i].Name = tr(m.platforms[i].Name)
+			}
+			raw, err = json.Marshal(transferInfo{Cwd: "/Projects/Atlas", Count: 4, Users: 2, Turns: 2, LastUser: q, LastReply: a, Codex: true, Targets: available})
 			check(err)
 			m.dispatch(packet{ID: m.nextID, Result: raw})
 			paint()
-			control(tr("导入 Codex…"), false)
+			control(tr("导入 Codex"), false)
 			capture("handoff")
+			control(tr("导入目标 · ")+"DeepSeek Harness", true)
+			control(tr("一键导入"), false)
+			capture("local-import")
+			control(fmt.Sprintf(tr("网页 AI · %d"), 15), true)
+			control(tr("填入网页"), false)
+			capture("web-import")
+			control(fmt.Sprintf(tr("本机工具 · %d"), 11), true)
 			control(tr("核对正文"), true)
 			review := []map[string]string{}
 			for _, msg := range messages {
@@ -177,7 +189,7 @@ func TestHandoffScreens(t *testing.T) {
 			paint()
 			capture("review")
 			control(tr("返回导入"), true)
-			control(tr("导入 Codex…"), false)
+			control(tr("导入 Codex"), false)
 			check(session.Resize(980, 610))
 			paint()
 			control(tr("导入目标 · ")+"DeepSeek Harness", true)

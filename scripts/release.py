@@ -18,7 +18,8 @@ TAG = "v" + VERSION
 PREFIX = "MemoDock-" + VERSION + "-"
 MAC = (PREFIX + "macos-arm64.dmg", PREFIX + "macos-arm64.zip")
 WINDOWS = (PREFIX + "windows-x64-setup.exe", PREFIX + "windows-x64.zip", PREFIX + "windows-x64.exe")
-FILES = MAC + WINDOWS
+EXTENSION = PREFIX + "browser-extension.zip"
+FILES = MAC + WINDOWS + (EXTENSION,)
 CHECKSUMS = "SHA256SUMS.txt"
 GUIDES = ("README.md", "README.zh-CN.md", "docs/guide.md", "docs/guide.zh-CN.md")
 
@@ -82,6 +83,17 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def pack_extension(directory):
+    source = ROOT / "packages/extension/dist"
+    require((source / "manifest.json").is_file(), "请先构建浏览器扩展")
+    directory.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(directory / EXTENSION, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(source.rglob("*")):
+            require(not path.is_symlink(), "扩展目录不能包含符号链接")
+            if path.is_file():
+                archive.write(path, path.relative_to(source).as_posix())
+
+
 def verify(directory, names=FILES, seal=False):
     # 只接受这一版的产物，禁止混入旧版本或测试程序。
     paths = [directory / name for name in sorted(names)]
@@ -95,6 +107,16 @@ def verify(directory, names=FILES, seal=False):
                 root = "MemoDock.app/" if path.name in MAC else "MemoDock/"
                 entries = archive.namelist()
                 require(len(entries) == len(set(entries)) and archive.testzip() is None, f"{path.name} 无法完整解压")
+                if path.name == EXTENSION:
+                    required = {"manifest.json", "panel.html", "popup.html", "panel.css", "panel.js",
+                                "background.js", "content.js", "_locales/en/messages.json", "_locales/zh_CN/messages.json"}
+                    require(required.issubset(entries) and all(
+                        n in required or re.fullmatch(r"(icons|platforms)/[\w-]+\.(png|svg|ico)", n) for n in entries
+                    ), "浏览器扩展文件有缺失或多余内容")
+                    extension = json.loads(archive.read("manifest.json"))
+                    require(extension["manifest_version"] == 3 and extension["short_name"] == "MemoDock" and
+                            b"/api/handoff" in archive.read("background.js"), "浏览器扩展版本不正确")
+                    continue
                 require(all(n.startswith(root) and ".." not in Path(n).parts and
                             not n.endswith((".test.exe", ".db", ".log", ".env", ".sqlite")) for n in entries),
                         f"{path.name} 内含非发行文件")
@@ -285,7 +307,7 @@ def publish(directory):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["bump", "check", "seal", "verify", "check-mac", "activate-mac", "publish"])
+    parser.add_argument("mode", choices=["bump", "check", "extension", "seal", "verify", "check-mac", "activate-mac", "publish"])
     parser.add_argument("directory", type=Path, nargs="?", default=Path("bundle"))
     args = parser.parse_args()
     if args.mode == "bump":
@@ -293,6 +315,8 @@ if __name__ == "__main__":
     elif args.mode == "check":
         metadata()
         print(TAG)
+    elif args.mode == "extension":
+        pack_extension(args.directory)
     elif args.mode == "publish":
         publish(args.directory)
     elif args.mode in ("check-mac", "activate-mac"):

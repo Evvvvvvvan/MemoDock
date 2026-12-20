@@ -10,8 +10,9 @@
 
 <p align="center">
   <a href="README.md">English</a> · 简体中文 &nbsp; / &nbsp;
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-macos-arm64.zip">Mac应用ZIP</a> ·
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-windows-x64.exe">Windows单文件EXE</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-macos-arm64.zip">Mac应用ZIP</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64.exe">Windows单文件EXE</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-browser-extension.zip">浏览器扩展ZIP</a> ·
   <a href="docs/guide.zh-CN.md">使用指南</a> ·
   <a href="docs/mcp.md">MCP接入</a>
 </p>
@@ -20,7 +21,7 @@
 
 **记忆坞把这些对话收在本机。** 找到原来的问答，可以先看一遍Codex会收到哪些内容，再导入整段正文。也可以只挑几条，写清下一步，交给另一个AI。过一阵子想查当初怎么定的，还能从项目记忆或附件回到原文。归档和检索免费，不用注册记忆坞账号，也不用安装模型。
 
-**0.0.7有什么变化** · [附件列表](docs/guide.zh-CN.md#搜索对话和附件)里的「查看原文」和「补全原件」现在能完整显示，窄窗口下也能看清。[从0.0.2至0.0.6升级](docs/guide.zh-CN.md#在应用内升级) · [从0.0.1手动安装](#下载安装)
+**0.0.8可以把整段对话直接交给更多工具了。** 选DeepSeek Harness或Claude Code，核对项目目录，点「一键导入」。[看看其他目标怎么选](#把整段对话交给哪个工具) · [从0.0.2至0.0.7升级](docs/guide.zh-CN.md#在应用内升级) · [从0.0.1手动安装](#下载安装)
 
 ## 在Antigravity停下，换Codex接着做
 
@@ -36,7 +37,7 @@
 
 ![「核对正文」按顺序列出Atlas的4条消息，从进隧道时断网，到重连后还没做的测试。](docs/images/review-zh.png)
 
-点「返回导入 → 导入Codex…」并确认。记忆坞会读回本机会话，核对历史。再次导入时，如果来源对话、正文和项目目录都匹配，就能复用已有会话。点「打开Codex会话」后，下一条消息由你自己发。
+点「返回导入 → 导入Codex」。记忆坞会读回本机会话，核对历史。再次导入时，如果来源对话、正文和项目目录都匹配，就能复用已有会话。点「打开Codex会话」后，下一条消息由你自己发。
 
 **Codex还缺什么？** 第3条消息里提到「测试步骤见附件」，但 `route-test.txt` 留在记忆坞里。如果项目目录里有对应的代码，可以把文件里的步骤写进下一条问题。
 
@@ -66,18 +67,30 @@ Mac版通过本机Codex的实验性协议导入。在Windows上，先用Codex创
 
 即使同步后这段对话移出了可见区域，你也可以接着写。手写的内容、目标平台和隐私选项都会保留。原文有更新时，自选消息需要重新勾选。中途去看同一段对话里的附件原文，返回后草稿也还在。**如果你手动改过页眉**，记忆坞无法自动隐藏目录和链接时会暂停复制。先另存编辑内容，再重新生成，或取消隐藏并自行检查预览。[了解遮盖和重新生成规则](docs/guide.zh-CN.md#续聊稿)
 
-**勾选和编辑只对续聊稿生效。** 切回「导入会话」，示例里全部4条消息都会带过去。为DeepSeek Harness保存ZIP、为Claude Code保存JSONL时也是如此。
+**勾选和编辑只对续聊稿生效。** 切回「导入会话」，示例里的4条正文都会带过去。
 
-| 想在哪儿继续 | 在记忆坞里怎么做 | 还要做什么 |
+## 把整段对话交给哪个工具
+
+打开对话，点「导入与续聊 → 导入会话」。上方列出11个本机工具，也可以切到15个网页AI。原会话会留在记忆坞。
+
+![Atlas在导入会话页选中DeepSeek Harness，项目目录、核对正文和一键导入同时可见。](docs/images/local-import-zh.png)
+
+| 目标 | 在记忆坞里怎么做 | 导入后去哪找 |
 | --- | --- | --- |
-| **Codex** | 选项目，确认导入 | 打开目标会话，自己发下一条消息 |
-| **DeepSeek Harness** | 选「保存ZIP…」，生成v3会话包 | 在Harness的「设置 → 通用设置 → 数据管理 → 导入DeepSeek会话」选择ZIP和工作区。重复导入会多一份副本 |
-| **Claude Code** | 选项目，保存JSONL，点「复制命令」 | 核对项目路径，在支持从JSONL恢复的Claude Code终端执行命令 |
-| **Antigravity、网页AI或其他聊天工具** | 选「续聊稿」，核对要复制的文字 | 粘贴到目标会话。可选的浏览器扩展也能把续聊稿填进支持的网页输入框 |
+| Codex | 选项目，点「导入Codex」 | 点「打开Codex会话」 |
+| DeepSeek Harness | 退出Harness，选项目，点「一键导入」 | 重新打开Harness，到该工作区找标题以MemoDock开头的会话。无需解压或选文件 |
+| Claude Code、Gemini CLI | 选项目，点「一键导入」 | 在同一目录用客户端的会话恢复功能打开 |
+| Antigravity、Cursor | 先在目标工具里用过这个项目，退出后再导入 | 重新打开项目，查看历史列表。Antigravity仅适配部分v1轨迹库 |
+| OpenCode、WorkBuddy、ZCode、千问办公 | 选择本机已有会话库的项目，点「一键导入」 | 打开对应项目的会话列表。[查看版本和账号限制](docs/guide.zh-CN.md#导入会话) |
+| Grok Bot、15个网页AI | 在默认浏览器[安装并配对扩展](docs/guide.zh-CN.md#浏览器扩展)，再点「填入网页」 | 网页上会出现一份待发送的草稿。Grok Bot用Grok网页接收，桌面历史不会新增记录 |
+
+![网页AI选择页，选中ChatGPT，下方显示填入网页。](docs/images/web-import-zh.png)
+
+**第一次使用先拿Atlas试一遍。** 直接导入会写入目标工具的本地目录或会话索引，客户端升级可能改变格式。遇到「会话库未就绪」或「项目未就绪」，请先在目标工具里建一条对话，再回记忆坞重新检查。需要留一份独立文件时，仍可为Harness保存ZIP、为Claude Code保存JSONL。
 
 ## 把散落的对话收进记忆坞
 
-**左侧的「导入到记忆坞」** 读取你已有的对话文件。**对话里的「导入与续聊」** 把收录好的内容交给别的工具。如果你刚在这台电脑上用过Antigravity、Codex或Claude Code，通常直接同步就行，省去导出文件这一步。
+在左侧点「导入到记忆坞 → 立即同步」，就能把已启用工具的历史收进来。要指定某个工具，点「管理来源」。已有ZIP、JSON或笔记文件，也可以拖进同一页。
 
 ![「导入到记忆坞」页面列出能读取的对话归档和文档格式。](docs/images/archive-zh.png)
 
@@ -118,25 +131,25 @@ Mac版通过本机Codex的实验性协议导入。在Windows上，先用Codex创
 
 ## 下载安装
 
-[MemoDock 0.0.7](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.7) 可直接下载，无需登录GitHub。从下表选一个文件即可。请跳过GitHub自动生成的 **Source code**，里面只有源码。
+[MemoDock 0.0.8](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.8) 可直接下载，无需登录GitHub。从下表选一个文件即可。请跳过GitHub自动生成的 **Source code**，里面只有源码。
 
 | 系统 | 免安装 | 其他下载 |
 | --- | --- | --- |
-| 搭载Apple芯片的Mac，macOS 14及以上 | 解压[Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-macos-arm64.zip)，打开 `MemoDock.app`。 | 打开[DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-macos-arm64.dmg)，把MemoDock拖到「应用程序」。 |
-| Windows x64 | 下载[单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-windows-x64.exe)，双击运行。 | 想从开始菜单启动，可选[安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-windows-x64-setup.exe)。也可下载[便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-windows-x64.zip)。 |
+| 搭载Apple芯片的Mac，macOS 14及以上 | 解压[Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-macos-arm64.zip)，打开 `MemoDock.app`。 | 打开[DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-macos-arm64.dmg)，把MemoDock拖到「应用程序」。 |
+| Windows x64 | 下载[单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64.exe)，双击运行。 | 想从开始菜单启动，可选[安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64-setup.exe)。也可下载[便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64.zip)。 |
 
-打开前请按[校验步骤](docs/guide.zh-CN.md#安装桌面应用)对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/SHA256SUMS.txt)核对文件。Mac版采用临时签名，未经Apple公证。Windows程序均未签名。系统可能会拦截首次启动，请保持安全防护开启。
+打开前请按[校验步骤](docs/guide.zh-CN.md#安装桌面应用)对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/SHA256SUMS.txt)核对文件。Mac版采用临时签名，未经Apple公证。Windows程序均未签名。系统可能会拦截首次启动，请保持安全防护开启。
 
 **还在用0.0.1？** 这个版本没有更新按钮。先[备份数据库和附件](docs/guide.zh-CN.md#备份与恢复)，另存没写完的稿子，退出记忆坞，再用上面的下载链接手动换到新版。
 
-**正在用0.0.2至0.0.6？** 打开「数据与设置 → 常规」，点「检查更新」。Mac用户请先把[备份](docs/guide.zh-CN.md#备份与恢复)放在 `MemoDock.app` 外。如果数据目录也在应用包里，请先移出来再升级。从0.0.3起，更新按钮在「常规」页的「软件更新」分组。[Mac首次打开](docs/guide.zh-CN.md#安装桌面应用) · [升级和回退](docs/guide.zh-CN.md#在应用内升级)
+**正在用0.0.2至0.0.7？** 打开「数据与设置 → 常规」，点「检查更新」。Mac用户请先把[备份](docs/guide.zh-CN.md#备份与恢复)放在 `MemoDock.app` 外。如果数据目录也在应用包里，请先移出来再升级。从0.0.3起，更新按钮在「常规」页的「软件更新」分组。[Mac首次打开](docs/guide.zh-CN.md#安装桌面应用) · [升级和回退](docs/guide.zh-CN.md#在应用内升级)
 
 桌面端默认跟随系统首选语言。在「数据与设置」里可以选简体中文或英文，重启后生效。两个平台都可以离线排版公式，例如把 `$x^2$` 显示为x²，同一段里的变量 `$HOME` 和金额 `$19` 保留原样。公式解析失败时显示原文。
 
 ## 数据存在哪儿，谁能读到
 
 - **本机归档。** 首次启动默认自动同步支持的本地来源，可在「本地同步」调整来源和间隔。对话、索引和附件默认存在 `~/.memodock/`。补下载图片时会访问图片来源站点。
-- **交给其他工具的内容。** 自动遮盖可能有遗漏，整段导入前请点「核对正文」检查。你在Codex里继续提问时，历史正文可能随问题发给模型。续聊稿一旦填入网页，网页就能读到里面的内容。
+- **交给其他工具的内容。** 自动遮盖可能有遗漏，导入前请点「核对正文」。本机直导会在目标工具里增加会话，有些工具还需要写入项目索引。你继续提问时，历史可能随问题发给模型。网页从填入那一刻起就能读取正文。
 - **检查更新。** 点击「检查更新」和下载前，记忆坞会向GitHub查询最新公开版本，不上传对话或附件。
 - **客户端权限。** 浏览器访问本机服务需要配对。开启「严格配对」后，其他本机HTTP客户端也要提供令牌。只给可信客户端接入MCP，指定项目后，其他检索工具仍能查整个归档库。
 - **备份。** 数据库快照保存项目关联、进度和记忆。完整对话ZIP带上已归档的附件原件。两类内容都要留时，请[分别备份](docs/guide.zh-CN.md#备份与恢复)。

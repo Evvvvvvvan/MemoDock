@@ -30,6 +30,8 @@
   "connected": {"message": "Connected"},
   "connectedPending": {"message": "Online · $COUNT$ queued", "placeholders": {"count": {"content": "$1"}}},
   "connectionInfo": {"message": "Connected to 127.0.0.1:$PORT$ (v$VERSION$)$TOTAL$", "placeholders": {"port": {"content": "$1"}, "version": {"content": "$2"}, "total": {"content": "$3"}}},
+  "extensionSettings": {"message": "Extension settings"},
+  "closeSettings": {"message": "Done"},
   "connectionSettings": {"message": "Desktop connection and port"},
   "contextMenu": {"message": "Search in MemoDock side panel"},
   "continueChat": {"message": "Continue"},

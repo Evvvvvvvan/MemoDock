@@ -109,7 +109,7 @@ func (m *model) importPage() {
 				})
 				ui.TextArea(&m.doc.Text, tr("文档预览"), "").ReadOnly(true).FillWidth().Grow(1)
 				adminLine(func() {
-					ui.Text(tr("文档仅保存在本机，导入后可在项目接力中关联。")).Width(0).Grow(1).Ellipsis().Muted().FontSize(12)
+					ui.Wrap(tr("文档仅保存在本机，导入后可在项目接力中关联。")).Width(0).Grow(1).Muted().FontSize(12).LineHeight(17)
 					if ui.Button(tr("取消")).Small().Ghost().Disabled(m.importing).Clicked() {
 						m.doc = documentPreview{}
 					}
@@ -122,7 +122,24 @@ func (m *model) importPage() {
 			})
 			return
 		}
-		ui.Scroll().FillWidth().Grow(1).Pad(20).Gap(18).Scrollbars().Children(func() {
+		ui.Scroll().FillWidth().Grow(1).Pad(20).Gap(16).Scrollbars().Children(func() {
+			ui.Row().FillWidth().PadX(16).PadY(14).Items(ui.Center).Gap(12).Border(1, t.Border).Radius(12).Children(func() {
+				m.icon("externaldrive", 24)
+				ui.Column().Width(0).Grow(1).Gap(4).Children(func() {
+					ui.Text(tr("从本机工具导入")).FontSize(15).Bold()
+					ui.Wrap(tr("同步已启用来源的会话和附件。要移交给其他 AI，请打开对话，点「导入与续聊」。")).FillWidth().FontSize(12).LineHeight(18).Muted()
+				})
+				if ui.Button(tr("管理来源")).Small().Ghost().Clicked() {
+					m.openView("agents", "")
+				}
+				label := tr("立即同步")
+				if m.syncing {
+					label = tr("同步中…")
+				}
+				if ui.Button(label).Small().Outline().Disabled(m.syncing || m.importing).Clicked() {
+					m.sync()
+				}
+			})
 			ui.Row().FillWidth().Background(t.Muted).Border(1, t.Border).Radius(12).PadX(20).PadY(22).Gap(16).Items(ui.Center).Children(func() {
 				ui.Column().Size(50, 50).Background(t.Selection).Radius(13).Items(ui.Center).Justify(ui.Center).Children(func() {
 					m.icon("square.and.arrow.down", 27)
@@ -182,7 +199,7 @@ func (m *model) importPage() {
 						}
 						ui.Row().FillWidth().MinHeight(49).PadY(7).Gap(11).Items(ui.Center).Children(func() {
 							m.icon(r[0], 20)
-							ui.Text(r[1]).FontSize(13).Bold().Width(92)
+							ui.Wrap(r[1]).FontSize(13).Bold().Width(112).LineHeight(18)
 							ui.Column().Width(0).Grow(1).Children(func() {
 								ui.Wrap(r[2]).FillWidth().FontSize(12).Muted().LineHeight(18)
 							})

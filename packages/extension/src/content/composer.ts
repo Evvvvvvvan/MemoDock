@@ -49,7 +49,7 @@ function isLikelySearchInput(el: HTMLElement): boolean {
   return /\bsearch\b|搜索历史|搜索对话/.test(hint);
 }
 
-function findBestComposer(adapter: PlatformAdapter | null): { el: HTMLElement; selector: string } | null {
+function findBestComposer(adapter: PlatformAdapter | null, strict = false): { el: HTMLElement; selector: string } | null {
   const selectors = [
     ...(adapter?.inputSelectors || []),
     ...GENERIC_COMPOSER_SELECTORS,
@@ -80,7 +80,7 @@ function findBestComposer(adapter: PlatformAdapter | null): { el: HTMLElement; s
   if (primaryMatches.length > 0) {
     return primaryMatches[0];
   }
-  if (fallbackMatches.length > 0) {
+  if (!strict && fallbackMatches.length > 0) {
     return fallbackMatches[0];
   }
   return null;
@@ -152,24 +152,44 @@ function moveCaretToEnd(el: HTMLElement): void {
   sel.addRange(range);
 }
 
+// 空段落会被浏览器读成额外的换行。按编辑器的块节点还原行边界，再和原文核对。
+function editorText(el: HTMLElement): string {
+  if (el instanceof HTMLTextAreaElement) return el.value;
+  if (!el.querySelector(':scope > div, :scope > p')) return el.innerText;
+  let text = '';
+  for (const node of Array.from(el.childNodes)) {
+    if (node instanceof HTMLElement && (node.tagName === 'DIV' || node.tagName === 'P')) {
+      if (node.previousSibling) text += '\n';
+      if (node.childNodes.length === 1 && node.firstChild instanceof HTMLBRElement) continue;
+      text += node.innerText;
+    } else {
+      text += node instanceof HTMLBRElement ? '\n' : node.textContent || '';
+    }
+  }
+  return text;
+}
+
 function insertIntoContentEditable(el: HTMLElement, text: string): boolean {
   el.focus();
   moveCaretToEnd(el);
 
   const existing = (el.textContent || '').replace(/\u200b/g, '').trim();
   const toInsert = existing.length > 0 ? `\n\n${text}` : text;
-  const checkToken = text.trim().slice(0, 24);
+  const before = editorText(el);
+  const inserted = () => editorText(el) !== before && editorText(el).replace(/\r\n?/g, '\n').trimEnd().endsWith(text.replace(/\r\n?/g, '\n').trimEnd());
 
   // Strategy 1: execCommand('insertText') — native integration with ProseMirror / Quill / ChatGPT
   try {
     const ok = document.execCommand('insertText', false, toInsert);
-    if (ok && (!checkToken || (el.textContent || '').includes(checkToken))) {
+    if (ok && inserted()) {
       el.dispatchEvent(new Event('input', { bubbles: true }));
       return true;
     }
   } catch {
     // try next strategy
   }
+
+  if (editorText(el) !== before) return inserted();
 
   // Strategy 2: synthetic ClipboardEvent('paste') — works with Lexical / Slate / React editors
   try {
@@ -182,13 +202,13 @@ function insertIntoContentEditable(el: HTMLElement, text: string): boolean {
         clipboardData: dt,
       });
       el.dispatchEvent(pasteEvent);
-      if (!checkToken || (el.textContent || '').includes(checkToken)) {
-        return true;
-      }
+      if (editorText(el) !== before || pasteEvent.defaultPrevented) return inserted();
     }
   } catch {
     // try fallback DOM injection
   }
+
+  if (editorText(el) !== before) return inserted();
 
   // Strategy 3: structured paragraph DOM insertion + InputEvent
   try {
@@ -220,7 +240,7 @@ function insertIntoContentEditable(el: HTMLElement, text: string): boolean {
       el.dispatchEvent(new Event('input', { bubbles: true }));
     }
     el.dispatchEvent(new Event('change', { bubbles: true }));
-    return !checkToken || (el.textContent || '').includes(checkToken);
+    return inserted();
   } catch {
     return false;
   }
@@ -255,4 +275,31 @@ export function insertTextIntoAiComposer(
     return { ok: true, inserted: true, selector };
   }
   return { ok: false, inserted: false, selector, error: 'AI输入框拒绝写入内容' };
+}
+
+export async function fillNewChat(adapter: PlatformAdapter | null, target: string, origin: string, text?: string): Promise<string> {
+  const url = new URL(window.location.href);
+  if (!adapter || adapter.platform !== target || url.origin !== origin || url.protocol !== 'https:' || !adapter.match(url)) {
+    return 'wrongPage';
+  }
+  if (adapter.getExplicitConversationId(url, document) || adapter.isStreaming(document)) return 'occupied';
+  const found = findBestComposer(adapter, true);
+  if (!found) return 'missing';
+  const { el } = found;
+  if (el instanceof HTMLInputElement || el.closest('[role="dialog"],[role="search"]')) return 'missing';
+  const value = () => editorText(el);
+  if (value().replace(/[\u200b\ufeff]/g, '').trim() || el.querySelector('img,video,audio,[contenteditable="false"]')) return 'occupied';
+  if (text === undefined) return 'ready';
+  if (!text.trim()) return 'rejected';
+  if (el instanceof HTMLTextAreaElement && el.maxLength >= 0 && el.maxLength < text.length) return 'truncated';
+
+  // 页面初始化或输入框重新挂载时，不能把整段历史追加到已有草稿。
+  el.focus();
+  if (!el.isConnected || window.location.href !== url.href || value().trim()) return 'occupied';
+  const ok = el instanceof HTMLTextAreaElement ? insertIntoTextAreaOrInput(el, text) : insertIntoContentEditable(el, text);
+  if (!ok) return 'rejected';
+  await new Promise((resolve) => setTimeout(resolve, 240));
+  if (!el.isConnected || window.location.href !== url.href) return 'rejected';
+  const normalized = (v: string) => v.replace(/\r\n?/g, '\n').trim();
+  return normalized(value()) === normalized(text) ? 'filled' : 'truncated';
 }

@@ -12,21 +12,21 @@
 
 ## 安装桌面应用
 
-打开[MemoDock 0.0.7](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.7)，按系统选一个文件。下载地址已公开，无需登录GitHub。
+打开[MemoDock 0.0.8](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.8)，按系统选一个文件。下载地址已公开，无需登录GitHub。
 
-**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.7。以后可以[在应用内升级](#在应用内升级)。
+**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.8。以后可以[在应用内升级](#在应用内升级)。
 
 | 系统 | 免安装 | 其他下载 |
 | --- | --- | --- |
-| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-macos-arm64.dmg) |
-| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-windows-x64.zip) |
+| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-macos-arm64.dmg) |
+| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64.zip) |
 
 GitHub自动生成的 **Source code** 只包含源码，想直接运行应用，请选上表里的文件。
 
-**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
+**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
 
-- macOS终端用 `shasum -a 256 MemoDock-0.0.7-macos-arm64.zip`
-- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.7-windows-x64.exe).Hash`
+- macOS终端用 `shasum -a 256 MemoDock-0.0.8-macos-arm64.zip`
+- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.8-windows-x64.exe).Hash`
 
 Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即使校验值一致，系统也可能拦截首次启动。请保持安全防护开启。
 
@@ -40,7 +40,7 @@ Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即�
 
 首次启动时，记忆坞会自动读取支持的本地历史。如果只想试样例，避免收录个人对话，可以使用没有个人历史的独立系统账号。单独更改归档目录不会改变读取来源。
 
-在「数据与设置 → 常规」确认版本号是 `0.0.7`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
+在「数据与设置 → 常规」确认版本号是 `0.0.8`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
 
 桌面端默认跟随系统首选语言，也可以指定简体中文或英文，重启后生效。程序位置有变动时，请核对[Stdio客户端配置](mcp.md)里的启动路径。
 
@@ -115,14 +115,16 @@ Grok Bot支持两种结构。一种用 `id`、`title`、`messages[{role,content}
 
 ## 浏览器扩展
 
-支持Chrome和Edge 116及以上版本。扩展跟随浏览器界面语言，提供简体中文和英文。切换语言不会翻译对话原文或导出文件。用Node.js 24在仓库根目录构建Manifest V3扩展。
+下载[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-browser-extension.zip)，解压到准备长期保留的文件夹，确认里面有 `manifest.json`。Chrome和Edge需为116或更高版本。扩展跟随浏览器语言，支持英文和简体中文。对话原文和导出的内容保持原样。
+
+如果你想从源码构建，可以在仓库根目录用Node.js 24运行以下命令。
 
 ```sh
 npm ci
 npm run build:extension
 ```
 
-1. 打开 `chrome://extensions` 或 `edge://extensions`，开启「开发者模式」，点「加载已解压的扩展程序」，选择 `packages/extension/dist/`。
+1. 打开 `chrome://extensions` 或 `edge://extensions`。开启开发者模式，点「加载已解压的扩展程序」，选上面包含 `manifest.json` 的文件夹。从源码构建的用户选择 `packages/extension/dist/`。更新时在原目录替换扩展文件，再点「重新加载」。
 2. 在桌面端「数据与设置 → 配对与安全」点「生成配对码」，把6位数字填到扩展侧栏。配对码只能用一次，120秒后或连续输错5次后失效。
 3. 在支持的网站打开对话。回复结束后，扩展会把页面能读到的内容同步到本机，也可点悬浮按钮立即同步。想把没打开过的历史对话一起导入，可以用网站提供的导出文件。
 4. 在侧栏里搜索、阅读原文或查看图片。换个网页续聊时，点「复制续聊」或「填入当前AI输入框」。填入失败时，扩展会尝试复制到剪贴板。发送前请核对网页和正文。
@@ -192,7 +194,7 @@ npm run build:extension
 
 ### 导入会话
 
-下面三个目标的面板里，「最近对话摘录」只显示最后一轮问答的片段。点「核对正文」，就能按顺序查看自动遮盖后的内容，每页最多8条。看完点「返回导入」。如果提示原文变化，请刷新后重新选择对话。
+「最近对话摘录」只显示最后一轮问答的片段。点「核对正文」，就能按顺序查看自动遮盖后的内容，每页最多8条。看完点「返回导入」。如果提示原文变化，请刷新后重新选择对话。
 
 导入会带上归档里用户和助手的全部非空正文，跳过附件、单独保存的思考过程和工具记录。如果最先说话的是助手，预览会把开场回复作为引用附在首问前，导入前需要你确认。整段对话里没有用户提问时，可以用续聊稿。
 
@@ -201,7 +203,7 @@ npm run build:extension
 **Codex**
 
 1. 选择Codex，核对本机项目目录和消息条数。在Windows上需要先用Codex创建一条本地会话，必要时点「重新检查」。
-2. 点「导入Codex…」并确认。记忆坞会读回历史核对。来源对话、遮盖后的正文和项目目录都匹配时，可以复用已有会话。换目录或正文有变化时，可能会新建会话。提示回读不完整时，先在目标项目里查找会话，避免重复导入。
+2. 点「导入Codex」。记忆坞会读回历史核对。来源对话、遮盖后的正文和项目目录都匹配时，可以复用已有会话。换目录或正文有变化时，可能会新建会话。提示回读不完整时，先在目标项目里查找会话，避免重复导入。
 3. 点「打开Codex会话」，核对项目和对话。导入不会发起新一轮提问。你继续提问时，Codex可能把历史正文一起发给模型。
 
 macOS版会在 `/Applications` 下的ChatGPT或Codex应用中找兼容的可执行文件，启动禁止联网的本地服务，调用Codex的实验性协议。
@@ -212,11 +214,33 @@ macOS版会在 `/Applications` 下的ChatGPT或Codex应用中找兼容的可执�
 
 **DeepSeek Harness**
 
-点「保存ZIP…」。在Harness的「设置 → 通用设置 → 数据管理 → 导入DeepSeek会话」选择v3格式的ZIP和工作区。同一角色的相邻正文会按原顺序合在一起。末轮提问还没收到答复时，仍会保留未回复状态。重复导入会多出一份副本。这个ZIP供Harness使用，迁移记忆坞里的对话和附件请用[完整对话ZIP](#备份与恢复)。
+先退出Harness。选好项目后点「一键导入」，记忆坞会写入v4会话日志和v2工作区索引。再次打开Harness，在对应项目里找以MemoDock开头的会话。相邻同角色消息会按顺序合并。没有回复的末条提问仍会保留。重复导入同一段正文时会先核对原有记录。
+
+![选择DeepSeek Harness后直接导入Atlas](images/local-import-zh.png)
+
+如需备份，原有的v3会话ZIP仍可另存。点「保存ZIP…」后，在Harness的「设置 → 通用设置 → 数据管理 → 导入DeepSeek会话」选择v3格式的ZIP和工作区。手动重复导入ZIP会多一份副本。这个ZIP供Harness使用，迁移记忆坞里的对话和附件请用[完整对话ZIP](#备份与恢复)。
 
 **Claude Code**
 
-核对项目目录，点「保存JSONL…」。文件里包含目标项目路径。点「复制命令」，检查生成的 `claude --resume` 命令里的目录和文件。请用支持从JSONL恢复的Claude Code，在终端或Windows PowerShell里执行这条命令。命令带有 `--fork-session`，会在新会话里继续。
+点「一键导入」，在目标目录运行 `claude --resume`，从列表里选择这段对话。直接导入使用项目目录下的JSONL会话文件。需要把文件带到另一台电脑时，也可以另存。核对项目目录，点「保存JSONL…」。文件里包含目标项目路径。点「复制命令」，检查生成的 `claude --resume` 命令里的目录和文件。请用支持从JSONL恢复的Claude Code，在终端或Windows PowerShell里执行这条命令。命令带有 `--fork-session`，会在新会话里继续。
+
+**其他本机工具**
+
+直接导入会在目标工具的本地会话库里添加历史。先备份要保留的客户端数据。记忆坞的备份只覆盖记忆坞归档。工作区、账号或版本不匹配时，换到正确目录或更新客户端后重试。
+
+| 目标 | 可写入的本地格式与使用条件 |
+| --- | --- |
+| Gemini CLI | `.gemini/tmp` 下项目的会话JSON。兼容已登记的项目目录和旧版项目哈希。 |
+| Antigravity | 实验性。退出应用，选择用过的单目录项目。需要v1 SQLite轨迹库、未压缩的步骤正文和项目摘要索引。 |
+| Cursor | 退出应用。需要能唯一匹配项目目录的工作区、会话列表和全局消息库。 |
+| OpenCode、ZCode、千问办公 | 支持使用 `session`、`message` 和 `part` 三张表的本地版本。使用原项目身份。千问办公还支持旧版 `.qwenworkcn/projects` 下的JSONL。 |
+| WorkBuddy | 需要本机会话文件和 `workbuddy.db` 中的历史索引。有账号字段时只接受能确定唯一账号的记录。 |
+
+**网页AI和Grok Bot**
+
+在[配对过的浏览器](#浏览器扩展)中使用扩展1.2.0或更高版本。选「网页AI」和一个网站，点「填入网页」。Grok Bot也走这条路径，目标为Grok网页。扩展会检查新对话的输入框，保留已有草稿，填好后等你核对并发送。网页可以立即读取填入的内容，云端不会因此新增一段逐轮历史。长对话超过网页限制时，改用续聊稿。
+
+![选中ChatGPT后填入新对话](images/web-import-zh.png)
 
 ### 续聊稿
 
@@ -268,7 +292,8 @@ Mac默认把数据放在 `~/.memodock/`，Windows放在 `%USERPROFILE%\.memodock
 
 ```mermaid
 flowchart LR
-    Logs["本地会话文件"] -->|只读| Service
+    Logs["本地会话文件"] -->|读取历史| Service
+    Service -->|用户点击导入| Target["目标会话与索引"]
     Files["导出包和文档"] -->|导入| Service
     Extension["浏览器扩展"] <-->|HTTP 和 SSE| Service
     Agent["MCP 客户端"] <-->|Streamable HTTP| Service

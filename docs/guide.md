@@ -12,21 +12,21 @@
 
 ## Install the desktop app
 
-Open [MemoDock 0.0.7](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.7) and choose one file for your system. Downloads are public. You don’t need a GitHub account.
+Open [MemoDock 0.0.8](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.8) and choose one file for your system. Downloads are public. You don’t need a GitHub account.
 
-**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.7 once. For future releases, [update from settings](#update-memodock).
+**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.8 once. For future releases, [update from settings](#update-memodock).
 
 | System | Run without an installer | Other downloads |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-macos-arm64.dmg) |
-| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/MemoDock-0.0.7-windows-x64.zip) |
+| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-macos-arm64.dmg) |
+| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-windows-x64.zip) |
 
 Skip GitHub’s **Source code** archives. They contain source files for developers.
 
-**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.7/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
+**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
 
-- macOS Terminal — `shasum -a 256 MemoDock-0.0.7-macos-arm64.zip`
-- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.7-windows-x64.exe).Hash`
+- macOS Terminal — `shasum -a 256 MemoDock-0.0.8-macos-arm64.zip`
+- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.8-windows-x64.exe).Hash`
 
 The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch, even if the checksum matches. Leave its protections enabled.
 
@@ -40,7 +40,7 @@ If macOS only warns that it cannot verify the developer, check the source and SH
 
 On first launch MemoDock reads supported local histories automatically. To try the sample without collecting personal chats, use a separate OS account with no personal histories. Changing the archive location alone still leaves the source folders in scope.
 
-Check **Settings &amp; data → General** for `0.0.7` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
+Check **Settings &amp; data → General** for `0.0.8` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
 
 The app follows your system language. Select English or Simplified Chinese and restart MemoDock to override it. If the executable moved, check the path in any [Stdio client configuration](mcp.md).
 
@@ -115,14 +115,16 @@ Drop a file on the import page or select it there. ZIP and JSON archives import 
 
 ## Browser extension
 
-Use Chrome or Edge 116+. The extension follows the browser language and provides English and Simplified Chinese labels. The language setting leaves chat text and exports unchanged. To build the Manifest V3 extension with Node.js 24, run these commands from the repository root.
+Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.8/MemoDock-0.0.8-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
+
+To build the extension from source instead, run the following commands from the repository root with Node.js 24.
 
 ```sh
 npm ci
 npm run build:extension
 ```
 
-1. Open `chrome://extensions` or `edge://extensions`, enable developer mode and choose **Load unpacked**. Select `packages/extension/dist/`.
+1. Open `chrome://extensions` or `edge://extensions`, enable developer mode and choose **Load unpacked**. Select the folder containing `manifest.json`, or `packages/extension/dist/` for a source build. To update, replace the extension files in the same folder and click **Reload**.
 2. Start MemoDock. In the desktop pairing settings, generate a six-digit code. Enter it in the extension side panel. Each code works once and expires after 120 seconds or five failed attempts.
 3. Open a supported conversation. The extension captures messages available on the page as replies finish. The floating control lets you sync immediately. Use an export for older chats you have never opened.
 4. Search and read in the side panel. To continue a chat, copy the draft or insert it into the active composer. Check the destination and the text before sending. If insertion fails, the extension tries the clipboard.
@@ -192,7 +194,7 @@ Open **Import &amp; continue** in the conversation. Choose **Import chat** to tr
 
 ### Import chat
 
-For all three destinations, **Latest exchange** shows only an excerpt. Choose **Review messages** to read the masked text in order, up to eight messages per page. Check the first question and the last reply, then choose **Back to import**. If the source has changed, refresh and select the chat again.
+**Latest exchange** shows only an excerpt. Choose **Review messages** to read the masked text in order, up to eight messages per page. Check the first question and the last reply, then choose **Back to import**. If the source has changed, refresh and select the chat again.
 
 The import includes all nonempty user and assistant text in the archive. Attachments, separate reasoning fields and tool records stay behind. If the assistant spoke first, the preview quotes its opening replies with the first question. Confirm that choice before importing. Use a draft when there's no user question or you need to omit part of the history.
 
@@ -201,18 +203,42 @@ Automatic masking can miss credentials or hide too much, especially if a private
 **Codex**
 
 1. Choose Codex and select an existing local project folder. Check the path and the message count. On Windows, create a local Codex chat first and click **Check again** if needed.
-2. Click **Import into Codex…** and confirm. MemoDock checks the saved history. It can reuse an existing session when the source chat, masked text and project folder match. A different project or changed text may create a new thread. If verification fails, check the target project before trying again.
+2. Click **Import into Codex**. MemoDock checks the saved history. It can reuse an existing session when the source chat, masked text and project folder match. A different project or changed text may create a new thread. If verification fails, check the target project before trying again.
 3. Choose **Open in Codex**. Check that the conversation opens in the intended working copy. Importing sends no new message. Once you continue, Codex may send the history to its model.
 
 On macOS, MemoDock looks for a compatible Codex executable inside the ChatGPT or Codex app in `/Applications`. It launches a local app server with networking denied and uses the experimental Codex protocol. On Windows, use the same Codex home directory and model provider for import and resume. MemoDock reads the top-level `model_provider` in `config.toml` and defaults to `openai`. A profile or command-line override can hide the chat from your list. [Check your version and session directory](windows-build.md#which-windows-build-do-you-have). If Codex is unavailable, use **Copy draft** and paste it into the destination yourself.
 
 **DeepSeek Harness**
 
-Choose **Save ZIP…**. In Harness, go to data management under general settings, choose the DeepSeek conversation import option, then select the v3 ZIP and a workspace. Adjacent messages from the same role are grouped in order. A last question with no reply stays unanswered. Importing the ZIP twice creates a duplicate. This file is for Harness. To migrate your MemoDock archive, use a [full conversation ZIP](#backup-and-restore).
+Quit Harness. Choose the project and click **Import now**. MemoDock writes a v4 session log and registers it in the v2 workspace index. Look for a chat starting with “MemoDock · ” when you reopen the workspace. Consecutive messages from the same role are grouped in order. The last question can stay unanswered. Importing the same text again checks for an existing session.
+
+![Import the Atlas example directly into DeepSeek Harness](images/local-import-en.png)
+
+For a portable copy, the v3 ZIP option is still available. Choose **Save ZIP…**. In Harness, go to data management under general settings, choose the DeepSeek conversation import option, then select the v3 ZIP and a workspace. Importing the ZIP twice creates a duplicate. This file is for Harness. To migrate your MemoDock archive, use a [full conversation ZIP](#backup-and-restore).
 
 **Claude Code**
 
+Choose **Import now**. Run `claude --resume` in the project directory to choose the imported chat. MemoDock creates a JSONL session in the local project history. You can also save a separate file for another machine.
+
 Check the project folder and choose **Save JSONL…**. The file includes the project path. Click **Copy command**, review the folder and file in the generated `claude --resume` command, then run it with a compatible Claude Code CLI in Terminal or Windows PowerShell. The command uses `--fork-session` to resume in a new session.
+
+**Other local tools**
+
+Back up the target app’s data before using a new format. MemoDock backups cover its own archive. A local import adds history in the other app. Check the project, account and store version if a destination is unavailable.
+
+| Destination | Compatible local store |
+| --- | --- |
+| Gemini CLI | Project chat JSON under `.gemini/tmp`. Registered folders and legacy project hashes are supported. |
+| Antigravity | Experimental. Quit the app first. Requires a known single-folder project, v1 SQLite trajectories, uncompressed steps and the summary index. |
+| Cursor | Quit Cursor first. A single workspace must match the folder and have both a composer list and a global message store. |
+| OpenCode, ZCode, Qwen Work | Compatible SQLite stores with `session`, `message` and `part` tables. Uses the existing project identity. Qwen Work also supports legacy JSONL under `.qwenworkcn/projects`. |
+| WorkBuddy | Session transcripts and an index in `workbuddy.db`. If the index uses account IDs, exactly one account must be identifiable. |
+
+**Web apps and Grok Bot**
+
+[Pair the extension](#browser-extension) in your default browser. Use version 1.2.0 or later. Choose **Web AI**, select a site, then click **Fill web chat**. Grok Bot opens Grok on the web. The extension checks for an empty composer and leaves existing drafts alone. The site can read the text immediately. You review it and decide whether to send. The website receives a single draft. Your imported turns stay in MemoDock. For very long conversations, use a shorter handoff draft.
+
+![Choose ChatGPT to fill a new chat in the browser](images/web-import-en.png)
 
 ### Handoff draft
 
@@ -264,7 +290,8 @@ The desktop app uses a Go backend with SQLite WAL and FTS5. It stores attachment
 
 ```mermaid
 flowchart LR
-    Logs["Local session files"] -->|Read only| Service
+    Logs["Local session files"] -->|Sync| Service
+    Service -->|User starts import| Target["Target session and index"]
     Files["Exports and notes"] -->|Import| Service
     Extension["Browser extension"] <-->|HTTP and SSE| Service
     Agent["MCP client"] <-->|Streamable HTTP| Service

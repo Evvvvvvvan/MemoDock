@@ -17,8 +17,12 @@ func (s *service) claudeTransfer(opts M) (M, error) {
 	if err != nil {
 		return nil, err
 	}
+	return claudeFile(source, cwd, importUUID())
+}
+
+func claudeFile(source transferTranscript, cwd, session string) (M, error) {
 	lines := source.lines
-	session, stamp := importUUID(), now()
+	stamp := now()
 	var parent any
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)

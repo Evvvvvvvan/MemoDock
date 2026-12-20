@@ -193,12 +193,18 @@ func (m *model) nav(icon, label string, count int, active bool, fn func()) {
 	ui.Key(icon + "-" + label)
 	row := hit(ui.Row().FillWidth().Height(31).PadX(9).Gap(9).Items(ui.Center), label, active)
 	size := float32(13)
-	if !m.compact && m.sidebarSplit.Pos < 208 {
-		row.PadX(4).Gap(4)
-		size = 12
-		if count >= 1000 && icon == "deepseek_harness" {
+	if !m.compact && m.sidebarSplit.Pos < 230 {
+		row.PadX(5).Gap(5)
+		if m.sidebarSplit.Pos < 214 {
 			row.PadX(3).Gap(3)
+			size = 12
+		}
+		if count >= 1000 && m.sidebarSplit.Pos < 198 {
 			size = 11.5
+		}
+		if count >= 10000 && m.sidebarSplit.Pos < 192 {
+			row.PadX(2).Gap(2)
+			size = 11
 		}
 	}
 	if m.compact {

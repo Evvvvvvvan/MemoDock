@@ -32,7 +32,9 @@ func TestDesktopLayoutBounds(t *testing.T) {
 				m.sidebarSplit.Pos = size.side
 				m.listSplit.Pos = 262
 				m.palette = ui.LightTheme()
-				m.stats.TotalConversations = 248
+				m.stats.TotalConversations = 12874
+				m.stats.ByPlatform = map[string]int{"deepseek_harness": 1091}
+				m.platforms = []platform{{ID: "deepseek_harness", Name: "DeepSeek Harness", Category: "agent"}}
 				m.selected = "atlas"
 				m.rows = []summary{{ID: "atlas", Title: strings.Repeat("Atlas · Offline map ", 10), Platform: "codex", MessageCount: 972}}
 				m.total = 1
@@ -80,6 +82,10 @@ func TestDesktopLayoutBounds(t *testing.T) {
 				m.pane = ""
 				m.starred = true
 				check(tr("记忆坞"), tr("我的收藏"), tr("导入与续聊"))
+				m.starred = false
+				m.filter = "deepseek_harness"
+				check("DeepSeek Harness", "1091")
+				m.filter = ""
 				m.reading.panel = "continue"
 				d := &continueDraft{transferState: transferState{tab: "导入会话", target: "deepseek_harness", info: transferInfo{Count: 972, Turns: 133, Masked: 19, Cwd: "/Atlas", Codex: true}}}
 				m.reading.draft = d

@@ -140,7 +140,7 @@ jobs:
             'TestReaderScopeAndMessageMatching', 'TestReaderOpenLatest', 'TestReaderWheelHistory',
             'TestLayoutResumeVisibleRow', 'TestListResume', 'TestListWindow', 'TestListClearFilters',
             'TestAttachmentListSource', 'TestAttachmentRecoveryAndSource', 'TestAttachmentRecoverySwitch',
-            'TestAttachmentLabelsAndReturn', 'TestAttachmentScrollAndZoom', 'TestTransferDirectoryRefresh',
+            'TestAttachmentLabelsAndReturn', 'TestAttachmentScrollAndZoom', 'TestAttachmentActionText', 'TestTransferDirectoryRefresh',
             'TestFilteredDraftRefresh', 'TestReaderReopenFilteredRow', 'TestReaderRefreshSearch'
           )
           $pattern = '^(TestWindows.*|' + ($cases -join '|') + ')$'

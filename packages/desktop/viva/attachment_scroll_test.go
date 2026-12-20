@@ -121,3 +121,54 @@ func TestAttachmentScrollAndZoom(t *testing.T) {
 		}
 	}
 }
+
+func TestAttachmentActionText(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer useEnglish.Store(useEnglish.Load())
+	for _, english := range []bool{false, true} {
+		useEnglish.Store(english)
+		m := &model{pane: "attachments"}
+		m.attachList = []attachment{
+			{ID: "image", Filename: "show.png", MimeType: "image/png", LocalPath: "show.png"},
+			{ID: "file", Filename: "info.txt", MimeType: "text/plain", LocalPath: "info.txt"},
+			{ID: "record", Filename: "missing.png", MimeType: "image/png"},
+		}
+		m.attachTotal = len(m.attachList)
+		m.attachKind, m.fileView.scope = "all", "all"
+		page := ui.NewPage(ui.PageConfig{View: m.page})
+		canvas := new(gfx.Canvas)
+		canvas.SetPixelScale(2)
+		canvas.SetTextEngine(app.PlatformTextEngine())
+		driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 1240, Height: 790, Invalidator: &m.wake}), canvas)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, width := range []int{1240, 980} {
+			if err := driver.Resize(width, 610); err != nil {
+				t.Fatal(err)
+			}
+			if err := driver.Paint(); err != nil {
+				t.Fatal(err)
+			}
+			expected := map[string]int{tr("查看原文"): 3, tr("预览"): 1, tr("详情"): 1, tr("补全原件"): 1}
+			for _, text := range driver.Snapshot().Texts {
+				if _, ok := expected[text.Value]; !ok {
+					continue
+				}
+				expected[text.Value]--
+				// 点击区域完整时，按钮内边距仍可能裁掉首尾字形，按实际字重检查绘制范围。
+				w := canvas.TextWidthWeight(text.Value, text.Style.Size, text.Style.Weight)
+				if text.HasClip && (text.Bounds.X < text.ClipOf.X-0.01 || text.Bounds.X+w > text.ClipOf.Right()+0.01) {
+					t.Errorf("窗口宽度 %d，%s 文字范围 %.2f–%.2f 超出裁剪范围 %.2f–%.2f", width, text.Value, text.Bounds.X, text.Bounds.X+w, text.ClipOf.X, text.ClipOf.Right())
+				}
+			}
+			for label, left := range expected {
+				if left != 0 {
+					t.Errorf("窗口宽度 %d，%s 的绘制数量与预期相差 %d", width, label, left)
+				}
+			}
+		}
+		driver.Close()
+	}
+}

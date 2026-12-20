@@ -387,7 +387,7 @@ func (m *model) attachPage() {
 				ui.Text(adminDate(a.CreatedAt)).Width(130).TextCenter().Muted().FontSize(12)
 				ui.Row().Width(160).Items(ui.Center).Gap(4).Children(func() {
 					pending := m.locatingAttachment != nil && m.locatingAttachment.ID == a.ID
-					if ui.Button(tr("查看原文")).Small().Ghost().Width(76).Disabled(pending).Clicked() {
+					if ui.Button(tr("查看原文")).Small().Ghost().PadX(6).Width(76).Disabled(pending).Clicked() {
 						m.showAttachmentSource(a)
 					}
 					label := tr("预览")
@@ -396,7 +396,7 @@ func (m *model) attachPage() {
 					} else if !a.image() {
 						label = tr("详情")
 					}
-					if ui.Button(label).Small().Outline().Width(80).Clicked() {
+					if ui.Button(label).Small().Outline().PadX(6).Width(80).Clicked() {
 						m.previewAttachment(a)
 					}
 				})

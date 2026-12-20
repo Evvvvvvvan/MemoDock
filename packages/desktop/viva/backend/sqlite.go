@@ -13,6 +13,9 @@ package backend
 #endif
 #include <sqlite3.h>
 
+static int md_session_triggers(sqlite3 *db, int enabled) {
+	return sqlite3_db_config(db, SQLITE_DBCONFIG_ENABLE_TRIGGER, enabled, NULL);
+}
 static int md_clone(int fd, const char *target) {
 #ifdef __APPLE__
 	return fclonefileat(fd, AT_FDCWD, target, 0);
@@ -132,6 +135,18 @@ func sessionDatabase(path string) (*Store, error) {
 		}
 	}
 	return db, nil
+}
+
+// 仅用于已独占的会话写事务，开关只影响该次导入创建的连接。
+func (s *Store) sessionTriggers(enabled bool) error {
+	if !s.locked || !s.inTx || s.Readonly {
+		return errSessionLayout
+	}
+	var flag C.int
+	if enabled {
+		flag = 1
+	}
+	return s.sqlError(C.md_session_triggers(s.conn.db, flag))
 }
 
 func openSQLFlags(dir, path string, flags C.int) (*Store, error) {

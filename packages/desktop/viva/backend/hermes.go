@@ -184,6 +184,83 @@ func collectHermes(db *Store, path string) ([]*collectChat, error) {
 	return chats, nil
 }
 
+// 旧版系统 SQLite 禁止触发器写入 FTS5。只识别 Hermes 原生的索引和显示字段，
+// 不执行从外部库读出的 SQL，不放宽 trusted_schema，也不更改持久化触发器。
+func hermesIndexPlan(tx *Store) ([]string, error) {
+	rows, err := tx.Query("SELECT type,name,sql FROM sqlite_schema WHERE type='trigger' AND tbl_name='messages' OR type='table' AND name IN ('messages_fts','messages_fts_trigram','state_meta')")
+	if err != nil {
+		return nil, err
+	}
+	known := map[string]bool{}
+	for _, row := range rows {
+		name := str(row["name"])
+		if row["type"] == "trigger" {
+			switch name {
+			case "messages_message_uid_insert", "messages_display_order_insert",
+				"messages_fts_insert", "messages_fts_trigram_insert",
+				"messages_fts_delete", "messages_fts_update", "messages_fts_trigram_delete", "messages_fts_trigram_update",
+				"messages_transcript_revision_update", "messages_display_visibility_update", "messages_display_identity_update", "messages_display_identity_delete":
+			default:
+				return nil, errSessionLayout
+			}
+		} else if name != "state_meta" {
+			def := strings.ToLower(strings.Join(strings.Fields(str(row["sql"])), " "))
+			if !strings.HasPrefix(def, "create virtual table "+name+" using fts5(") {
+				return nil, errSessionLayout
+			}
+		}
+		known[name] = true
+	}
+	if !known["messages_fts_insert"] || !known["messages_fts"] || known["messages_fts_trigram_insert"] != known["messages_fts_trigram"] {
+		return nil, errSessionLayout
+	}
+	if known["state_meta"] {
+		pending, err := tx.One("SELECT 1 FROM state_meta WHERE key='fts_rebuild_high_water'")
+		if err != nil {
+			return nil, err
+		}
+		if pending != nil {
+			return nil, errSessionBusy
+		}
+	}
+	var plan []string
+	if known["messages_message_uid_insert"] {
+		plan = append(plan, "UPDATE messages SET message_uid=lower(hex(randomblob(16))) WHERE session_id=? AND message_uid IS NULL")
+	}
+	if known["messages_display_order_insert"] {
+		plan = append(plan, "UPDATE messages SET display_order=id WHERE session_id=? AND display_order IS NULL")
+	}
+	// 目标是全新的 CLI 会话，问答不含工具字段。两个索引以同一条消息的主键定位正文。
+	for _, name := range []string{"messages_fts", "messages_fts_trigram"} {
+		if known[name] {
+			plan = append(plan, "INSERT INTO "+name+"(rowid,content) SELECT id,content FROM messages WHERE session_id=?")
+		}
+	}
+	return plan, nil
+}
+
+const hermesInsert = "INSERT INTO messages(session_id,role,content,timestamp) VALUES(?,?,?,?)"
+
+func (e localSession) writeHermesMessages(tx *Store, first int64, plan []string) (err error) {
+	if len(plan) > 0 {
+		if err = tx.sessionTriggers(false); err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, tx.sessionTriggers(true)) }()
+	}
+	for i, line := range e.lines {
+		if err := tx.Exec(hermesInsert, e.id, line.role, line.text, float64(first+int64(i))/1000); err != nil {
+			return err
+		}
+	}
+	for _, sql := range plan {
+		if err := tx.Exec(sql, e.id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (e localSession) installHermes() (result M, err error) {
 	db, err := sessionDatabase(e.root)
 	if err != nil {
@@ -230,11 +307,18 @@ func (e localSession) installHermes() (result M, err error) {
 				e.id, "cli", e.cwd, e.title, float64(first)/1000, len(e.lines)); err != nil {
 				return err
 			}
-			for i, line := range e.lines {
-				if err := tx.Exec("INSERT INTO messages(session_id,role,content,timestamp) VALUES(?,?,?,?)",
-					e.id, line.role, line.text, float64(first+int64(i))/1000); err != nil {
+			var plan []string
+			if err := tx.Exec("EXPLAIN " + hermesInsert); err != nil {
+				if !strings.Contains(err.Error(), "unsafe use of virtual table \"messages_fts") {
 					return err
 				}
+				plan, err = hermesIndexPlan(tx)
+				if err != nil {
+					return err
+				}
+			}
+			if err := e.writeHermesMessages(tx, first, plan); err != nil {
+				return err
 			}
 		}
 		rows, err := tx.Query(hermesHistorySQL(messages)+" LIMIT ?", e.id, len(e.lines)+1)

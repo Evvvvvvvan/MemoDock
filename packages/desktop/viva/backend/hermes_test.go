@@ -17,7 +17,7 @@ func hermesFixture(t *testing.T, path string) *Store {
 		"CREATE TABLE sessions(id TEXT PRIMARY KEY, source TEXT NOT NULL, title TEXT UNIQUE, started_at REAL NOT NULL, cwd TEXT, model TEXT, message_count INTEGER, hidden INTEGER DEFAULT 0, archived INTEGER DEFAULT 0, session_key TEXT)",
 		"CREATE TABLE messages(id INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), role TEXT NOT NULL, content TEXT, timestamp REAL NOT NULL, active INTEGER DEFAULT 1, compacted INTEGER DEFAULT 0, display_order INTEGER, display_kind TEXT, display_metadata TEXT, _compressed_summary INTEGER DEFAULT 0)",
 		"CREATE VIRTUAL TABLE messages_fts USING fts5(content)",
-		"CREATE TRIGGER index_message AFTER INSERT ON messages BEGIN INSERT INTO messages_fts(rowid,content) VALUES(new.id,new.content); END")
+		"CREATE TRIGGER messages_fts_insert AFTER INSERT ON messages BEGIN INSERT INTO messages_fts(rowid,content) VALUES(new.id,new.content); END")
 }
 
 func TestHermesHistory(t *testing.T) {
@@ -157,6 +157,63 @@ func TestHermesImport(t *testing.T) {
 	}
 	if row, err := db.One("SELECT count(*) AS n,max(content='Saved follow-up') AS kept FROM messages"); err != nil || integer(row["n"]) != 6 || !truth(row["kept"]) {
 		t.Fatal(row, err)
+	}
+}
+
+func TestHermesIndexCompatibility(t *testing.T) {
+	db := hermesFixture(t, filepath.Join(t.TempDir(), "state.db"))
+	for _, sql := range []string{
+		"PRAGMA trusted_schema=OFF",
+		"ALTER TABLE messages ADD COLUMN message_uid TEXT",
+		"CREATE TRIGGER messages_message_uid_insert AFTER INSERT ON messages BEGIN UPDATE messages SET message_uid=lower(hex(randomblob(16))) WHERE id=new.id; END",
+		"CREATE TRIGGER messages_display_order_insert AFTER INSERT ON messages BEGIN UPDATE messages SET display_order=new.id WHERE id=new.id; END",
+		"CREATE VIRTUAL TABLE messages_fts_trigram USING fts5(content,tokenize='trigram')",
+		"CREATE TRIGGER messages_fts_trigram_insert AFTER INSERT ON messages BEGIN INSERT INTO messages_fts_trigram(rowid,content) VALUES(new.id,new.content); END",
+		"INSERT INTO sessions(id,source,started_at) VALUES('atlas','cli',1)",
+		"CREATE TABLE state_meta(key TEXT PRIMARY KEY,value TEXT)",
+		"CREATE TABLE receipts(value INTEGER)",
+		"CREATE TRIGGER receipt_insert AFTER INSERT ON receipts BEGIN UPDATE receipts SET value=2; END",
+	} {
+		if err := db.Exec(sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entry := localSession{id: "atlas"}
+	entry.lines = []codexText{{role: "user", text: "offline atlas"}, {role: "assistant", text: "ready"}}
+	if err := db.Transaction(func(tx *Store) error {
+		plan, err := hermesIndexPlan(tx)
+		if err != nil {
+			return err
+		}
+		if err := entry.writeHermesMessages(tx, 1000, plan); err != nil {
+			return err
+		}
+		return tx.Exec("INSERT INTO receipts VALUES(1)")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{
+		"SELECT 1 FROM messages_fts WHERE messages_fts MATCH 'offline'",
+		"SELECT 1 FROM messages_fts_trigram WHERE messages_fts_trigram MATCH 'fli'",
+		"SELECT count(*) FROM messages WHERE id=display_order AND length(message_uid)=32 HAVING count(*)=2",
+		"SELECT 1 FROM receipts WHERE value=2",
+		"SELECT 1 FROM pragma_trusted_schema WHERE trusted_schema=0",
+	} {
+		if row, err := db.One(query); err != nil || row == nil {
+			t.Fatal(query, err)
+		}
+	}
+	if err := db.Exec("INSERT INTO state_meta VALUES('fts_rebuild_high_water','50')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hermesIndexPlan(db); !errors.Is(err, errSessionBusy) {
+		t.Fatal("重建全文索引时应停止写入", err)
+	}
+	if err := db.Exec("CREATE TRIGGER guard BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT,'guard'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hermesIndexPlan(db); !errors.Is(err, errSessionLayout) {
+		t.Fatal("不得跳过未知的会话写入约束", err)
 	}
 }
 

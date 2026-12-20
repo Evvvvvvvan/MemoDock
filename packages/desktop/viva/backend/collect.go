@@ -383,33 +383,43 @@ func (s *Store) collectOne(agent, path string, retry bool) (int, bool, bool, err
 	if agent == "cursor" || agent == "zcode" {
 		inputs, err = collectDatabase(agent, path, mtime)
 	} else {
-		var data []byte
-		data, err = os.ReadFile(path)
-		if err == nil && agent == "antigravity" && (checkEmpty || backfill) && !recheck {
-			// 历史工具日志体积大。两个版本都没有用户媒体时，无需再解析所有模型回复。
-			if ok, e := hasAgentMedia(path, data); e != nil {
+		input := &collectChat{path: path, id: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), agent: agent}
+		if agent == "codex" {
+			file, e := os.Open(path)
+			if e != nil {
 				return 0, false, false, e
-			} else if !ok {
-				status := mediaSynced
-				if checkEmpty {
-					status = mediaEmpty
+			}
+			defer file.Close()
+			scan, header := newCodexScanner(io.LimitReader(file, info.Size()))
+			if !backfill {
+				// 子任务会继承主线程的 session_id 和输入历史，不能用它覆盖主对话或重复收图。
+				meta := obj(header["payload"])
+				if obj(meta["source"])["subagent"] != nil && str(meta["session_id"]) != "" && str(meta["id"]) != str(meta["session_id"]) {
+					return 0, true, false, s.SetSourceScanMtime(path, mtime, mediaEmpty)
 				}
-				return 0, true, false, s.SetSourceScanMtime(path, mtime, status)
+			}
+			_, err = input.readCodex(scan)
+		} else {
+			var data []byte
+			data, err = os.ReadFile(path)
+			if err == nil && agent == "antigravity" && (checkEmpty || backfill) && !recheck {
+				// 历史工具日志体积大。两个版本都没有用户媒体时，无需再解析所有模型回复。
+				if ok, e := hasAgentMedia(path, data); e != nil {
+					return 0, false, false, e
+				} else if !ok {
+					status := mediaSynced
+					if checkEmpty {
+						status = mediaEmpty
+					}
+					return 0, true, false, s.SetSourceScanMtime(path, mtime, status)
+				}
+			}
+			if err == nil {
+				err = input.parse(data)
 			}
 		}
-		if err == nil && agent == "codex" && !backfill {
-			// 子任务会继承主线程的 session_id 和输入历史，不能用它覆盖主对话或重复收图。
-			meta := obj(codexMeta(data)["payload"])
-			if obj(meta["source"])["subagent"] != nil && str(meta["session_id"]) != "" && str(meta["id"]) != str(meta["session_id"]) {
-				return 0, true, false, s.SetSourceScanMtime(path, mtime, mediaEmpty)
-			}
-		}
-		if err == nil {
-			input := &collectChat{path: path, id: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), agent: agent}
-			err = input.parse(data)
-			if err == nil && len(input.messages) > 0 {
-				inputs = []M{input.record(info, mtime)}
-			}
+		if err == nil && len(input.messages) > 0 {
+			inputs = []M{input.record(info, mtime)}
 		}
 	}
 	if err != nil {

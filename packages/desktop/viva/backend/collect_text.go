@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"iter"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -175,18 +176,22 @@ func (c *collectChat) record(st fs.FileInfo, mtime float64) M {
 		"sourcePath": c.path, "sourceMtimeMs": mtime, "sourceKind": "agent_collector", "parseHadBadLines": c.bad, "messages": c.messages}
 }
 func (c *collectChat) lines(data []byte, visit func(M, int)) {
+	visitCollectLines(c, bytes.SplitSeq(data, []byte("\n")), visit)
+}
+
+func visitCollectLines[T any](c *collectChat, lines iter.Seq[[]byte], visit func(T, int)) {
 	n := -1
-	for line := range bytes.SplitSeq(data, []byte("\n")) {
+	for line := range lines {
 		n++
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
-		var row M
+		var row *T
 		if json.Unmarshal(line, &row) != nil || row == nil {
 			c.bad = true
 			continue
 		}
-		visit(row, n)
+		visit(*row, n)
 	}
 }
 func (c *collectChat) parse(data []byte) error {
@@ -366,81 +371,85 @@ func collectCodexUser(raw string) string {
 	return strings.TrimSpace(collectBrowser.ReplaceAllString(collectReminder.ReplaceAllString(t, ""), ""))
 }
 func (c *collectChat) codex(data []byte) bool {
+	return c.codexLines(bytes.SplitSeq(data, []byte("\n")))
+}
+
+func (c *collectChat) codexLines(lines iter.Seq[[]byte]) bool {
 	var pending []string
 	var fallback []M
 	continuous := true
 	imported, remaining := false, 0
 	start := 0
-	c.lines(data, func(row M, line int) {
+	visitCollectLines(c, lines, func(row codexEvent, line int) {
 		if line == 0 {
-			start = integer(row["ordinal"])
+			start = integer(row.Ordinal)
 		}
-		if row["ordinal"] != float64(start+line) || (line > 0 && row["type"] == "session_meta") {
+		if row.Ordinal != float64(start+line) || (line > 0 && row.Type == "session_meta") {
 			continuous = false
 		}
-		p := obj(row["payload"])
-		if line == 0 && row["type"] == "session_meta" && (p["forked_from_id"] != nil || p["memodock_import"] == true) {
+		p := row.Payload
+		if line == 0 && row.Type == "session_meta" && (p.ForkedFromID != nil || p.MemoDockImport == true) {
 			// 接力副本只采集在 Codex 中继续的内容，保留新线程 ID，跳过继承的来源元数据。
-			if suffix, ok := strings.CutPrefix(str(p["originator"]), importOrigin); ok {
+			if suffix, ok := strings.CutPrefix(str(p.Originator), importOrigin); ok {
 				_, count, _ := strings.Cut(suffix, "-")
 				remaining, _ = strconv.Atoi(count)
 				imported = remaining > 0
 			}
 		}
 		if imported && line > 0 {
-			if row["type"] == "session_meta" {
+			if row.Type == "session_meta" {
 				return
 			}
 			if remaining > 0 {
 				// 每条导入正文后都有对应的可见事件，消费完这一对再接收新消息。
-				if row["type"] == "event_msg" && (p["type"] == "user_message" || p["type"] == "agent_message") {
+				if row.Type == "event_msg" && (p.Type == "user_message" || p.Type == "agent_message") {
 					remaining--
 				}
 				return
 			}
 		}
-		ts := str(row["timestamp"])
+		ts := row.Timestamp
 		c.stamp(ts)
-		switch row["type"] {
+		switch row.Type {
 		case "session_meta":
-			c.id = pickText(p["session_id"], p["id"], c.id)
-			c.cwd = pickText(p["cwd"], c.cwd)
-			c.model = pickText(c.model, p["model"])
+			c.id = pickText(p.SessionID, p.ID, c.id)
+			c.cwd = pickText(p.CWD, c.cwd)
+			c.model = pickText(c.model, p.Model)
 		case "turn_context":
-			c.cwd = pickText(c.cwd, p["cwd"])
-			c.model = pickText(p["model"], c.model)
+			c.cwd = pickText(c.cwd, p.CWD)
+			c.model = pickText(p.Model, c.model)
 		case "event_msg":
 			if len(c.messages) > 0 {
 				return
 			}
-			text := strings.TrimSpace(str(p["message"]))
+			text := strings.TrimSpace(str(p.Message))
 			role, prefix := "assistant", "ev-a-"
-			if p["type"] == "user_message" {
+			if p.Type == "user_message" {
 				role, prefix, text = "user", "ev-u-", collectCodexUser(text)
-			} else if p["type"] != "agent_message" {
+			} else if p.Type != "agent_message" {
 				return
 			}
 			if text != "" {
 				fallback = append(fallback, collectMessage(prefix+strconv.Itoa(len(fallback)), role, text, "", ts))
 			}
 		case "response_item":
-			if p["type"] == "reasoning" {
-				for _, part := range maps(p["summary"]) {
+			if p.Type == "reasoning" {
+				for _, part := range maps(p.Summary) {
 					if t := strings.TrimSpace(str(part["text"])); t != "" {
 						pending = append(pending, t)
 					}
 				}
 				return
 			}
-			role := str(p["role"])
-			if p["type"] != "message" || role != "user" && role != "assistant" {
+			role := p.Role
+			if p.Type != "message" || role != "user" && role != "assistant" {
 				return
 			}
 			var parts []string
 			image := false
 			var media collectMedia
 			var imageName string
-			for _, block := range maps(p["content"]) {
+			for _, block := range maps(p.Content) {
 				switch block["type"] {
 				case "input_image", "image_url":
 					image = true
@@ -478,7 +487,7 @@ func (c *collectChat) codex(data []byte) bool {
 			}
 			pending = nil
 			fallback = nil
-			id := collectID(p["id"], "ord-"+collectID(row["ordinal"], len(c.messages)))
+			id := collectID(p.ID, "ord-"+collectID(row.Ordinal, len(c.messages)))
 			item := collectMessage(id, role, strings.Join(parts, "\n"), thought, ts)
 			if len(media.files) > 0 {
 				item["attachments"] = media.files

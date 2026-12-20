@@ -1,8 +1,11 @@
 package backend
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
+	"io"
+	"iter"
 	"math"
 	"os"
 	"path/filepath"
@@ -38,6 +41,52 @@ func codexPairs(files []string) map[string]string {
 	return pairs
 }
 
+// 仅反序列化归档需要的字段。大段工具回执和加密推理内容不进入消息，也不分配对应的字符串。
+type codexEvent struct {
+	Type, Timestamp string
+	Ordinal         any
+	Payload         struct {
+		Type, Role                 string
+		ID, Model, CWD, Originator any
+		Message, Content, Summary  any
+		SessionID                  any `json:"session_id"`
+		ForkedFromID               any `json:"forked_from_id"`
+		MemoDockImport             any `json:"memodock_import"`
+	}
+}
+
+// 只处理本次扫描开始时已存在的字节。单条事件可含内嵌图片，缓冲区按行扩展。
+func newCodexScanner(r io.Reader) (*bufio.Scanner, M) {
+	scan := bufio.NewScanner(r)
+	scan.Buffer(make([]byte, 64*1024), math.MaxInt)
+	if !scan.Scan() {
+		return scan, nil
+	}
+	return scan, codexMeta(scan.Bytes())
+}
+
+// 首行已经用于判断分卷和子任务，仍需送入同一个解析器以保留原序号。
+func codexEvents(scan *bufio.Scanner) iter.Seq[[]byte] {
+	return func(yield func([]byte) bool) {
+		for scan.Bytes() != nil {
+			if !yield(scan.Bytes()) || !scan.Scan() {
+				return
+			}
+		}
+	}
+}
+
+func (c *collectChat) readCodex(scan *bufio.Scanner) (bool, error) {
+	continuous := c.codexLines(codexEvents(scan))
+	if err := scan.Err(); err != nil {
+		return false, err
+	}
+	if len(c.messages) == 0 && c.bad {
+		return false, errLogGap
+	}
+	return continuous, nil
+}
+
 func codexMeta(data []byte) M {
 	line, _, _ := bytes.Cut(data, []byte("\n"))
 	var row M
@@ -47,23 +96,26 @@ func codexMeta(data []byte) M {
 	return row
 }
 
-func codexPrefix(previous []byte, header M) ([]byte, bool) {
+func codexPrefix(previous io.ReaderAt, header M) (*io.SectionReader, bool) {
 	meta := obj(header["payload"])
 	link := obj(meta["history_base"])
 	session := str(meta["session_id"])
-	prior := codexMeta(previous)
+	n, cut := integer(link["end_ordinal_exclusive"]), integer(link["end_byte_offset"])
+	if n <= 0 || cut <= 0 || header["ordinal"] != float64(n) || link["end_ordinal_exclusive"] != float64(n) || link["end_byte_offset"] != float64(cut) {
+		return nil, false
+	}
+	var last [1]byte
+	if _, err := previous.ReadAt(last[:], int64(cut-1)); err != nil || last[0] != '\n' {
+		return nil, false
+	}
+	scan, prior := newCodexScanner(io.NewSectionReader(previous, 0, int64(cut)))
 	source := obj(prior["payload"])
 	if session == "" || str(meta["cwd"]) == "" || meta["cwd"] != source["cwd"] || session != source["session_id"] || session != link["thread_id"] || source["history_base"] != nil {
 		return nil, false
 	}
-	n, cut := integer(link["end_ordinal_exclusive"]), integer(link["end_byte_offset"])
-	if n <= 0 || cut <= 0 || cut > len(previous) || previous[cut-1] != '\n' || header["ordinal"] != float64(n) || link["end_ordinal_exclusive"] != float64(n) || link["end_byte_offset"] != float64(cut) {
-		return nil, false
-	}
-	prefix := previous[:cut]
 	// 卷尾可能包含已撤销的事件，必须同时满足明确的字节边界和完整事件序列。
 	i := 0
-	for line := range bytes.SplitSeq(prefix, []byte("\n")) {
+	for line := range codexEvents(scan) {
 		if len(line) == 0 {
 			continue
 		}
@@ -73,7 +125,7 @@ func codexPrefix(previous []byte, header M) ([]byte, bool) {
 		}
 		i++
 	}
-	return prefix, i == n
+	return io.NewSectionReader(previous, 0, int64(cut)), i == n && scan.Err() == nil
 }
 
 // 已归档的分卷仍走普通增量跳过。后卷更新时复用原归档的消息锚点，不再扫描前卷。
@@ -99,11 +151,12 @@ func (s *Store) codexPair(parent, child string) (handled bool, updated, skipped 
 	if same && unchanged && last["status"] == mediaSynced {
 		return true, 0, 2, nil
 	}
-	data, e := os.ReadFile(child)
+	file, e := os.Open(child)
 	if e != nil {
 		return
 	}
-	header := codexMeta(data)
+	defer file.Close()
+	scan, header := newCodexScanner(io.LimitReader(file, info.Size()))
 	meta := obj(header["payload"])
 	link := obj(meta["history_base"])
 	sid := str(meta["session_id"])
@@ -116,7 +169,8 @@ func (s *Store) codexPair(parent, child string) (handled bool, updated, skipped 
 		return
 	}
 	c := &collectChat{agent: "codex", path: child}
-	if !c.codex(data) || c.bad || c.id != sid || c.cwd != meta["cwd"] || len(c.messages) == 0 {
+	continuous, e := c.readCodex(scan)
+	if e != nil || !continuous || c.bad || c.id != sid || c.cwd != meta["cwd"] || len(c.messages) == 0 {
 		return
 	}
 	prev, e := s.One(`SELECT id,workspace_cwd,source_path,title,created_at FROM conversations WHERE id=?`, StableID("codex", sid))
@@ -138,17 +192,19 @@ func (s *Store) codexPair(parent, child string) (handled bool, updated, skipped 
 		c.first = str(prev["created_at"])
 		skipped = 1
 	} else {
-		raw, e := os.ReadFile(parent)
+		parentFile, e := os.Open(parent)
 		if e != nil {
 			return
 		}
-		prefix, ok := codexPrefix(raw, header)
+		defer parentFile.Close()
+		prefix, ok := codexPrefix(parentFile, header)
 		if !ok {
 			return
 		}
 		earlier := &collectChat{agent: "codex", path: parent}
-		earlier.codex(prefix)
-		if earlier.bad || earlier.id != sid || earlier.cwd != c.cwd || len(earlier.messages) == 0 || earlier.last > c.first {
+		prior, _ := newCodexScanner(prefix)
+		_, e = earlier.readCodex(prior)
+		if e != nil || earlier.bad || earlier.id != sid || earlier.cwd != c.cwd || len(earlier.messages) == 0 || earlier.last > c.first {
 			return
 		}
 		seen := map[string]bool{}

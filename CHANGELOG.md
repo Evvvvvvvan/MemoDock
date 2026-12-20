@@ -1,3 +1,29 @@
+## MemoDock 0.0.6
+
+**[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.6/MemoDock-0.0.6-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.6/MemoDock-0.0.6-windows-x64.exe)**
+
+[Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.6/MemoDock-0.0.6-macos-arm64.dmg) · [Windows installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.6/MemoDock-0.0.6-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.6/MemoDock-0.0.6-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.6/SHA256SUMS.txt)
+
+**Lower memory use when syncing long Codex chats.** MemoDock now reads large session logs one line at a time. It skips the contents of tool output and checks the boundary between log files before combining them.
+
+Your archive stays in place. There’s no need to import old chats again. [Scroll through chats and attachments](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.6/docs/guide.md#search-and-attachments) and return to your place after a restart.
+
+**Updating from 0.0.2–0.0.5?** Choose **Settings &amp; data → General → Check for updates**. Version 0.0.1 needs a manual install. [Updates and rollback](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.6/docs/guide.md#update-memodock)
+
+The Windows executables are unsigned. The Mac app has an ad hoc signature and no Apple notarization. If macOS only warns about an unverified developer, verify the source and checksum first. If you trust this copy, try opening the app, then choose **System Settings → Privacy &amp; Security → Open Anyway** for MemoDock. Stop if the checksum differs or macOS reports damage or malware. [Apple’s instructions](https://support.apple.com/en-us/102445)
+
+**[Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.6/MemoDock-0.0.6-macos-arm64.zip) · [Windows单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.6/MemoDock-0.0.6-windows-x64.exe)**
+
+[Mac版DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.6/MemoDock-0.0.6-macos-arm64.dmg) · [Windows安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.6/MemoDock-0.0.6-windows-x64-setup.exe) · [Windows便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.6/MemoDock-0.0.6-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.6/SHA256SUMS.txt)
+
+**同步长篇Codex会话时，内存占用更低。** 记忆坞逐行读取会话日志，跳过工具回执中不需要归档的内容。遇到同一会话分成多份日志时，先核对分卷交接的位置，再合并记录。
+
+已有对话和附件保留在原来的位置，无需重新导入。[对话和附件列表](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.6/docs/guide.zh-CN.md#搜索对话和附件)都支持连续滚动，重启后可以接着看。
+
+**从0.0.2至0.0.5升级**，打开「数据与设置 → 常规」，点「检查更新」。0.0.1需要手动安装。[升级与回退说明](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.6/docs/guide.zh-CN.md#在应用内升级)
+
+Windows程序未签名。Mac版采用临时签名，未经Apple公证。如果Mac只提示“无法验证开发者”，先核对下载来源和校验值。确认信任后，尝试打开一次记忆坞，再到「系统设置 → 隐私与安全性」找到MemoDock，点「仍要打开」。校验值不符、应用已损坏或系统提示有害时，请停止打开。[Apple官方说明](https://support.apple.com/zh-cn/102445)
+
 ## MemoDock 0.0.5
 
 **[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-windows-x64.exe)**

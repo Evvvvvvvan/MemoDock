@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -100,17 +104,50 @@ func TestCollectCodexActiveHistory(t *testing.T) {
 	check(318, 1)
 	check(318, 0)
 	header := codexMeta([]byte(meta(2, "/another", base)))
-	if _, ok := codexPrefix([]byte(old), header); ok {
+	if _, ok := codexPrefix(strings.NewReader(old), header); ok {
 		t.Fatal("误合并不同工作区")
 	}
 	base["end_byte_offset"] = len(prefix) - 1
-	if _, ok := codexPrefix([]byte(old), codexMeta([]byte(meta(2, home, base)))); ok {
+	if _, ok := codexPrefix(strings.NewReader(old), codexMeta([]byte(meta(2, home, base)))); ok {
 		t.Fatal("误合并非事件边界")
 	}
 	base["end_byte_offset"] = len(prefix)
 	base["end_ordinal_exclusive"] = 4
-	if _, ok := codexPrefix([]byte(old), codexMeta([]byte(meta(4, home, base)))); ok {
+	if _, ok := codexPrefix(strings.NewReader(old), codexMeta([]byte(meta(4, home, base)))); ok {
 		t.Fatal("误合并缺失事件的前卷")
+	}
+}
+
+// 图像和工具回执都可能远超默认扫描行长，跳过工具正文时仍须保留其序号和时间。
+func TestCodexStream(t *testing.T) {
+	body := strings.Repeat("测试", 24000)
+	header := jsonText(M{"type": "session_meta", "ordinal": 0, "payload": M{"session_id": "sample", "cwd": "/workspace"}})
+	row := func(n int, p M) string {
+		return jsonText(M{"type": "response_item", "ordinal": n, "timestamp": "2026-01-01T00:00:0" + strconv.Itoa(n) + "Z", "payload": p})
+	}
+	data := strings.Join([]string{header,
+		row(1, M{"type": "message", "role": "user", "content": []M{{"type": "input_text", "text": body}}}),
+		row(2, M{"type": "custom_tool_call_output", "output": strings.Repeat("x", 1<<20)}),
+		row(3, M{"type": "reasoning", "summary": []M{{"text": "要点"}}, "encrypted_content": body}),
+		row(4, M{"type": "message", "role": "assistant", "content": []M{{"type": "output_text", "text": "答复"}}}),
+	}, "\r\n")
+	scan, meta := newCodexScanner(strings.NewReader(data))
+	chat := &collectChat{agent: "codex"}
+	continuous, err := chat.readCodex(scan)
+	if err != nil || !continuous || chat.bad || meta["type"] != "session_meta" || chat.id != "sample" || chat.cwd != "/workspace" ||
+		len(chat.messages) != 2 || chat.messages[0]["content"] != body || chat.messages[1]["content"] != "答复" ||
+		chat.messages[1]["thinking"] != "要点" || chat.messages[1]["externalId"] != "ord-4" || chat.last != "2026-01-01T00:00:04Z" {
+		t.Fatalf("长行或末行没有完整保留消息和序号，收到 %d 条，错误 %v", len(chat.messages), err)
+	}
+	// 读到部分数据后出现I/O错误时不能把这次读取标为完成。
+	broken := io.MultiReader(strings.NewReader(header+"\n"), iotest.ErrReader(io.ErrUnexpectedEOF))
+	scan, _ = newCodexScanner(broken)
+	if _, err := new(collectChat).readCodex(scan); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("读取错误未向上传递 %v", err)
+	}
+	scan, _ = newCodexScanner(strings.NewReader("null\n{\"type\":"))
+	if _, err := new(collectChat).readCodex(scan); !errors.Is(err, errLogGap) {
+		t.Fatalf("损坏的尾行应保留缺口标记 %v", err)
 	}
 }
 

@@ -1,0 +1,135 @@
+{
+  "conversations": [
+    {
+      "externalId": "memodock-demo-notice-zh",
+      "platform": "chatgpt",
+      "title": "蓝染体验课报名通知",
+      "createdAt": "2026-12-18T07:00:00Z",
+      "updatedAt": "2026-12-18T07:03:00Z",
+      "messages": [
+        {
+          "externalId": "memodock-demo-notice-zh-1",
+          "role": "user",
+          "content": "帮我写一条周六蓝染课的报名通知，发在社区群里。",
+          "createdAt": "2026-12-18T07:00:00Z"
+        },
+        {
+          "externalId": "memodock-demo-notice-zh-2",
+          "role": "assistant",
+          "content": "周六下午，来给自己染一条蓝手帕吧。几点开始？能来多少人？",
+          "createdAt": "2026-12-18T07:01:00Z"
+        },
+        {
+          "externalId": "memodock-demo-notice-zh-3",
+          "role": "user",
+          "content": "两点开始。教室能坐80人，但只有60套材料，先开放60个名额。要是再借到20套，周五再通知候补。",
+          "createdAt": "2026-12-18T07:02:00Z",
+          "attachments": [
+            {
+              "filename": "活动清单.txt",
+              "mimeType": "text/plain",
+              "dataUrl": "data:text/plain;base64,5ZGo5YWtIDE0OjAw77yM56S+5Yy65pWZ5a6kCuaVmeWupOW6p+S9jSA4MArok53mn5PmnZDmlpkgNjDlpZcK5Y+m5YCfMjDlpZfvvIzlkajkupTnrYnlm57lpI3jgIIK"
+            }
+          ]
+        },
+        {
+          "externalId": "memodock-demo-notice-zh-4",
+          "role": "assistant",
+          "content": "周六下午两点，来社区教室染一条蓝手帕吧！材料我们备好了，这次先开放60个名额。报满后可以登记候补，有空位的话，我们周五联系你。",
+          "createdAt": "2026-12-18T07:03:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memodock-demo-waitlist-zh",
+      "platform": "claude",
+      "title": "蓝染课的候补怎么排",
+      "createdAt": "2026-12-17T07:00:00Z",
+      "updatedAt": "2026-12-17T07:01:00Z",
+      "messages": [
+        {
+          "externalId": "memodock-demo-waitlist-zh-1",
+          "role": "user",
+          "content": "蓝染课有人想带朋友来。还没借到那20套材料，怎么回合适？",
+          "createdAt": "2026-12-17T07:00:00Z"
+        },
+        {
+          "externalId": "memodock-demo-waitlist-zh-2",
+          "role": "assistant",
+          "content": "可以先帮朋友登记候补。我们按登记顺序联系，周五确认材料数量后再给您准信。",
+          "createdAt": "2026-12-17T07:01:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memodock-demo-study-zh",
+      "platform": "deepseek",
+      "title": "先涨20%再降20%怎么算",
+      "createdAt": "2026-12-16T07:00:00Z",
+      "updatedAt": "2026-12-16T07:01:00Z",
+      "messages": [
+        {
+          "externalId": "memodock-demo-study-zh-1",
+          "role": "user",
+          "content": "先涨20%再降20%，为什么回不到原价？",
+          "createdAt": "2026-12-16T07:00:00Z"
+        },
+        {
+          "externalId": "memodock-demo-study-zh-2",
+          "role": "assistant",
+          "content": "假设原价100元，涨20%后是120元。第二次的20%按120元算，要减24元。最后是96元，比原来少4元。",
+          "createdAt": "2026-12-16T07:01:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memodock-demo-trip-zh",
+      "platform": "gemini",
+      "title": "周日看展，推车从哪个门进",
+      "createdAt": "2026-12-15T07:00:00Z",
+      "updatedAt": "2026-12-15T07:01:00Z",
+      "messages": [
+        {
+          "externalId": "memodock-demo-trip-zh-1",
+          "role": "user",
+          "content": "周日去看展，要推婴儿车。西门有台阶，北门有坡道，帮我写一句集合提醒。",
+          "createdAt": "2026-12-15T07:00:00Z",
+          "attachments": [
+            {
+              "filename": "看展路线.txt",
+              "mimeType": "text/plain",
+              "dataUrl": "data:text/plain;base64,5ZGo5pelIDEwOjAwCuWMl+mXqOacieWdoemBk++8jOilv+mXqOWPquacieWPsOmYtuOAggo="
+            }
+          ]
+        },
+        {
+          "externalId": "memodock-demo-trip-zh-2",
+          "role": "assistant",
+          "content": "周日上午十点在北门见，那里有坡道，推车能直接进。西门有台阶，别走错啦。",
+          "createdAt": "2026-12-15T07:01:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memodock-demo-write-zh",
+      "platform": "doubao",
+      "title": "搬家那篇随笔的开头",
+      "createdAt": "2026-12-14T07:00:00Z",
+      "updatedAt": "2026-12-14T07:01:00Z",
+      "messages": [
+        {
+          "externalId": "memodock-demo-write-zh-1",
+          "role": "user",
+          "content": "我搬了三次家，有个纸箱一直没拆。想把这件事写成随笔，开头再短一点。",
+          "createdAt": "2026-12-14T07:00:00Z"
+        },
+        {
+          "externalId": "memodock-demo-write-zh-2",
+          "role": "assistant",
+          "content": "我搬了三次家。那个纸箱，一次也没打开过。",
+          "createdAt": "2026-12-14T07:01:00Z"
+        }
+      ]
+    }
+  ]
+}

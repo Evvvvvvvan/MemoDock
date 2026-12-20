@@ -130,11 +130,11 @@ func composeMemory(project string, items []M, req M) M {
 	// 只翻译交接稿的固定说明、分组和出处，不对原文、摘要和手写稿做字符串替换。
 	english := truth(req["english"])
 	labels := memoryLabels
-	title, note, goalLabel := "项目接力 · ", "以下是之前的讨论。请以这次的要求为准，先核对当前代码和测试结果。", "目标　"
+	title, note, goalLabel := "项目接力 · ", "以下摘录供参考。请以这次的要求为准，待验证的内容还需核实。", "目标　"
 	thinking, filesLabel, separator := "思考过程　", "附件　", "、"
 	heading, citation, cut := "【%s】", "[%s · %s · %s · %s · 第%d条]", "\n…（中间已截断）…\n"
 	if english {
-		title, note, goalLabel = "Project handoff · ", "Use these excerpts as background. Follow the current request and check the code and test results first.", "Goal · "
+		title, note, goalLabel = "Project handoff · ", "Use these excerpts as background. Follow the current request and check any unverified details.", "Goal · "
 		thinking, filesLabel, separator = "Reasoning · ", "Files · ", ", "
 		heading, citation, cut = "[%s]", "[%s · %s · %s · %s · #%d]", "\n… [excerpt] …\n"
 		labels = map[string]string{

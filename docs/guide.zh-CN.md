@@ -5,28 +5,28 @@
 | 想做什么 | 从哪里开始 |
 | --- | --- |
 | 找回一段对话 | [同步本地历史](#本地来源)、[导入文件](#导入文件)或[配对浏览器扩展](#浏览器扩展) |
-| 先试试记忆坞 | [导入Atlas示例](#试用离线地图示例)，从测试附件回到原文 |
+| 先试试记忆坞 | [用5段日常对话试搜索和续聊](#试用日常对话)，或[从Antigravity导入Codex](#试用离线地图示例) |
 | 换个AI接着做 | 在阅读器里选[整段导入或续聊稿](#继续一段对话) |
 | 整理几段对话里的项目决定 | [按项目找消息，给每条决定留出处](#项目接力) |
 | 换电脑或备份 | [核对快照和对话ZIP分别能保留什么](#备份与恢复) |
 
 ## 安装桌面应用
 
-打开[MemoDock 0.0.12](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.12)，按系统选一个文件。下载地址已公开，无需登录GitHub。
+打开[MemoDock 0.0.13](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.13)，按系统选一个文件。下载地址已公开，无需登录GitHub。
 
-**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.12。以后可以[在应用内升级](#在应用内升级)。
+**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.13。以后可以[在应用内升级](#在应用内升级)。
 
 | 系统 | 免安装 | 其他下载 |
 | --- | --- | --- |
-| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-macos-arm64.dmg) |
-| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-windows-x64.zip) |
+| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-macos-arm64.dmg) |
+| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-windows-x64.zip) |
 
 GitHub自动生成的 **Source code** 只包含源码，想直接运行应用，请选上表里的文件。
 
-**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
+**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
 
-- macOS终端用 `shasum -a 256 MemoDock-0.0.12-macos-arm64.zip`
-- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.12-windows-x64.exe).Hash`
+- macOS终端用 `shasum -a 256 MemoDock-0.0.13-macos-arm64.zip`
+- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.13-windows-x64.exe).Hash`
 
 Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即使校验值一致，系统也可能拦截首次启动。请保持安全防护开启。
 
@@ -40,7 +40,7 @@ Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即�
 
 首次启动时，记忆坞会自动读取支持的本地历史。如果只想试样例，避免收录个人对话，可以使用没有个人历史的独立系统账号。单独更改归档目录不会改变读取来源。
 
-在「数据与设置 → 常规」确认版本号是 `0.0.12`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
+在「数据与设置 → 常规」确认版本号是 `0.0.13`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
 
 桌面端默认跟随系统首选语言，也可以指定简体中文或英文，重启后生效。程序位置有变动时，请核对[Stdio客户端配置](mcp.md)里的启动路径。
 
@@ -64,6 +64,16 @@ Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即�
 先退出记忆坞。Mac上把应用移到废纸篓。Windows单文件版直接移除EXE，安装版从「已安装的应用」里卸载，便携版可移除解压出来的文件夹。默认归档目录 `~/.memodock/` 会保留。如果你用 `MEMODOCK_DATA_DIR` 把数据放进了程序目录，请先把数据移到安全的位置。
 
 想回到旧版时，先备份升级后新增的内容，再用旧版发布页上的校验值核对旧包，按旧版的方式重新安装。换回旧程序不会让数据库回到升级前。旧版可能读不了新库，启动前请先准备独立的数据目录用于[恢复备份](#备份与恢复)。
+
+## 试用日常对话
+
+[下载日常示例](examples/everyday-zh.json)时，点GitHub文件页的 **Download raw file**，保留 `.json` 扩展名。文件包含5段虚构对话和2份文本附件。只装记忆坞就能试，无需网页账号。首次启动会自动同步支持的本机来源。如果只想看样例，请使用没有个人历史的独立系统账号。
+
+1. 打开「导入到记忆坞」，保留「自动识别」，拖入JSON。导入后点「返回全部对话」。重复导入同一份样例会更新已有的5条记录。
+2. [搜「蓝染」](images/found-zh.png)。除了ChatGPT里的通知，还有Claude里的候补安排。回到全部对话，搜「纸箱」「原价」或「坡道」试试。
+3. 在[附件](images/files-zh.png)搜 `活动清单.txt`，点「查看原文」。读第3条消息，核对材料和座位的数量。点「返回附件」可继续看 `看展路线.txt`。
+4. 选「导入与续聊 → 续聊稿 → 自选消息」，清空后只勾选最后两条。输入「改成一条群公告，保留候补说明」，[编辑预览](images/selected-zh.png)。只想带走这几句就用「复制续聊稿」。切到「导入会话」后，网页填入和本机导入都按整段正文处理。
+5. 选「项目接力 → 关联对话」。选择活动文件夹，分别关联两段蓝染课对话。把60人的报名上限标成「已决定」，把额外20套材料标成「待验证」。[交接稿](images/decisions-zh.png)可以包含两者。点「记住」并确认上限和候补顺序，[记忆概览](images/kept-zh.png)中才有对应的两条摘要。
 
 ## 试用离线地图示例
 
@@ -116,7 +126,7 @@ Grok Bot支持两种结构。一种用 `id`、`title`、`messages[{role,content}
 
 ## 浏览器扩展
 
-下载[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-browser-extension.zip)，解压到准备长期保留的文件夹，确认里面有 `manifest.json`。Chrome和Edge需为116或更高版本。扩展跟随浏览器语言，支持英文和简体中文。对话原文和导出的内容保持原样。
+下载[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-browser-extension.zip)，解压到准备长期保留的文件夹，确认里面有 `manifest.json`。Chrome和Edge需为116或更高版本。扩展跟随浏览器语言，支持英文和简体中文。对话原文和导出的内容保持原样。
 
 如果你想从源码构建，可以在仓库根目录用Node.js 24运行以下命令。
 

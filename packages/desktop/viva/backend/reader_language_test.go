@@ -29,9 +29,9 @@ func TestProjectHandoffLanguage(t *testing.T) {
 		req := M{"type": "compose", "english": english, "goal": "Atlas", "privacy": M{"sources": true}}
 		out := composeMemory("/Projects/Atlas", entries, req)
 		v := str(out["value"])
-		want := []string{"项目接力 · Atlas", "【已决定】", "【待验证】", "Codex · 用户", "第3条", "Hermes · 助手"}
+		want := []string{"项目接力 · Atlas", "待验证的内容还需核实", "【已决定】", "【待验证】", "Codex · 用户", "第3条", "Hermes · 助手"}
 		if english {
-			want = []string{"Project handoff · Atlas", "[Decision]", "[To verify]", "Codex · User", "#3", "Hermes · Assistant"}
+			want = []string{"Project handoff · Atlas", "check any unverified details", "[Decision]", "[To verify]", "Codex · User", "#3", "Hermes · Assistant"}
 		}
 		for _, label := range append(want, text, "Check the map.") {
 			if !strings.Contains(v, label) {

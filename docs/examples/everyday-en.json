@@ -1,0 +1,135 @@
+{
+  "conversations": [
+    {
+      "externalId": "memodock-demo-notice-en",
+      "platform": "chatgpt",
+      "title": "Indigo workshop sign-up",
+      "createdAt": "2026-12-18T07:00:00Z",
+      "updatedAt": "2026-12-18T07:03:00Z",
+      "messages": [
+        {
+          "externalId": "memodock-demo-notice-en-1",
+          "role": "user",
+          "content": "Write a short invitation to Saturday’s indigo dyeing workshop for our neighborhood group.",
+          "createdAt": "2026-12-18T07:00:00Z"
+        },
+        {
+          "externalId": "memodock-demo-notice-en-2",
+          "role": "assistant",
+          "content": "Come dye a handkerchief with us this Saturday. What time do we start, and how many places are there?",
+          "createdAt": "2026-12-18T07:01:00Z"
+        },
+        {
+          "externalId": "memodock-demo-notice-en-3",
+          "role": "user",
+          "content": "We start at 2 pm. The room seats 80, but we have only 60 kits. Open 60 places now. If we borrow 20 more kits, we’ll contact the waiting list on Friday.",
+          "createdAt": "2026-12-18T07:02:00Z",
+          "attachments": [
+            {
+              "filename": "workshop.txt",
+              "mimeType": "text/plain",
+              "dataUrl": "data:text/plain;base64,U2F0dXJkYXksIDIgcG0sIGNvbW11bml0eSByb29tClNlYXRzOiA4MApJbmRpZ28ga2l0czogNjAKMjAgYWRkaXRpb25hbCBraXRzIHJlcXVlc3RlZC4gRXhwZWN0IGEgcmVwbHkgRnJpZGF5Lgo="
+            }
+          ]
+        },
+        {
+          "externalId": "memodock-demo-notice-en-4",
+          "role": "assistant",
+          "content": "Come dye a handkerchief this Saturday at 2 pm in the community room. We’ll bring the supplies. There are 60 places. If we fill up, join the waiting list and we’ll contact you on Friday if a spot opens.",
+          "createdAt": "2026-12-18T07:03:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memodock-demo-waitlist-en",
+      "platform": "claude",
+      "title": "Indigo workshop waiting list",
+      "createdAt": "2026-12-17T07:00:00Z",
+      "updatedAt": "2026-12-17T07:01:00Z",
+      "messages": [
+        {
+          "externalId": "memodock-demo-waitlist-en-1",
+          "role": "user",
+          "content": "Someone wants to bring a friend to the indigo workshop. The 20 extra kits haven’t arrived. What should I say?",
+          "createdAt": "2026-12-17T07:00:00Z"
+        },
+        {
+          "externalId": "memodock-demo-waitlist-en-2",
+          "role": "assistant",
+          "content": "I can add your friend to the waiting list. We’ll confirm the supplies on Friday and offer any extra places in sign-up order.",
+          "createdAt": "2026-12-17T07:01:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memodock-demo-study-en",
+      "platform": "deepseek",
+      "title": "Up 20%, then down 20%",
+      "createdAt": "2026-12-16T07:00:00Z",
+      "updatedAt": "2026-12-16T07:01:00Z",
+      "messages": [
+        {
+          "externalId": "memodock-demo-study-en-1",
+          "role": "user",
+          "content": "Why doesn’t a 20% drop cancel out a 20% rise?",
+          "createdAt": "2026-12-16T07:00:00Z"
+        },
+        {
+          "externalId": "memodock-demo-study-en-2",
+          "role": "assistant",
+          "content": "Start at $100. A 20% rise takes you to $120. The drop is 20% of $120, which is $24. You end up at $96, four dollars below the starting price.",
+          "createdAt": "2026-12-16T07:01:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memodock-demo-trip-en",
+      "platform": "gemini",
+      "title": "Which entrance works with a stroller?",
+      "createdAt": "2026-12-15T07:00:00Z",
+      "updatedAt": "2026-12-15T07:01:00Z",
+      "messages": [
+        {
+          "externalId": "memodock-demo-trip-en-1",
+          "role": "user",
+          "content": "We’re taking a stroller to the exhibition on Sunday. The west entrance has steps and the north entrance has a ramp. Write a short message for the group.",
+          "createdAt": "2026-12-15T07:00:00Z",
+          "attachments": [
+            {
+              "filename": "entrances.txt",
+              "mimeType": "text/plain",
+              "dataUrl": "data:text/plain;base64,U3VuZGF5LCAxMCBhbQpOb3J0aCBlbnRyYW5jZTogcmFtcC4gV2VzdCBlbnRyYW5jZTogc3RhaXJzIG9ubHkuCg=="
+            }
+          ]
+        },
+        {
+          "externalId": "memodock-demo-trip-en-2",
+          "role": "assistant",
+          "content": "See you at the north entrance at 10 on Sunday. There’s a ramp for the stroller. The west entrance has steps.",
+          "createdAt": "2026-12-15T07:01:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memodock-demo-write-en",
+      "platform": "doubao",
+      "title": "An opening line about moving house",
+      "createdAt": "2026-12-14T07:00:00Z",
+      "updatedAt": "2026-12-14T07:01:00Z",
+      "messages": [
+        {
+          "externalId": "memodock-demo-write-en-1",
+          "role": "user",
+          "content": "I’ve moved three times and never unpacked one cardboard box. Can you tighten the opening of my essay?",
+          "createdAt": "2026-12-14T07:00:00Z"
+        },
+        {
+          "externalId": "memodock-demo-write-en-2",
+          "role": "assistant",
+          "content": "Three moves. One box still sealed.",
+          "createdAt": "2026-12-14T07:01:00Z"
+        }
+      ]
+    }
+  ]
+}

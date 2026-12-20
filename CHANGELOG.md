@@ -1,3 +1,33 @@
+## MemoDock 0.0.13
+
+**[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-windows-x64.exe)**
+
+[Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-macos-arm64.dmg) · [Windows installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/SHA256SUMS.txt)
+
+**Find the one answer you remember, even if you forget which app you asked.** The [new sample](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.13/docs/examples/everyday-en.json) has five fictional chats and two attachments. Try searching for `indigo`. ChatGPT has the workshop invitation, Claude has the waiting list discussion, and the attached notes explain why sign-ups were capped at 60 in a room that seats 80.
+
+**Keep the reason with the decision.** [See the workshop handoff](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.13/README.md#remember-why-you-decided) with links to the exact messages. Handoff instructions now work for events, study notes and writing projects without assuming you’re working on code.
+
+[Browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-browser-extension.zip) · The optional extension stays at 1.2.3. You can [try the sample](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.13/docs/guide.md#try-five-everyday-chats) with the desktop app alone.
+
+**Updating from 0.0.2–0.0.12?** Choose **Settings &amp; data → General → Check for updates**. Version 0.0.1 needs a manual install. [Updates and rollback](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.13/docs/guide.md#update-memodock)
+
+The Windows executables are unsigned. The Mac app has an ad hoc signature and no Apple notarization. If macOS only warns about an unverified developer, verify the source and checksum first. If you trust this copy, try opening the app, then choose **System Settings → Privacy &amp; Security → Open Anyway** for MemoDock. Stop if the checksum differs or macOS reports damage or malware. [Apple’s instructions](https://support.apple.com/en-us/102445)
+
+**[Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-macos-arm64.zip) · [Windows单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-windows-x64.exe)**
+
+[Mac版DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-macos-arm64.dmg) · [Windows安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-windows-x64-setup.exe) · [Windows便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/SHA256SUMS.txt)
+
+**记得内容，忘了问过哪个AI？** [日常示例](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.13/docs/examples/everyday-zh.json)里有5段虚构对话和2个附件。搜「蓝染」，能同时找到ChatGPT里的报名通知和Claude里的候补安排。从活动清单回到原话，还能看出为什么教室有80个座位却只开放60个名额。
+
+**把决定和理由一起留给下次。** [看看活动交接稿](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.13/README.zh-CN.md#过一阵子还记得为什么这么定吗)，每一条都能找到出处。交接稿的中英文说明也改成了通用写法，写稿、备课、办活动时不会再提示核对代码。
+
+[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-browser-extension.zip) · 扩展仍为1.2.3版。只装记忆坞就能[试用日常示例](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.13/docs/guide.zh-CN.md#试用日常对话)。
+
+**从0.0.2至0.0.12升级**，打开「数据与设置 → 常规」，点「检查更新」。0.0.1需要手动安装。[升级与回退说明](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.13/docs/guide.zh-CN.md#在应用内升级)
+
+Windows程序未签名。Mac版采用临时签名，未经Apple公证。如果Mac只提示“无法验证开发者”，先核对下载来源和校验值。确认信任后，尝试打开一次记忆坞，再到「系统设置 → 隐私与安全性」找到MemoDock，点「仍要打开」。校验值不符、应用已损坏或系统提示有害时，请停止打开。[Apple官方说明](https://support.apple.com/zh-cn/102445)
+
 ## MemoDock 0.0.12
 
 **[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-windows-x64.exe)**

@@ -1,8 +1,8 @@
 {
   "name": "@memodock/desktop",
-  "version": "0.0.12",
-  "buildNumber": 17,
-  "description": "Search AI chats and files on your Mac or Windows PC. Continue a conversation in another coding agent with the original messages in order.",
+  "version": "0.0.13",
+  "buildNumber": 18,
+  "description": "Find an answer or attachment from any chat you’ve saved. Pick up the conversation in another AI app on Mac or Windows.",
   "author": "MemoDock",
   "type": "module",
   "scripts": {

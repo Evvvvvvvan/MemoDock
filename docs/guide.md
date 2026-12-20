@@ -5,28 +5,28 @@
 | I want to… | Start here |
 | --- | --- |
 | Find work from another tool | [Sync local history](#local-sources), [import a file](#import-files) or [pair the browser extension](#browser-extension). |
-| Try MemoDock with sample data | [Import the Atlas example](#try-atlas) and find the message that contains the test notes. |
+| Try sample data | [Search five everyday chats](#try-five-everyday-chats) or [move an Antigravity conversation into Codex](#try-atlas). |
 | Continue an existing conversation | Choose [a full import or a draft](#continue-one-conversation) in the reader. |
 | Pick up a project spread across several chats | [Group messages by folder and save decisions with sources](#project-handoff). |
 | Move my archive to another computer | Check [what the two backup formats include](#backup-and-restore). |
 
 ## Install the desktop app
 
-Open [MemoDock 0.0.12](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.12) and choose one file for your system. Downloads are public. You don’t need a GitHub account.
+Open [MemoDock 0.0.13](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.13) and choose one file for your system. Downloads are public. You don’t need a GitHub account.
 
-**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.12 once. For future releases, [update from settings](#update-memodock).
+**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.13 once. For future releases, [update from settings](#update-memodock).
 
 | System | Run without an installer | Other downloads |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-macos-arm64.dmg) |
-| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-windows-x64.zip) |
+| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-macos-arm64.dmg) |
+| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-windows-x64.zip) |
 
 Skip GitHub’s **Source code** archives. They contain source files for developers.
 
-**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
+**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
 
-- macOS Terminal — `shasum -a 256 MemoDock-0.0.12-macos-arm64.zip`
-- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.12-windows-x64.exe).Hash`
+- macOS Terminal — `shasum -a 256 MemoDock-0.0.13-macos-arm64.zip`
+- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.13-windows-x64.exe).Hash`
 
 The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch, even if the checksum matches. Leave its protections enabled.
 
@@ -40,7 +40,7 @@ If macOS only warns that it cannot verify the developer, check the source and SH
 
 On first launch MemoDock reads supported local histories automatically. To try the sample without collecting personal chats, use a separate OS account with no personal histories. Changing the archive location alone still leaves the source folders in scope.
 
-Check **Settings &amp; data → General** for `0.0.12` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
+Check **Settings &amp; data → General** for `0.0.13` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
 
 The app follows your system language. Select English or Simplified Chinese and restart MemoDock to override it. If the executable moved, check the path in any [Stdio client configuration](mcp.md).
 
@@ -64,6 +64,16 @@ If GitHub limits access, try again later or use **Release notes** to download th
 Quit MemoDock. On Mac, move the app to the Trash. On Windows, delete the standalone EXE, remove the installed copy from **Installed apps** or remove the extracted portable folder. These steps leave the default archive in `~/.memodock/`. If you set `MEMODOCK_DATA_DIR` inside the app folder, move your data somewhere safe first.
 
 To go back, keep a backup of any newer work and reinstall the earlier package using its own checksum. Replacing the app doesn't roll back the database. Older builds may be unable to read newer archives. Use a separate data directory for [recovery](#backup-and-restore) before opening the old build.
+
+## Try five everyday chats
+
+Open [everyday-en.json](examples/everyday-en.json) on GitHub and choose **Download raw file**. Keep the `.json` extension. You can try these five fictional chats and two text attachments without signing in to any AI service. MemoDock automatically syncs supported local history on first launch. Use a separate system account without personal history if you want just the samples.
+
+1. Open **Import to MemoDock**. Leave automatic detection on and drop in the JSON. Choose **Back to all chats** when it finishes. Reimporting the file updates the same five chats.
+2. [Search for indigo](images/found-en.png) to find the ChatGPT invitation and the Claude waiting list discussion. Try searching for `box`, `rise` and `ramp` as well.
+3. In [Attachments](images/files-en.png), search for `workshop.txt` and click **Source**. Check the seat and kit counts in message 3. Return to the list and try `entrances.txt`.
+4. Open **Import &amp; continue → Handoff draft → Custom**. Clear the selection, pick the last two messages and ask for a shorter group announcement that keeps the waiting list details. [Edit the preview](images/selected-en.png). Use **Copy draft** to share just those lines. The **Import chat** tab uses the full exchange for both web drafts and local imports.
+5. Under **Project handoff → Link chats**, choose a folder for the workshop. Link the two indigo workshop chats. Mark the 60 places as a decision and the extra 20 kits as **To verify**. The [handoff](images/decisions-en.png) can include both. Save and confirm the reason for the limit and the waiting list order with **Remember** to see those two summaries in [Memory overview](images/kept-en.png).
 
 ## Try Atlas
 
@@ -116,7 +126,7 @@ Drop a file on the import page or select it there. ZIP and JSON archives import 
 
 ## Browser extension
 
-Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.12/MemoDock-0.0.12-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
+Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
 
 To build the extension from source instead, run the following commands from the repository root with Node.js 24.
 

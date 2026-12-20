@@ -77,7 +77,11 @@ func TestNativeImport(t *testing.T) {
 				}
 				keys := texts(obj(index["global"])["workspaceIds"])
 				rows := obj(obj(index["tables"])["workspaces"])
-				if len(keys) != 2 || obj(rows[keys[0]])["path"] != str(opts["cwd"]) || !strings.Contains(jsonText(rows), str(out["id"])) || !strings.Contains(jsonText(rows["x"]), "previous") {
+				canonical, err := filepath.EvalSymlinks(str(opts["cwd"]))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(keys) != 2 || obj(rows[keys[0]])["path"] != canonical || !strings.Contains(jsonText(rows), str(out["id"])) || !strings.Contains(jsonText(rows["x"]), "previous") {
 					t.Fatal("未登记在目标项目，或原会话有变化")
 				}
 			}
@@ -219,6 +223,13 @@ func sessionFixtures(t *testing.T, home, cwd string) map[string]*Store {
 
 func TestNativeImportStores(t *testing.T) {
 	s, opts, home := nativeFixture(t)
+	if runtime.GOOS == "darwin" {
+		alias := filepath.Join(home, "atlas-link")
+		if err := os.Symlink(str(opts["cwd"]), alias); err != nil {
+			t.Fatal(err)
+		}
+		opts["cwd"] = alias
+	}
 	db := sessionFixtures(t, home, str(opts["cwd"]))
 	for _, target := range []string{"gemini_cli", "workbuddy", "opencode", "zcode", "qwen_work", "cursor"} {
 		t.Run(target, func(t *testing.T) {

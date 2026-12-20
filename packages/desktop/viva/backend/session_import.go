@@ -201,9 +201,12 @@ func (s *service) importSession(ctx context.Context, opts M) (M, error) {
 	if err != nil {
 		return nil, err
 	}
-	cwd, err = filepath.EvalSymlinks(cwd)
-	if err != nil {
-		return nil, err
+	// DSH 按真实目录归属工作区，其他客户端按打开项目时登记的路径查找，必须保留目录别名。
+	if target == "deepseek_harness" {
+		cwd, err = filepath.EvalSymlinks(cwd)
+		if err != nil {
+			return nil, err
+		}
 	}
 	roots, err := collectRoots()
 	if err != nil {

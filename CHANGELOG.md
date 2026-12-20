@@ -1,3 +1,29 @@
+## MemoDock 0.0.5
+
+**[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-windows-x64.exe)**
+
+[Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-macos-arm64.dmg) · [Windows installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/SHA256SUMS.txt)
+
+**Scroll through chats and attachments.** Browse the entire list without changing pages. Check an attachment’s source, switch views or quit and reopen MemoDock. The chat list and the attachment list each remember your position. Scrolling through the list leaves the conversation you’re reading open.
+
+Current search terms and filters are saved locally with the layout. Clear them to return to the full list. **Select all** includes all matching chats, even those off screen. [How list positions work](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.5/docs/guide.md#search-and-attachments)
+
+**Updating from 0.0.2–0.0.4?** Choose **Settings &amp; data → General → Check for updates**. Version 0.0.1 needs a manual install. [Updates and rollback](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.5/docs/guide.md#update-memodock)
+
+The Windows executables are unsigned. The Mac app has an ad hoc signature and no Apple notarization. If macOS only warns about an unverified developer, verify the source and checksum first. If you trust this copy, try opening the app, then choose **System Settings → Privacy &amp; Security → Open Anyway** for MemoDock. Stop if the checksum differs or macOS reports damage or malware. [Apple’s instructions](https://support.apple.com/en-us/102445)
+
+**[Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-macos-arm64.zip) · [Windows单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-windows-x64.exe)**
+
+[Mac版DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-macos-arm64.dmg) · [Windows安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-windows-x64-setup.exe) · [Windows便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/SHA256SUMS.txt)
+
+**对话和附件列表都能连续滚动了。** 浏览中间的列表时，右边正在读的对话会保持打开。查看附件原文后返回、切换页面或重启应用，两个列表都会回到各自读到的位置。
+
+当前搜索词和筛选条件会随布局保存在本机。清除筛选可以回到完整列表。「全选结果」包括屏幕外所有符合条件的对话。[查看操作说明](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.5/docs/guide.zh-CN.md#搜索对话和附件)
+
+**从0.0.2至0.0.4升级**，打开「数据与设置 → 常规」，点「检查更新」。0.0.1需要手动安装。[升级与回退说明](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.5/docs/guide.zh-CN.md#在应用内升级)
+
+Windows程序未签名。Mac版采用临时签名，未经Apple公证。如果Mac只提示“无法验证开发者”，先核对下载来源和校验值。确认信任后，尝试打开一次记忆坞，再到「系统设置 → 隐私与安全性」找到MemoDock，点「仍要打开」。校验值不符、应用已损坏或系统提示有害时，请停止打开。[Apple官方说明](https://support.apple.com/zh-cn/102445)
+
 ## MemoDock 0.0.4
 
 **[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-windows-x64.exe)**

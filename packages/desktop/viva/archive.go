@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -86,12 +85,13 @@ type model struct {
 	starred, syncing, loading, starring bool
 	refreshPending                      bool
 	rows                                []summary
-	offset, total                       int
+	total                               int
+	chatView, fileView                  listViewport
 	selected                            string
 	reader                              detail
 
 	delaySearch, delayRefresh     func()
-	stopSearch, stopRead          context.CancelFunc
+	stopRead                      context.CancelFunc
 	generation, readID, refreshID int
 }
 
@@ -178,7 +178,7 @@ func (m *model) refreshConfig() {
 
 func (m *model) refresh() {
 	if m.pane == "attachments" {
-		m.attachSearch(m.attachOffset)
+		m.attachSearch(false)
 	}
 	m.refreshID++
 	rev := m.refreshID
@@ -186,6 +186,9 @@ func (m *model) refresh() {
 	m.api("GET", "/api/tags", nil, &tags, func(err error) {
 		if rev == m.refreshID && err == nil {
 			m.tags = tags.Tags
+			if m.manage.filterOpen {
+				m.setReaderTags(tags.Tags)
+			}
 		}
 	})
 	go func() {
@@ -207,31 +210,7 @@ func (m *model) refresh() {
 		m.refreshPending = true
 		return
 	}
-	if m.service.Port != 0 && m.selected != "" && m.back == "" &&
-		m.query == "" && m.filter == "" && !m.starred && m.manage.tag == "" && m.manage.timeRange == "" {
-		id, generation := m.selected, m.generation
-		m.backend("conversationPosition", []any{id}, nil, func(raw json.RawMessage, err error) {
-			if rev != m.refreshID || generation != m.generation || id != m.selected {
-				return
-			}
-			var position int
-			if err == nil {
-				err = json.Unmarshal(raw, &position)
-			}
-			if err != nil {
-				m.fail(err)
-				return
-			}
-			if position >= 0 && position/pageSize*pageSize != m.offset {
-				m.revealRow = id
-				m.search(position/pageSize*pageSize, false, true)
-				return
-			}
-			m.search(m.offset, false, true)
-		})
-		return
-	}
-	m.search(m.offset, false, true)
+	m.search(false, true)
 }
 
 func (m *model) applyConfig(raw []byte) {
@@ -310,69 +289,87 @@ func (m *model) choose(filter string, starred bool) {
 	m.wideReading = false
 	m.resetFilters()
 	m.filter, m.starred = filter, starred
-	m.search(0, false, false)
+	m.search(false, false)
 }
 
 // 主动浏览列表时解除跳转到证据原文的固定状态，后台刷新仍保留定位。
-func (m *model) searchList(offset int, debounce bool) {
+func (m *model) searchList(debounce bool) {
 	m.back = ""
-	m.search(offset, debounce, false)
+	m.search(debounce, false)
+}
+
+func (m *model) listFilters() url.Values {
+	filters := url.Values{}
+	query := strings.TrimSpace(m.query)
+	if query != "" {
+		filters.Set("q", query)
+	}
+	if m.filter != "" {
+		filters.Set("platform", m.filter)
+	}
+	if m.starred {
+		filters.Set("starred", "true")
+	}
+	m.extraFilters(filters)
+	return filters
 }
 
 // 输入、换页和切换来源共用一条检索序列，慢响应不得替换新选择。
-func (m *model) search(offset int, debounce, refreshing bool) {
+func (m *model) search(debounce, refreshing bool) {
 	if m.delaySearch != nil {
 		m.delaySearch()
 		m.delaySearch = nil
 	}
-	if m.stopSearch != nil {
-		m.stopSearch()
-	}
 	m.generation++
 	generation := m.generation
 	m.loading = true
-	m.offset = offset
-	params := url.Values{"limit": {strconv.Itoa(pageSize)}, "offset": {strconv.Itoa(offset)}}
-	if q := strings.TrimSpace(m.query); q != "" {
-		params.Set("q", q)
+	filters := m.listFilters()
+	query := filters.Get("q")
+	v := &m.chatView
+	scope := m.manage.scope
+	params := map[string]any{}
+	for key := range filters {
+		params[key] = filters.Get(key)
 	}
-	if m.filter != "" {
-		params.Set("platform", m.filter)
+	v.params(params, scope, query)
+	if refreshing && m.selected != "" {
+		params["selected"] = m.selected
 	}
-	if m.starred {
-		params.Set("starred", "true")
-	}
-	m.extraFilters(params)
 	run := func() {
-		ctx, cancel := context.WithCancel(m.ctx)
-		m.stopSearch = cancel
-		go func() {
-			var list struct {
-				Total int
-				Items []summary
+		m.backend("searchConversations", []any{params}, nil, func(raw json.RawMessage, err error) {
+			if generation != m.generation {
+				return
 			}
-			err := m.request(ctx, "GET", "/api/conversations?"+params.Encode(), &list)
-			m.post(func() {
-				if generation != m.generation {
-					return
-				}
-				m.loading = false
-				if m.refreshPending {
-					m.refreshPending = false
-					m.refreshSoon()
-				}
-				if err != nil {
-					m.status = tr("读取失败，请刷新重试")
-					return
-				}
-				if len(list.Items) == 0 && offset > 0 {
-					m.search(0, false, refreshing)
-					return
-				}
-				m.rows, m.total = list.Items, list.Total
-				m.syncReaderSelection(refreshing)
-			})
-		}()
+			m.loading = false
+			if m.refreshPending {
+				m.refreshPending = false
+				m.refreshSoon()
+			}
+			var data struct {
+				IDs      []string
+				Offset   int
+				Items    []summary
+				Selected *summary
+			}
+			if err == nil {
+				err = json.Unmarshal(raw, &data)
+			}
+			if err != nil {
+				v.failed = true
+				m.status = tr("读取失败，请刷新重试")
+				return
+			}
+			if v.changeScope(scope, query) {
+				m.revealRow = ""
+			}
+			v.replace(data.IDs, data.Offset)
+			m.rows, m.total = data.Items, len(data.IDs)
+			if data.Selected != nil && data.Selected.ID == m.selected {
+				m.syncReaderSummary(*data.Selected)
+				return
+			}
+			m.syncReaderSelection(refreshing)
+		})
 	}
 	if debounce {
 		m.delaySearch = m.application.PostAfter(160*time.Millisecond, run)
@@ -385,20 +382,25 @@ func (m *model) syncReaderSelection(refreshing bool) {
 	idx := slices.IndexFunc(m.rows, func(row summary) bool { return row.ID == m.selected })
 	if idx < 0 {
 		// 同步可能把正在编辑的会话挤出当前页，仍按原 ID 获取新版本。
-		if m.selected != "" && (m.back != "" || refreshing && m.reading.draft != nil) {
+		if m.selected != "" && (slices.Contains(m.chatView.ids, m.selected) || m.back != "" || refreshing && m.reading.draft != nil) {
 			if refreshing && m.reader.ID == m.selected {
 				m.selectRow(m.selected)
 			}
 			return
 		}
-		if len(m.rows) > 0 {
+		if len(m.chatView.ids) > 0 {
+			m.selectRow(m.chatView.ids[m.chatView.position.Index])
+		} else if len(m.rows) > 0 {
 			m.selectRow(m.rows[0].ID)
 		} else {
 			m.selectRow("")
 		}
 		return
 	}
-	row := m.rows[idx]
+	m.syncReaderSummary(m.rows[idx])
+}
+
+func (m *model) syncReaderSummary(row summary) {
 	if row.UpdatedAt != m.reader.UpdatedAt || row.SyncedAt != m.reader.SyncedAt || row.MessageCount != len(m.reader.Messages) || row.AttachmentCount != m.reader.AttachmentCount {
 		m.selectRow(row.ID)
 	} else {

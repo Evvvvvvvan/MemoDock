@@ -12,21 +12,21 @@
 
 ## Install the desktop app
 
-Open [MemoDock 0.0.4](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.4) and choose one file for your system. Downloads are public. You don’t need a GitHub account.
+Open [MemoDock 0.0.5](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.5) and choose one file for your system. Downloads are public. You don’t need a GitHub account.
 
-**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.4 once. For future releases, [update from settings](#update-memodock).
+**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.5 once. For future releases, [update from settings](#update-memodock).
 
 | System | Run without an installer | Other downloads |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-macos-arm64.dmg) |
-| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-windows-x64.zip) |
+| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-macos-arm64.dmg) |
+| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-windows-x64.zip) |
 
 Skip GitHub’s **Source code** archives. They contain source files for developers.
 
-**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
+**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
 
-- macOS Terminal — `shasum -a 256 MemoDock-0.0.4-macos-arm64.zip`
-- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.4-windows-x64.exe).Hash`
+- macOS Terminal — `shasum -a 256 MemoDock-0.0.5-macos-arm64.zip`
+- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.5-windows-x64.exe).Hash`
 
 The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch, even if the checksum matches. Leave its protections enabled.
 
@@ -40,7 +40,7 @@ If macOS only warns that it cannot verify the developer, check the source and SH
 
 On first launch MemoDock reads supported local histories automatically. To try the sample without collecting personal chats, use a separate OS account with no personal histories. Changing the archive location alone still leaves the source folders in scope.
 
-Check **Settings &amp; data → General** for `0.0.4` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
+Check **Settings &amp; data → General** for `0.0.5` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
 
 The app follows your system language. Select English or Simplified Chinese and restart MemoDock to override it. If the executable moved, check the path in any [Stdio client configuration](mcp.md).
 
@@ -149,6 +149,12 @@ Available text, reasoning sections and images depend on the page and its layout.
 
 ## Search and attachments
 
+Scroll the middle column to browse every matching chat, or open **Attachments** and scroll through all the files. You can drag either scrollbar to jump further. Scrolling past the selected chat leaves it open in the reader. In **Select** mode, **Select all** includes matches outside the visible area. Check the count before deleting anything.
+
+Each list remembers its first visible item and how far you scrolled into it. Switch views or restart MemoDock and you can pick up there, even if a sync added newer items above it. Close the app on **Attachments** to reopen that list without opening a file preview. Clear the filters to return to your place in the full list.
+
+MemoDock saves active search terms, filters and positions in `desktop-layout.json` in your local data folder. It keeps no list of past searches here. Clear both search fields before quitting if you don’t want those terms restored.
+
 Open a chat from the list to see the newest message. Scroll up for earlier messages and down to read the replies. You can scroll through the whole conversation, even when you start at a search result or an attachment’s source. Choose **Back to start** to go straight to the first message. When you restart MemoDock, it reopens the last chat where you left off.
 
 Use these shortcuts to switch between search and reading. Focus mode hides the list. You can rename a conversation, tag it or export it from the reader.
@@ -174,7 +180,7 @@ In the desktop app, search **Attachments** by filename, file type or chat title.
 
 For images with generated names like `codex-clipboard-…`, the chat title comes first when available. In a narrow window, the list shortens the file label to leave room for the title. Hover for the full name. In **Preview**, choose **100%** for the preview’s actual pixel size, then **Fit** to see the entire image. The preview can be smaller than the original. Use **Open with default app** to see the saved file at full resolution. For other files, choose **Details**.
 
-**Back to files** restores the query, file type and scroll position on the same page. The × in the search field clears just the text. If the results are empty, **Clear filters** resets both filters.
+**Back to files** restores the query, file type and scroll position. The × in the search field clears just the text. If the results are empty, **Clear filters** resets both filters.
 
 Local media collection accepts up to 10 MiB per file and 32 MiB or 32 files per message, whichever limit comes first. If you see **Recover**, click it and choose **Locate file…**. Supply a nonempty original with the same name, up to 32 MiB. Existing files are left intact. HTML attachments can only be saved, with a `.bin` suffix by default.
 
@@ -216,7 +222,7 @@ Check the project folder and choose **Save JSONL…**. The file includes the pro
 4. Click **Done editing**. Changing the selection or goal [keeps the previous draft](images/preserved-en.png) until you confirm **Regenerate** and the replacement is ready. The privacy checkbox updates only the generated header and keeps your edits to the body. If you edited the header itself and MemoDock can’t hide it safely, copying pauses. Save your edits, then regenerate or turn off hiding and review the text yourself.
 5. **Copy draft** copies the current preview. Save a copy before switching conversations or quitting. **Copy and open** also tries to launch Antigravity or one of the listed websites. Paste and send the text yourself. A website can read anything in its input field before you send it.
 
-**If the chat syncs while you write**, your edits, destination, goal and privacy settings stay in place, even if a new result pushes the chat off this page. If reloading the source fails temporarily, the previous text and draft stay visible so you can retry. This does not apply to a chat confirmed missing. Select any custom messages again before regenerating. Visiting an attachment’s source in the same chat also keeps your draft.
+**If the chat syncs while you write**, your edits, destination, goal and privacy settings stay in place, even if a new result moves the chat out of view. If reloading the source fails temporarily, the previous text and draft stay visible so you can retry. This does not apply to a chat confirmed missing. Select any custom messages again before regenerating. Visiting an attachment’s source in the same chat also keeps your draft.
 
 These options affect only the draft. If you switch back to **Import chat**, the whole conversation is in scope again. MemoDock rechecks the updated text after a sync. An automatically detected folder follows changes to the source chat's working directory. A folder you chose manually stays selected for this handoff. Check the path again before importing.
 

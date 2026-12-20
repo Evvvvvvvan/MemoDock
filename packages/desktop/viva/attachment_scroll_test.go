@@ -21,8 +21,9 @@ func TestAttachmentScrollAndZoom(t *testing.T) {
 		}
 	}
 	m := &model{pane: "attachments"}
-	m.attachTotal = pageSize + 2
-	for i := range pageSize {
+	m.attachKind, m.fileView.scope = "all", "all"
+	m.attachTotal = 96
+	for i := range m.attachTotal {
 		id := strconv.Itoa(i)
 		m.attachList = append(m.attachList, attachment{ID: id, Filename: id + ".png", MimeType: "image/png"})
 	}
@@ -50,8 +51,8 @@ func TestAttachmentScrollAndZoom(t *testing.T) {
 	check(driver.Paint())
 	const target = "查看附件 19.png"
 	y := bounds(target).Y
-	if m.attachScroll < 1000 || y < 90 || y > 500 {
-		t.Fatal("未定位到页面中段", m.attachScroll, y)
+	if m.fileView.position.Index < 14 || y < 90 || y > 500 {
+		t.Fatal("未定位到页面中段", m.fileView.position, y)
 	}
 	click(target)
 	m.attachmentPreview.LocalPath = "fixture.png"
@@ -85,29 +86,38 @@ func TestAttachmentScrollAndZoom(t *testing.T) {
 	if m.pane != "attachments" || bounds(target).Y != y {
 		t.Fatal("从附件原文返回丢失滚动位置")
 	}
-	m.attachSearch(m.attachOffset)
+	m.attachSearch(false)
 	check(driver.Paint())
 	if bounds(target).Y != y {
 		t.Fatal("同页刷新期间列表消失或偏移")
 	}
-	items := append([]attachment{{ID: "new", Filename: "新增.png"}}, m.attachList[:pageSize-1]...)
-	m.setAttachmentRows(items, m.attachTotal+1)
+	items := append([]attachment{{ID: "new", Filename: "新增.png"}}, m.attachList...)
+	ids := append([]string{"new"}, m.fileView.ids...)
+	m.fileView.replace(ids, 0)
+	m.attachList, m.attachTotal = items, len(ids)
 	m.attachLoading = false
 	check(driver.Paint())
 	if bounds(target).Y != y {
 		t.Fatal("插入附件后页内锚点发生偏移")
 	}
 	click("图片")
-	if m.attachScroll != 0 || len(m.attachList) != 0 {
+	if m.fileView.position != (listPosition{}) || len(m.attachList) != 0 {
 		t.Fatal("切换筛选类型没有清除上一批结果和偏移")
 	}
-	m.setAttachmentRows(items, m.attachTotal)
+	m.fileView.replace(ids, 0)
+	m.attachList, m.attachTotal = items, len(ids)
 	m.attachLoading = false
 	check(driver.Paint())
 	check(driver.Scroll(gfx.ScrollEvent{X: 530, Y: 225, DeltaY: 333, Precise: true}))
 	check(driver.Paint())
-	click("下一页")
-	if m.attachOffset != pageSize || m.attachScroll != 0 || len(m.attachList) != 0 {
-		t.Fatal("翻页时使用了旧页偏移或记录")
+	check(driver.Scroll(gfx.ScrollEvent{X: 530, Y: 225, DeltaY: 4150, Precise: true}))
+	check(driver.Paint())
+	if bounds("查看附件 69.png").Height <= 0 || m.fileView.position.Index < 64 {
+		t.Fatal("连续滚动无法跨过原来的两次翻页边界")
+	}
+	for _, item := range driver.Snapshot().Hits {
+		if item.Label == "上一页" || item.Label == "下一页" {
+			t.Fatal("附件列表仍有分页控件")
+		}
 	}
 }

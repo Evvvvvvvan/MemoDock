@@ -138,6 +138,7 @@ jobs:
             'TestTransferScope', 'TestCommandResultNavigation', 'TestCommandPreview',
             'TestDraftSyncAndSourceJump', 'TestDraftSyncOptionsOnly', 'TestHandoffNavigation',
             'TestReaderScopeAndMessageMatching', 'TestReaderOpenLatest', 'TestReaderWheelHistory',
+            'TestLayoutResumeVisibleRow', 'TestListResume', 'TestListWindow', 'TestListClearFilters',
             'TestAttachmentListSource', 'TestAttachmentRecoveryAndSource', 'TestAttachmentRecoverySwitch',
             'TestAttachmentLabelsAndReturn', 'TestAttachmentScrollAndZoom', 'TestTransferDirectoryRefresh',
             'TestFilteredDraftRefresh', 'TestReaderReopenFilteredRow', 'TestReaderRefreshSearch'
@@ -163,6 +164,7 @@ jobs:
           Set-Location packages/desktop/viva/backend
           $cases = @(
             'TestWindowsCodexImportLive', 'TestSearchLiteral', 'TestSearchPrefersCompleteSnippet',
+            'TestDesktopListWindow', 'TestFirstPageResume',
             'TestDraftSourceBoundaries', 'TestDesktopAttachmentSearch', 'TestRelayRecoveredDraftFiles',
             'TestDraftMasksBeforeClipping', 'TestDraftLanguagePreservesConversation'
           )

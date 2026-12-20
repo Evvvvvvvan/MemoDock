@@ -184,6 +184,7 @@ func run() error {
 			Stats         stats
 			Conversation  detail
 			Total, Offset int
+			IDs           []string
 			Items         []summary
 		}
 		if err := json.Unmarshal(initial.Data, &data); err != nil {
@@ -192,7 +193,10 @@ func run() error {
 		m.service.preferences = data.preferences
 		m.service.DataDir = dir
 		m.stats, m.reader, m.selected = data.Stats, data.Conversation, data.Conversation.ID
-		m.total, m.rows, m.offset = data.Total, data.Items, data.Offset
+		m.total, m.rows = data.Total, data.Items
+		if data.IDs != nil {
+			m.chatView.ids, m.chatView.start = data.IDs, data.Offset
+		}
 	} else if err := m.connect(initial); err != nil {
 		return err
 	}

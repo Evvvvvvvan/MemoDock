@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -357,7 +358,7 @@ func (m *model) sidebar() {
 						m.wideReading = false
 						m.resetFilters()
 						m.filter, m.starred, m.manage.tag = "", false, tag.Tag
-						m.search(0, false, false)
+						m.search(false, false)
 					})
 				}
 				if len(m.tags) > 8 {
@@ -523,62 +524,84 @@ func (m *model) list() {
 			field.Background(t.Muted).Border(0, t.Border).Radius(9).Shadow(gfx.ShadowNone)
 			searchFocused = field.State().Focused
 			if m.searchChanged(field, &m.query) {
-				m.searchList(0, true)
+				m.searchList(true)
 			}
 		})
 		m.listTools()
 		divider()
 		now := time.Now()
-		ui.Key(m.manage.scope + ":" + strconv.Itoa(m.offset))
-		area := ui.Scroll().Grow(1).FillWidth().PadX(8).PadY(7).Gap(2).Scrollbars()
-		area.Children(func() {
-			for _, r := range m.rows {
-				ui.Key(r.ID)
-				ui.Row().FillWidth().Items(ui.Center).Children(func() {
-					m.rowCheck(r)
-					active := r.ID == m.selected
-					title := conversationTitle(r.Title)
-					row := hit(ui.Column().Width(0).Grow(1).PadX(10).PadY(8).Gap(2), title, active).Radius(9)
-					if active && m.revealRow == r.ID && !m.loading {
-						m.focusRow(area, row, searchFocused)
-					}
-					row.Children(func() {
-						ui.Row().FillWidth().Height(20).Gap(7).Items(ui.Center).Children(func() {
-							m.icon(r.Platform, 18)
-							label := ui.Text(title).Width(0).Grow(1).FontSize(13.5).Ellipsis().EllipsisTooltip(true)
-							if active {
-								label.Bold().Color(t.Info)
-							}
-							stamp := localStamp(r.UpdatedAt, now, false)
-							if stamp != "" {
-								ui.Text(stamp).Shrink(0).TextEnd().Muted().FontSize(11.5)
-							}
-						})
-						ui.Row().FillWidth().Height(21).PadLeft(25).Gap(4).Items(ui.Center).Children(func() {
-							ui.Text(m.listPreview(r, title)).Width(0).Grow(1).FontSize(12).Muted().Ellipsis().EllipsisTooltip(true)
-							m.rowStar(r, row.State().Hovered || row.State().FocusVisible)
-						})
-					})
-					if row.Clicked() {
-						m.openReaderRow(r.ID)
-					}
-				})
+		const step = 61
+		v := &m.chatView
+		if v.ids == nil && len(m.rows) > 0 {
+			ids := make([]string, len(m.rows))
+			for i, item := range m.rows {
+				ids[i] = item.ID
 			}
-		})
-		divider()
-		ui.Row().FillWidth().Height(41).PadX(14).Items(ui.Center).Gap(4).Children(func() {
-			if m.total <= pageSize && m.offset == 0 {
-				ui.Textf(tr("共 %d 条对话"), m.total).Muted().FontSize(12)
+			v.replace(ids, 0)
+		}
+		reveal := -1
+		if m.revealRow != "" {
+			reveal = slices.Index(v.ids, m.revealRow)
+		}
+		ui.Key("conversation-list")
+		area := ui.Scroll().Grow(1).FillWidth().PadX(8).PadY(6).Scrollbars()
+		first, last := v.draw(area, step, reveal, func(i int) {
+			if i < v.start || i >= v.start+len(m.rows) {
+				ui.Row().Height(step).FillWidth().Items(ui.Center).PadX(12).Children(func() {
+					ui.Text(tr("正在读取对话…")).Muted().FontSize(12)
+				})
 				return
 			}
-			if m.tool("chevron.left", tr("上一页")).Disabled(m.offset == 0 || m.loading).Clicked() {
-				m.searchList(m.offset-pageSize, false)
-			}
-			ui.Spacer()
-			ui.Textf(tr("%d–%d  /  %d 条"), m.offset+1, min(m.offset+pageSize, m.total), m.total).Muted().FontSize(12)
-			ui.Spacer()
-			if m.tool("chevron.right", tr("下一页")).Disabled(m.offset+pageSize >= m.total || m.loading).Clicked() {
-				m.searchList(m.offset+pageSize, false)
+			r := m.rows[i-v.start]
+			ui.Row().FillWidth().Height(step).Items(ui.Center).Children(func() {
+				m.rowCheck(r)
+				active := r.ID == m.selected
+				title := conversationTitle(r.Title)
+				row := hit(ui.Column().Width(0).Grow(1).PadX(10).PadY(8).Gap(2), title, active).Radius(9)
+				if active && reveal == i && !m.loading {
+					// 首次布局时还没有可供焦点导航使用的坐标，等列表排版后按真实行高滚动一次。
+					if !searchFocused {
+						row.RequestFocus()
+					}
+					if area.ScrollState().Viewport > 0 {
+						m.revealRow = ""
+					} else {
+						m.wake.Invalidate()
+					}
+				}
+				row.Children(func() {
+					ui.Row().FillWidth().Height(20).Gap(7).Items(ui.Center).Children(func() {
+						m.icon(r.Platform, 18)
+						label := ui.Text(title).Width(0).Grow(1).FontSize(13.5).Ellipsis().EllipsisTooltip(true)
+						if active {
+							label.Bold().Color(t.Info)
+						}
+						stamp := localStamp(r.UpdatedAt, now, false)
+						if stamp != "" {
+							ui.Text(stamp).Shrink(0).TextEnd().Muted().FontSize(11.5)
+						}
+					})
+					ui.Row().FillWidth().Height(21).PadLeft(25).Gap(4).Items(ui.Center).Children(func() {
+						ui.Text(m.listPreview(r, title)).Width(0).Grow(1).FontSize(12).Muted().Ellipsis().EllipsisTooltip(true)
+						m.rowStar(r, row.State().Hovered || row.State().FocusVisible)
+					})
+				})
+				if row.Clicked() {
+					m.openReaderRow(r.ID)
+				}
+			})
+		})
+		if !m.loading {
+			loadListWindow(m, v, first, last, &m.rows, "searchConversations", strings.TrimSpace(m.query))
+		}
+		divider()
+		ui.Row().FillWidth().Height(41).PadX(14).Items(ui.Center).Gap(4).Children(func() {
+			ui.Textf(tr("共 %d 条对话"), m.total).Muted().FontSize(12)
+			if v.failed {
+				ui.Spacer()
+				if ui.Button(tr("重试")).Small().Ghost().Clicked() {
+					m.search(false, true)
+				}
 			}
 		})
 	})

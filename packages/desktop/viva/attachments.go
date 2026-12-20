@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"memodock/desktop/backend"
@@ -106,43 +105,37 @@ func attachmentSize(a attachment) string {
 
 const attachmentRowHeight = 66
 
-func (m *model) setAttachmentRows(items []attachment, total int) {
-	// 同页同步可能在前面插入附件，按首条可见记录保留行内偏移。
-	const step = attachmentRowHeight + 1
-	first := int(m.attachScroll / step)
-	if m.attachScroll > 0 && first < len(m.attachList) {
-		for i, item := range items {
-			if item.ID == m.attachList[first].ID {
-				m.attachScroll += float32(i-first) * step
-				m.attachRestore = i != first
-				break
-			}
-		}
+func (m *model) attachSearch(debounce bool) {
+	if m.attachKind == "" {
+		m.attachKind = "all"
 	}
-	m.attachList, m.attachTotal = items, total
-}
-
-func (m *model) attachSearch(offset int) {
-	if offset != m.attachOffset || len(m.attachList) == 0 {
+	v := &m.fileView
+	query := strings.TrimSpace(m.attachQuery)
+	if v.changeScope(m.attachKind, query) {
 		m.locatingAttachment = nil
-		m.attachList, m.attachScroll, m.attachRestore = nil, 0, false
+		m.attachList, m.attachTotal = nil, 0
+		m.queueThumbnails(nil)
+		m.thumbs = nil
+		m.thumbStart, m.thumbEnd = 0, 0
 	}
 	m.attachRev++
 	rev := m.attachRev
-	m.attachOffset = offset
 	m.attachLoading = true
 	if m.stopAttach != nil {
 		m.stopAttach()
+		m.stopAttach = nil
 	}
-	params := map[string]any{"kind": m.attachKind, "q": strings.TrimSpace(m.attachQuery), "offset": offset, "limit": pageSize}
-	m.stopAttach = m.application.PostAfter(120*time.Millisecond, func() {
-		var data struct {
-			Total int
-			Items []attachment
-		}
+	params := map[string]any{"kind": m.attachKind, "q": query}
+	v.params(params, m.attachKind, query)
+	run := func() {
 		m.backend("searchAttachments", []any{params}, nil, func(raw json.RawMessage, err error) {
 			if rev != m.attachRev || m.pane != "attachments" {
 				return
+			}
+			var data struct {
+				IDs    []string
+				Offset int
+				Items  []attachment
 			}
 			if err == nil {
 				err = json.Unmarshal(raw, &data)
@@ -150,42 +143,128 @@ func (m *model) attachSearch(offset int) {
 			m.attachLoading = false
 			m.attachFailed = err != nil
 			if err != nil {
-				m.attachList, m.attachTotal, m.thumbs = nil, 0, nil
 				m.fail(err)
 				return
 			}
-			if offset > 0 && len(data.Items) == 0 {
-				m.attachSearch(0)
-				return
-			}
-			m.setAttachmentRows(data.Items, data.Total)
-			m.thumbs = map[string]gfx.Bitmap{}
-			dir := m.service.DataDir
-			// 翻页或继续输入时停止解码上一批缩略图，保留正在显示的整图预览。
-			ctx, cancel := context.WithCancel(m.ctx)
-			m.stopAttach = cancel
-			go func() {
-				defer cancel()
-				for _, a := range data.Items {
-					if ctx.Err() != nil {
-						return
-					}
-					if path := a.thumbnailPath(dir); path != "" {
-						p := photo(path, 96)
-						if p.Width > 0 {
-							m.post(func() {
-								if rev == m.attachRev && m.pane == "attachments" {
-									m.imageID++
-									p.ID = 1000 + m.imageID
-									m.thumbs[a.ID] = p
-								}
-							})
-						}
-					}
-				}
-			}()
+			// 同页同步可能在前面插入附件，按首条可见记录保留行内偏移。
+			v.replace(data.IDs, data.Offset)
+			m.attachList, m.attachTotal = data.Items, len(data.IDs)
+			m.thumbFailed = nil
+			m.thumbStart, m.thumbEnd = 0, 0
 		})
-	})
+	}
+	if debounce {
+		m.stopAttach = m.application.PostAfter(120*time.Millisecond, run)
+	} else {
+		run()
+	}
+}
+
+// 快速拖动时用当前视口替换待解码队列。可见行优先，前后各保留少量缩略图。
+func (m *model) visibleThumbnails(first, last int) {
+	base := m.fileView.start
+	first, last = max(first, base), min(last, base+len(m.attachList))
+	if first == m.thumbStart && last == m.thumbEnd {
+		return
+	}
+	m.thumbStart, m.thumbEnd = first, last
+	if first >= last {
+		m.queueThumbnails(nil)
+		return
+	}
+	// 折返时复用最近看过的原件。只保留近处的位图，不为整个保留区预先解码。
+	const keep = 32
+	lo := max(base, min(first, (first+last-keep)/2, base+len(m.attachList)-keep))
+	hi := min(base+len(m.attachList), max(lo+keep, last))
+	previous := m.thumbs
+	m.thumbs = make(map[string]gfx.Bitmap, hi-lo)
+	for _, item := range m.attachList[lo-base : hi-base] {
+		if pic := previous[item.LocalPath]; pic.Width > 0 || m.thumbFailed[item.LocalPath] {
+			m.thumbs[item.LocalPath] = pic
+		}
+	}
+	for path := range m.thumbFailed {
+		if _, keep := m.thumbs[path]; !keep {
+			delete(m.thumbFailed, path)
+		}
+	}
+	var work []attachment
+	add := func(i int) {
+		if i < lo || i >= hi {
+			return
+		}
+		a := m.attachList[i-base]
+		if _, ok := m.thumbs[a.LocalPath]; ok || !a.image() {
+			return
+		}
+		m.thumbs[a.LocalPath] = gfx.Bitmap{}
+		work = append(work, a)
+	}
+	for i := first; i < last; i++ {
+		add(i)
+	}
+	for i := 0; i < 8; i++ {
+		add(last + i)
+		add(first - 1 - i)
+	}
+	m.queueThumbnails(work)
+}
+
+func (m *model) queueThumbnails(work []attachment) {
+	if m.thumbJobs == nil {
+		if len(work) == 0 || m.ctx == nil {
+			return
+		}
+		m.thumbJobs = make(chan []attachment, 1)
+		go m.decodeThumbnails(m.thumbJobs, m.service.DataDir)
+	}
+	// 只有窗口线程投递，始终用最近一次滚动范围替换旧队列。
+	select {
+	case <-m.thumbJobs:
+	default:
+	}
+	m.thumbJobs <- work
+}
+
+func (m *model) decodeThumbnails(jobs <-chan []attachment, dir string) {
+	var previous string
+	var bitmap gfx.Bitmap
+	for {
+		select {
+		case <-m.ctx.Done():
+			return
+		case items := <-jobs:
+			for _, a := range items {
+				// 翻页或继续输入时停止解码上一批缩略图，保留正在显示的整图预览。
+				if len(jobs) != 0 || m.ctx.Err() != nil {
+					break
+				}
+				if a.LocalPath != previous {
+					path := a.thumbnailPath(dir)
+					if path == "" {
+						continue
+					}
+					previous, bitmap = a.LocalPath, photo(path, 80)
+				}
+				pic := bitmap
+				m.post(func() {
+					if cached, ok := m.thumbs[a.LocalPath]; ok && cached.Width == 0 {
+						if pic.Width > 0 {
+							m.imageID++
+							pic.ID = 1000 + m.imageID
+						} else {
+							// 不支持的格式在本次浏览范围内保留文件图标，不反复尝试解码。
+							if m.thumbFailed == nil {
+								m.thumbFailed = map[string]bool{}
+							}
+							m.thumbFailed[a.LocalPath] = true
+						}
+						m.thumbs[a.LocalPath] = pic
+					}
+				})
+			}
+		}
+	}
 }
 
 func (m *model) attachPage() {
@@ -197,20 +276,19 @@ func (m *model) attachPage() {
 	toolPane(tr("附件"), func() {
 		kind := ui.Choice(&m.attachKind, []string{"all", "image", "doc"}, func(k string) string { return kinds[k] }).Small()
 		field := ui.TextField(&m.attachQuery, tr("搜索附件"), tr("文件名、类型或对话标题")).Icon(m.symbol("magnifyingglass")).Small().Width(234)
-		if m.searchChanged(field, &m.attachQuery) || kind.Changed() {
-			m.attachList = nil
-			m.attachSearch(0)
+		if changed := m.searchChanged(field, &m.attachQuery); changed || kind.Changed() {
+			m.attachSearch(changed)
 		}
 	}, func() {
 		if m.attachLoading && len(m.attachList) == 0 {
 			m.toolEmpty("paperclip", tr("正在查找附件…"), "")
 			return
 		}
-		if m.attachFailed {
+		if m.attachFailed && len(m.attachList) == 0 {
 			ui.Column().FillWidth().Grow(1).Items(ui.Center).Justify(ui.Center).Gap(10).Children(func() {
 				ui.Text(tr("附件读取失败")).FontSize(16).Bold()
 				if ui.Button(tr("重试")).Small().Clicked() {
-					m.attachSearch(m.attachOffset)
+					m.attachSearch(false)
 				}
 			})
 			return
@@ -224,7 +302,7 @@ func (m *model) attachPage() {
 					if ui.Button(tr("清除筛选")).Small().Clicked() {
 						m.attachQuery, m.attachKind = "", "all"
 						m.locatingAttachment = nil
-						m.attachSearch(0)
+						m.attachSearch(false)
 					}
 				})
 			} else {
@@ -248,86 +326,85 @@ func (m *model) attachPage() {
 			ui.Text(tr("操作")).Width(160).TextCenter().FontSize(12).Muted()
 		})
 		divider()
-		ui.KeyInt(m.attachOffset)
-		area := ui.Scroll().FillWidth().Grow(1).PadX(20).Scrollbars()
-		scroll := area.ScrollState()
-		if scroll.Viewport == 0 || m.attachRestore {
-			scroll.ScrollTo(m.attachScroll)
-			m.attachRestore = false
+		v := &m.fileView
+		if v.ids == nil {
+			ids := make([]string, len(m.attachList))
+			for i, item := range m.attachList {
+				ids[i] = item.ID
+			}
+			v.replace(ids, 0)
 		}
-		m.attachScroll = scroll.Offset
+		ui.Key("attachment-list")
+		area := ui.Scroll().FillWidth().Grow(1).PadX(20).Scrollbars()
 		query := strings.ToLower(strings.TrimSpace(m.attachQuery))
-		area.Children(func() {
-			for i, a := range m.attachList {
-				if i > 0 {
-					divider()
+		first, last := v.draw(area, attachmentRowHeight+1, -1, func(i int) {
+			if i < v.start || i >= v.start+len(m.attachList) {
+				ui.Row().Height(attachmentRowHeight + 1).FillWidth().Items(ui.Center).Children(func() {
+					ui.Text(tr("正在查找附件…")).Muted().FontSize(12)
+				})
+				return
+			}
+			a := m.attachList[i-v.start]
+			ui.Row().FillWidth().Gap(gap).Items(ui.Center).Height(attachmentRowHeight).Children(func() {
+				file := hit(ui.Row().Width(0).Grow(1).Items(ui.Center).Gap(max(10, gap)).PadY(5), tr("查看附件 ")+a.Filename, false)
+				title, detail, sourceFirst := a.listLabels(query, compact)
+				if sourceFirst {
+					file.Tooltip(a.Filename)
 				}
-				ui.Key(a.ID)
-				ui.Row().FillWidth().Gap(gap).Items(ui.Center).Height(attachmentRowHeight).Children(func() {
-					file := hit(ui.Row().Width(0).Grow(1).Items(ui.Center).Gap(max(10, gap)).PadY(5), tr("查看附件 ")+a.Filename, false)
-					title, detail, sourceFirst := a.listLabels(query, compact)
-					if sourceFirst {
-						file.Tooltip(a.Filename)
-					}
-					file.Children(func() {
-						ui.Column().Size(44, 44).Items(ui.Center).Justify(ui.Center).Background(t.Muted).Radius(8).Children(func() {
-							if pic := m.thumbs[a.ID]; pic.Width > 0 && pic.Height > 0 && a.image() {
-								scale := 40 / float32(max(pic.Width, pic.Height))
-								ui.Image(pic).Size(float32(pic.Width)*scale, float32(pic.Height)*scale)
-							} else {
-								m.icon("paperclip", 19)
-							}
-						})
-						ui.Column().Width(0).Grow(1).Gap(5).Children(func() {
-							ui.Wrap(title).FillWidth().Bold().FontSize(13).LineHeight(16).MaxLines(2).EllipsisTooltip(true)
-							ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
-								if m.icons[a.Platform].Width > 0 {
-									m.icon(a.Platform, 13)
-								}
-								origin := m.platformName(a.Platform)
-								if detail != "" {
-									origin += "  ·  " + detail
-								}
-								ui.Text(origin).Width(0).Grow(1).Muted().FontSize(12).Ellipsis().EllipsisTooltip(true)
-							})
-						})
+				file.Children(func() {
+					ui.Column().Size(44, 44).Items(ui.Center).Justify(ui.Center).Background(t.Muted).Radius(8).Children(func() {
+						if pic := m.thumbs[a.LocalPath]; pic.Width > 0 && pic.Height > 0 && a.image() {
+							scale := 40 / float32(max(pic.Width, pic.Height))
+							ui.Image(pic).Size(float32(pic.Width)*scale, float32(pic.Height)*scale)
+						} else {
+							m.icon("paperclip", 19)
+						}
 					})
-					if file.Clicked() {
-						m.previewAttachment(a)
-					}
-					ui.Text(attachmentSize(a)).Width(78).TextEnd().Muted().FontSize(12)
-					ui.Text(adminDate(a.CreatedAt)).Width(130).TextCenter().Muted().FontSize(12)
-					ui.Row().Width(160).Items(ui.Center).Gap(4).Children(func() {
-						pending := m.locatingAttachment != nil && m.locatingAttachment.ID == a.ID
-						if ui.Button(tr("查看原文")).Small().Ghost().Width(76).Disabled(pending).Clicked() {
-							m.showAttachmentSource(a)
-						}
-						label := tr("预览")
-						if a.recoverable() {
-							label = tr("补全原件")
-						} else if !a.image() {
-							label = tr("详情")
-						}
-						if ui.Button(label).Small().Outline().Width(80).Clicked() {
-							m.previewAttachment(a)
-						}
+					ui.Column().Width(0).Grow(1).Gap(5).Children(func() {
+						ui.Wrap(title).FillWidth().Bold().FontSize(13).LineHeight(16).MaxLines(2).EllipsisTooltip(true)
+						ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+							if m.icons[a.Platform].Width > 0 {
+								m.icon(a.Platform, 13)
+							}
+							origin := m.platformName(a.Platform)
+							if detail != "" {
+								origin += "  ·  " + detail
+							}
+							ui.Text(origin).Width(0).Grow(1).Muted().FontSize(12).Ellipsis().EllipsisTooltip(true)
+						})
 					})
 				})
-			}
-		})
-		if m.attachTotal > pageSize || m.attachOffset > 0 {
-			divider()
-			ui.Row().FillWidth().Height(46).PadX(20).Items(ui.Center).Gap(10).Children(func() {
-				ui.Textf(tr("第 %d–%d 个，共 %d 个"), m.attachOffset+1, m.attachOffset+len(m.attachList), m.attachTotal).FontSize(12).Muted()
-				ui.Spacer()
-				if ui.Button(tr("上一页")).Small().Ghost().Disabled(m.attachOffset == 0).Clicked() {
-					m.attachSearch(m.attachOffset - pageSize)
+				if file.Clicked() {
+					m.previewAttachment(a)
 				}
-				ui.Textf("%d / %d", m.attachOffset/pageSize+1, max(1, (m.attachTotal+pageSize-1)/pageSize)).FontSize(12).Muted()
-				if ui.Button(tr("下一页")).Small().Ghost().Disabled(m.attachOffset+pageSize >= m.attachTotal).Clicked() {
-					m.attachSearch(m.attachOffset + pageSize)
-				}
+				ui.Text(attachmentSize(a)).Width(78).TextEnd().Muted().FontSize(12)
+				ui.Text(adminDate(a.CreatedAt)).Width(130).TextCenter().Muted().FontSize(12)
+				ui.Row().Width(160).Items(ui.Center).Gap(4).Children(func() {
+					pending := m.locatingAttachment != nil && m.locatingAttachment.ID == a.ID
+					if ui.Button(tr("查看原文")).Small().Ghost().Width(76).Disabled(pending).Clicked() {
+						m.showAttachmentSource(a)
+					}
+					label := tr("预览")
+					if a.recoverable() {
+						label = tr("补全原件")
+					} else if !a.image() {
+						label = tr("详情")
+					}
+					if ui.Button(label).Small().Outline().Width(80).Clicked() {
+						m.previewAttachment(a)
+					}
+				})
 			})
+			divider()
+		})
+		if !m.attachLoading {
+			loadListWindow(m, v, first, last, &m.attachList, "searchAttachments", query)
+		}
+		m.visibleThumbnails(first, last)
+		if v.failed || m.attachFailed {
+			if ui.Button(tr("重试")).Small().Clicked() {
+				m.attachSearch(false)
+			}
 		}
 	})
 }
@@ -388,6 +465,10 @@ func (m *model) finishAttachmentSource(a *attachment, d detail, err error) {
 }
 
 func (m *model) clearImage() {
+	if m.pane == "attachments" {
+		m.queueThumbnails(nil)
+		m.thumbStart, m.thumbEnd = 0, 0
+	}
 	m.imageRevision++
 	m.picture = gfx.Bitmap{}
 	m.attachmentPreview = attachment{}
@@ -465,7 +546,7 @@ func (m *model) recoverAttachment(a attachment, rev int, path string) {
 		}
 		m.refreshReaderAttachment(saved, raw)
 		if m.pane == "attachments" && (saved.image() || m.attachLoading) {
-			m.attachSearch(m.attachOffset)
+			m.attachSearch(false)
 		}
 		// 写入期间允许返回原文或切换附件，只更新仍在查看的这一项。
 		if m.attachmentPreview.ID == a.ID && m.canRecoverAttachment {

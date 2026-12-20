@@ -10,8 +10,8 @@
 
 <p align="center">
   English · <a href="README.zh-CN.md">简体中文</a> &nbsp; / &nbsp;
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-macos-arm64.zip">Mac app ZIP</a> ·
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-windows-x64.exe">Windows standalone EXE</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-macos-arm64.zip">Mac app ZIP</a> ·
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-windows-x64.exe">Windows standalone EXE</a> ·
   <a href="docs/guide.md">User guide</a> ·
   <a href="docs/mcp.md">MCP</a>
 </p>
@@ -20,7 +20,7 @@ You hit a usage limit in Antigravity halfway through a fix. You open the same fo
 
 **MemoDock keeps a searchable local archive of your AI conversations.** Review what Codex will see before you import the conversation, or pick a few messages and edit a draft for another assistant. Later, follow a saved decision or a screenshot back to the original discussion. Archiving and search are free and work offline without a MemoDock account or a model.
 
-**New in 0.0.4** · Scroll through a whole conversation without turning pages every ten messages. Open a [search result or attachment](docs/guide.md#search-and-attachments), then scroll up to see what led to it or down to read the replies. [Update from 0.0.2 or 0.0.3](docs/guide.md#update-memodock) or [install manually from 0.0.1](#get-started).
+**New in 0.0.5** · Scroll through all your [chats and attachments](docs/guide.md#search-and-attachments). Open a file, check its source and return to the same row. Both lists remember your place after a restart. [Update from 0.0.2–0.0.4](docs/guide.md#update-memodock) or [install manually from 0.0.1](#get-started).
 
 ## From Antigravity to Codex
 
@@ -64,7 +64,7 @@ Suppose you want help writing a regression test, but the rest of the chat contai
 
 ![All four Atlas messages are selected. The two-message draft remains in the preview next to Regenerate.](docs/images/preserved-en.png)
 
-If a sync moves this chat off the current page, you can keep working. Your edits, destination and privacy settings stay in place. Select any custom messages again if the source changed. Visiting an attachment’s source in this chat also keeps your draft. **Edited the header yourself?** If MemoDock can’t safely hide the path and link, copying pauses. Save your edits, then regenerate or turn off hiding and check the text yourself. [How masking and regeneration work](docs/guide.md#handoff-draft)
+If a sync moves this chat out of view, you can keep working. Your edits, destination and privacy settings stay in place. Select any custom messages again if the source changed. Visiting an attachment’s source in this chat also keeps your draft. **Edited the header yourself?** If MemoDock can’t safely hide the path and link, copying pauses. Save your edits, then regenerate or turn off hiding and check the text yourself. [How masking and regeneration work](docs/guide.md#handoff-draft)
 
 **Your selection applies only to the draft.** Switching back to **Import chat** brings all four Atlas messages back into scope. That distinction also applies when you save a ZIP for DeepSeek Harness or a JSONL file for Claude Code.
 
@@ -104,7 +104,7 @@ If you remember the question instead, try `tunnel route`. The reader takes you t
 
 ![The reader opens on message 3, with the file and the next reply in context](docs/images/source-en.png)
 
-**Back to files** restores the search, file type and position on the current page. If you're reading a long conversation, **Jump to latest** takes you to the end. Click the same search result in the chat list again to find the earlier passage.
+**Back to files** restores the search, file type and scroll position. If you're reading a long conversation, **Jump to latest** takes you to the end. Click the same search result in the chat list again to find the earlier passage.
 
 For screenshots with names like `codex-clipboard-…`, look for the chat title first. Hover over the file to see its original name. Click **100%** to read small text at the preview's full resolution. You can still search by filename or type, such as `png`. Text inside screenshots and PDFs isn't indexed. [See attachment limits and how to recover a missing file](docs/guide.md#search-and-attachments).
 
@@ -118,18 +118,18 @@ For a decision you'll need again, click **Remember** and compare the suggested s
 
 ## Get started
 
-Download [MemoDock 0.0.4](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.4) without signing in. Pick one file below. GitHub’s **Source code** archives are for developers.
+Download [MemoDock 0.0.5](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.5) without signing in. Pick one file below. GitHub’s **Source code** archives are for developers.
 
 | Platform | Run without an installer | Other downloads |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | Extract the [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-macos-arm64.zip) and open `MemoDock.app`. | Open the [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-macos-arm64.dmg) and drag MemoDock to Applications. |
-| Windows x64 | Double-click the [standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-windows-x64.exe). It runs on its own. | Use the [installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-windows-x64-setup.exe) for a Start menu shortcut or extract the [portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-windows-x64.zip). |
+| macOS 14+ on Apple silicon | Extract the [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-macos-arm64.zip) and open `MemoDock.app`. | Open the [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-macos-arm64.dmg) and drag MemoDock to Applications. |
+| Windows x64 | Double-click the [standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-windows-x64.exe). It runs on its own. | Use the [installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-windows-x64-setup.exe) for a Start menu shortcut or extract the [portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-windows-x64.zip). |
 
-[Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/SHA256SUMS.txt) before opening it. The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch. Keep system protections enabled.
+[Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/SHA256SUMS.txt) before opening it. The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch. Keep system protections enabled.
 
 **Using 0.0.1?** It has no update button. [Back up your archive](docs/guide.md#backup-and-restore), save unfinished drafts and quit MemoDock. Install the current release once using the links above.
 
-**Using 0.0.2 or 0.0.3?** Open **Settings &amp; data → General → Check for updates**. On Mac, [back up your data](docs/guide.md#backup-and-restore) outside `MemoDock.app` first. If your data folder is inside the app, move it out before updating. In 0.0.3 and later, you’ll find the update controls under **Software update**. [First launch on Mac](docs/guide.md#install-the-desktop-app) · [Updates and rollback](docs/guide.md#update-memodock)
+**Using 0.0.2–0.0.4?** Open **Settings &amp; data → General → Check for updates**. On Mac, [back up your data](docs/guide.md#backup-and-restore) outside `MemoDock.app` first. If your data folder is inside the app, move it out before updating. In 0.0.3 and later, you’ll find the update controls under **Software update**. [First launch on Mac](docs/guide.md#install-the-desktop-app) · [Updates and rollback](docs/guide.md#update-memodock)
 
 The desktop app follows your system language. To switch between English and Simplified Chinese, choose a language in settings and restart MemoDock. Both platforms format supported math offline. You can read `$x^2$` as x² alongside shell variables like `$HOME` and prices like `$19`. Unrecognized formulas stay readable as source text.
 

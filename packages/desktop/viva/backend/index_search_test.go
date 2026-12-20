@@ -2,9 +2,73 @@ package backend
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
+
+func TestDesktopListWindow(t *testing.T) {
+	db := newStoreFixture(t)
+	s := newService(t.Context(), db, "/app/MemoDock")
+	for i := range 12 {
+		name := "Atlas " + strconv.Itoa(i)
+		_, err := db.Upsert(M{"externalId": name, "platform": "codex", "title": name, "updatedAt": "2026-01-01T00:00:00Z",
+			"messages": []M{{"role": "user", "content": strings.Repeat("route ", i+1), "attachments": []M{
+				{"filename": "map.png", "mimeType": "image/png"},
+			}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	fetch := func(method string, params M) M {
+		t.Helper()
+		raw, err := s.invoke(t.Context(), method, []any{params}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return obj(raw)
+	}
+	ordered, err := db.Search(M{"q": "route"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := maps(ordered["items"])
+	chats := fetch("searchConversations", M{"q": "route", "window": 4, "anchor": want[7]["id"], "selected": want[0]["id"]})
+	ids := texts(chats["ids"])
+	if len(ids) != 12 || len(maps(chats["items"])) != 4 || chats["offset"] != 6 || obj(chats["selected"])["id"] != want[0]["id"] {
+		t.Fatal("搜索定位时应仅取可见窗口与屏幕外选中项的摘要")
+	}
+	for i, row := range want {
+		if row["id"] != ids[i] {
+			t.Fatal("窗口排序与全文搜索不一致")
+		}
+	}
+	files := fetch("searchAttachments", M{"kind": "image", "q": "atlas", "window": 4})
+	for _, test := range []struct {
+		method string
+		keys   []string
+	}{{"searchConversations", ids}, {"searchAttachments", texts(files["ids"])}} {
+		if len(test.keys) != 12 {
+			t.Fatal("缺少桌面结果标识")
+		}
+		// 取行以快照中的顺序为准，避免新写入内容或相同排序值打乱窗口。
+		batch := []string{test.keys[9], test.keys[1], test.keys[6]}
+		window := fetch(test.method, M{"q": "route", "ids": batch, "window": 4})
+		items := maps(window["items"])
+		if len(items) != len(batch) || window["ids"] != nil {
+			t.Fatal("补载不应重复返回整份索引")
+		}
+		for i, item := range items {
+			if item["id"] != batch[i] {
+				t.Fatal("补载后记录顺序发生变化")
+			}
+		}
+	}
+	limited, err := db.Search(M{"limit": 2, "offset": 3, "window": 12, "ids": ids})
+	if err != nil || len(maps(limited["items"])) != 2 || limited["ids"] != nil {
+		t.Fatal("桌面窗口参数影响了外部检索接口")
+	}
+}
 
 func TestSearchLiteral(t *testing.T) {
 	s := newStoreFixture(t)

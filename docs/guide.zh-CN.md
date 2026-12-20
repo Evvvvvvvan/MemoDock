@@ -12,21 +12,21 @@
 
 ## 安装桌面应用
 
-打开[MemoDock 0.0.4](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.4)，按系统选一个文件。下载地址已公开，无需登录GitHub。
+打开[MemoDock 0.0.5](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.5)，按系统选一个文件。下载地址已公开，无需登录GitHub。
 
-**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.4。以后可以[在应用内升级](#在应用内升级)。
+**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.5。以后可以[在应用内升级](#在应用内升级)。
 
 | 系统 | 免安装 | 其他下载 |
 | --- | --- | --- |
-| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-macos-arm64.dmg) |
-| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/MemoDock-0.0.4-windows-x64.zip) |
+| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-macos-arm64.dmg) |
+| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/MemoDock-0.0.5-windows-x64.zip) |
 
 GitHub自动生成的 **Source code** 只包含源码，想直接运行应用，请选上表里的文件。
 
-**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.4/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
+**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.5/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
 
-- macOS终端用 `shasum -a 256 MemoDock-0.0.4-macos-arm64.zip`
-- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.4-windows-x64.exe).Hash`
+- macOS终端用 `shasum -a 256 MemoDock-0.0.5-macos-arm64.zip`
+- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.5-windows-x64.exe).Hash`
 
 Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即使校验值一致，系统也可能拦截首次启动。请保持安全防护开启。
 
@@ -40,7 +40,7 @@ Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即�
 
 首次启动时，记忆坞会自动读取支持的本地历史。如果只想试样例，避免收录个人对话，可以使用没有个人历史的独立系统账号。单独更改归档目录不会改变读取来源。
 
-在「数据与设置 → 常规」确认版本号是 `0.0.4`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
+在「数据与设置 → 常规」确认版本号是 `0.0.5`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
 
 桌面端默认跟随系统首选语言，也可以指定简体中文或英文，重启后生效。程序位置有变动时，请核对[Stdio客户端配置](mcp.md)里的启动路径。
 
@@ -149,6 +149,12 @@ npm run build:extension
 
 ## 搜索对话和附件
 
+在中间栏上下滚动就能浏览所有匹配的对话。滚动列表时，右边正在读的对话会保持打开。「附件」也可以一直往下滚，拖动滚动条就能跳到更远的位置。点「多选 → 全选结果」会选中当前筛选下的所有对话，包括屏幕外的记录。删除前请核对已选数量。
+
+两个列表分别记住屏幕顶端的记录和这一行已经滚过的距离。切换页面或重启后，即使同步进来新记录，也能接着看。退出时如果停在「附件」，下次会打开附件列表，图片预览不会自动弹出。清除筛选后，会回到完整列表里原先的位置。
+
+当前搜索词、筛选条件和位置保存在本机数据目录的 `desktop-layout.json` 里。这个文件不保存历次搜索记录。如果不希望下次打开时显示搜索词，退出前请清空两个搜索框。
+
 从列表打开对话，先看到最新消息。往上滚动可以看更早的内容，往下就能接着读。从搜索结果或附件跳到原文，也可以直接上下滚动，不用翻页。想看第一条，点「回到开头」。重启记忆坞后，会打开上次的对话，停在你读到的地方。
 
 阅读时点「专注」可以隐藏列表，点「更多」可以改标题、管理标签和导出对话。查找和切换对话也可以用快捷键。
@@ -174,7 +180,7 @@ npm run build:extension
 
 对于 `codex-clipboard-…` 这类自动命名的截图，列表会优先显示来源对话。窗口较窄时，文件标识会缩短，给标题留出空间。鼠标停在文件上可看原名。点「预览 → 100%」可按预览图像素查看长截图，点「适合窗口」恢复全图。预览图可能经过缩小，需要原始分辨率时可点「用默认应用查看」。其他文件点「详情」。
 
-点「返回附件」后，搜索词、文件类型和同一页内的滚动位置都会保留。点搜索框里的×只清空关键词。结果为空时，点「清除筛选」可以同时清空关键词和类型限制。
+点「返回附件」后，搜索词、文件类型和滚动位置都会保留。点搜索框里的×只清空关键词。结果为空时，点「清除筛选」可以同时清空关键词和类型限制。
 
 本地工具自动采集附件时，单个文件最大10 MiB，每条消息最多32个文件、合计32 MiB。看到「补全原件」时，点进去选「选择同名文件…」，可以补上同名、非空且不超过32 MiB的原件。已存的文件不会被覆盖。HTML附件只能另存，默认加 `.bin` 后缀。
 
@@ -220,7 +226,7 @@ macOS版会在 `/Applications` 下的ChatGPT或Codex应用中找兼容的可执�
 4. 点「完成编辑」。再改选区或目标时，[预览里仍是原稿](images/preserved-zh.png)。点「重新生成」并确认，新稿生成成功后才会替换。切换隐藏选项只更新记忆坞生成的页眉，不改你写的正文。如果你手动改过页眉，记忆坞无法自动隐藏目录和链接时会暂停复制。请先另存编辑内容，再重新生成，或取消隐藏并自行核对预览。
 5. 「复制续聊稿」会复制当前预览。切换对话或退出前，记得复制想保留的内容。「复制并打开」还会尝试打开Antigravity或选中的网站。请自己粘贴并发送。在网页里，即使还没点发送，网站也能读到已填入的文字。
 
-**同步时可以接着写。** 即使新记录把这段对话挤到了筛选结果的下一页，你写的内容、选的平台、填写的目标和隐私选项也都还在。同步后暂时读不到原文时，记忆坞保留上次显示的原文和草稿，方便重试。已确认不存在的对话除外。同步可能改变消息顺序，生成新稿前请重新勾选自选消息。中途跳到同一段对话的附件原文，稿子也会保留。
+**同步时可以接着写。** 即使新记录把这段对话挤出了可见区域，你写的内容、选的平台、填写的目标和隐私选项也都还在。同步后暂时读不到原文时，记忆坞保留上次显示的原文和草稿，方便重试。已确认不存在的对话除外。同步可能改变消息顺序，生成新稿前请重新勾选自选消息。中途跳到同一段对话的附件原文，稿子也会保留。
 
 这些选择只影响续聊稿。切回「导入会话」时，范围仍是整段问答。同步后记忆坞会重新核对正文。自动识别的项目目录会跟着原对话的工作目录更新。如果你手动选过目录，这次接力会保留你的选择。导入前请再核对一次路径。
 

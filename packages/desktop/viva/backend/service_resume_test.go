@@ -74,6 +74,16 @@ func TestFirstPageResume(t *testing.T) {
 	}
 	assertPage(9)
 
+	// 阅读区选中的会话可以位于列表视口之外，首屏应各自恢复。
+	check(os.WriteFile(path, []byte(jsonText(M{"conversationId": target, "chatList": M{"id": rows[2]["id"], "index": 1}})), 0600))
+	first := firstPage(dir, limit)
+	visible := maps(first["items"])
+	if len(texts(first["ids"])) != len(rows) || len(visible) != limit || visible[1]["id"] != rows[2]["id"] ||
+		obj(first["conversation"])["id"] != target {
+		t.Fatal("首屏列表覆盖了独立选中的对话或未按记录标识定位")
+	}
+	check(os.WriteFile(path, []byte(jsonText(M{"conversationId": target})), 0600))
+
 	store, err = OpenStore(dir)
 	check(err)
 	deleted, err := store.Delete(target)

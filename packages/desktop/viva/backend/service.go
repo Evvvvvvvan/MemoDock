@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -148,16 +149,30 @@ func firstPage(dir string, limit int) M {
 	}
 	defer s.Close()
 	// 按当前的更新时间排序定位到上次阅读的会话，避免新增记录使旧页码失效。
-	var resume struct{ ConversationID string }
+	var resume struct {
+		ConversationID string
+		ChatList       struct {
+			ID    string
+			Index int
+		}
+	}
 	offset := 0
-	if data, e := os.ReadFile(filepath.Join(dir, "desktop-layout.json")); e == nil && json.Unmarshal(data, &resume) == nil && resume.ConversationID != "" && limit > 0 {
+	data, e := os.ReadFile(filepath.Join(dir, "desktop-layout.json"))
+	if e == nil && json.Unmarshal(data, &resume) == nil && resume.ChatList.ID == "" && resume.ConversationID != "" && limit > 0 {
 		position, e := s.conversationPosition(resume.ConversationID)
 		if e != nil {
 			return nil
 		}
 		offset = max(0, position) / limit * limit
 	}
-	list, err := s.Search(M{"limit": limit, "offset": offset})
+	var list M
+	if resume.ChatList.ID != "" {
+		// 用户可以留在列表深处，同时阅读屏幕外选中的会话。
+		list, err = s.queryConversations(M{"window": limit, "anchor": resume.ChatList.ID, "index": resume.ChatList.Index}, true)
+		offset = integer(list["offset"])
+	} else {
+		list, err = s.Search(M{"limit": limit, "offset": offset})
+	}
 	if err != nil {
 		return nil
 	}
@@ -166,6 +181,9 @@ func firstPage(dir string, limit int) M {
 		return nil
 	}
 	selected := str(items[0]["id"])
+	if slices.Contains(texts(list["ids"]), resume.ConversationID) {
+		selected = resume.ConversationID
+	}
 	for _, item := range items {
 		if item["id"] == resume.ConversationID {
 			selected = resume.ConversationID
@@ -334,6 +352,8 @@ func (s *service) invoke(ctx context.Context, method string, args []any, preview
 		return s.memory.Relay(ctx, obj(arg), preview)
 	case "searchAttachments":
 		return s.queryAttachments(obj(arg), true)
+	case "searchConversations":
+		return s.queryConversations(obj(arg), true)
 	case "recoverAttachment":
 		return s.withSyncLock(func() (M, error) {
 			return s.recoverSelectedAttachment(str(obj(arg)["id"]), str(obj(arg)["path"]))

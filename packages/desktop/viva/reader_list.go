@@ -45,6 +45,9 @@ func (m *model) extraFilters(params url.Values) {
 	}
 	// 翻页保留选择，搜索或筛选范围变化后禁止误操作上一组会话。
 	scope := strings.Join([]string{params.Get("q"), params.Get("platform"), params.Get("starred"), f.tag, f.timeRange}, "\x00")
+	if len(params) == 0 {
+		scope = "all"
+	}
 	if f.scope != scope {
 		f.scope = scope
 		f.selection = nil
@@ -52,8 +55,19 @@ func (m *model) extraFilters(params url.Values) {
 	}
 }
 
+func (m *model) setReaderTags(rows []tagSummary) {
+	tags := []string{""}
+	for _, t := range rows {
+		tags = append(tags, t.Tag)
+	}
+	if !slices.Contains(tags, m.manage.tag) {
+		tags = append(tags, m.manage.tag)
+	}
+	m.manage.tags = tags
+}
+
 func (m *model) loadReaderTags() {
-	var data struct{ Tags []struct{ Tag string } }
+	var data struct{ Tags []tagSummary }
 	m.manage.tagID++
 	rev := m.manage.tagID
 	m.api("GET", "/api/tags", nil, &data, func(err error) {
@@ -64,14 +78,7 @@ func (m *model) loadReaderTags() {
 			m.fail(err)
 			return
 		}
-		tags := []string{""}
-		for _, t := range data.Tags {
-			tags = append(tags, t.Tag)
-		}
-		if !slices.Contains(tags, m.manage.tag) {
-			tags = append(tags, m.manage.tag)
-		}
-		m.manage.tags = tags
+		m.setReaderTags(data.Tags)
 	})
 }
 
@@ -154,7 +161,7 @@ func (m *model) listTools() {
 				}
 				return m.platformName(v)
 			}).FillWidth().Small().Changed() {
-				m.searchList(0, false)
+				m.searchList(false)
 			}
 			ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
 				if ui.Select(&f.timeRange, []string{"", "今天", "近7天", "近30天"}, func(v string) string {
@@ -163,7 +170,7 @@ func (m *model) listTools() {
 					}
 					return tr(v)
 				}).Width(108).Small().Changed() {
-					m.searchList(0, false)
+					m.searchList(false)
 				}
 				tags := f.tags
 				if len(tags) == 0 {
@@ -175,7 +182,7 @@ func (m *model) listTools() {
 					}
 					return "#" + v
 				}).Grow(1).Small().Changed() {
-					m.searchList(0, false)
+					m.searchList(false)
 				}
 			})
 		})
@@ -208,9 +215,9 @@ func (m *model) batchTools() {
 		ui.Row().FillWidth().Gap(4).Items(ui.Center).Children(func() {
 			ui.Textf(tr("已选 %d"), len(f.selection)).Muted().FontSize(12)
 			ui.Spacer()
-			if ui.Button(tr("选本页")).XSmall().Ghost().Disabled(f.busy || m.loading).Clicked() {
-				for _, r := range m.rows {
-					f.selection[r.ID] = true
+			if ui.Button(tr("全选结果")).XSmall().Ghost().Disabled(f.busy || m.loading).Clicked() {
+				for _, id := range m.chatView.ids {
+					f.selection[id] = true
 				}
 			}
 			if ui.Button(tr("清空")).XSmall().Ghost().Disabled(disabled).Clicked() {
@@ -277,7 +284,7 @@ func (m *model) applyBatch(action string) {
 		})
 	}
 	if action == "delete" {
-		m.confirm(fmt.Sprintf(tr("删除选中的 %d 条对话？"), len(ids)), tr("范围包括其他页勾选的对话。删除后只能从备份恢复。"), run)
+		m.confirm(fmt.Sprintf(tr("删除选中的 %d 条对话？"), len(ids)), tr("包括当前屏幕外已选的对话。删除后只能从备份恢复。"), run)
 		return
 	}
 	run()
@@ -289,36 +296,16 @@ func (m *model) canMoveReader() bool {
 }
 
 func (m *model) moveReader(step int) {
-	i := slices.IndexFunc(m.rows, func(row summary) bool { return row.ID == m.selected })
-	id := m.rows[min(len(m.rows)-1, max(0, i+step))].ID
+	ids := m.chatView.ids
+	if len(ids) == 0 {
+		return
+	}
+	i := slices.Index(ids, m.selected)
+	id := ids[min(len(ids)-1, max(0, i+step))]
 	m.revealRow = id
 	if id != m.selected {
 		m.openReaderRow(id)
 	}
-}
-
-func (m *model) focusRow(area, row ui.Box, searchFocused bool) {
-	if !searchFocused {
-		row.RequestFocus()
-	}
-	// 首次布局时还没有可供焦点导航使用的坐标，等列表排版后按真实行高滚动一次。
-	area.DrawOver(func(c *ui.DrawContext) {
-		scroll := area.ScrollState()
-		b := row.Rect()
-		if scroll.Viewport <= 0 || b.Height <= 0 {
-			return
-		}
-		m.revealRow = ""
-		top := b.Y - c.Rect.Y - (c.Rect.Height-scroll.Viewport)/2
-		if top < 0 {
-			scroll.ScrollTo(scroll.Offset + top)
-		} else if top+b.Height > scroll.Viewport {
-			scroll.ScrollTo(scroll.Offset + top + b.Height - scroll.Viewport)
-		} else {
-			return
-		}
-		m.wake.Invalidate()
-	})
 }
 
 func (m *model) readerKey(e gfx.KeyEvent) gfx.EventResult {

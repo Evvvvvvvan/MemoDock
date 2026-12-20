@@ -326,7 +326,7 @@ func (m *model) openView(view, id string) {
 	case "agents", "settings", "mcp":
 		m.adminEnter()
 	case "attachments":
-		m.attachSearch(m.attachOffset)
+		m.attachSearch(false)
 	case "commands":
 		m.commandSearch("")
 	}

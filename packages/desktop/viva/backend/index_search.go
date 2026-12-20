@@ -42,12 +42,17 @@ func (q *archiveQuery) dates(params M) {
 	}
 }
 
-// 计数、结果与摘要在同一视图内读取，避免同步跨越翻页检查时出现总数与列表不一致。
-func (q *archiveQuery) run(tx *Store, projection, order string, limit, offset int) (M, error) {
+func (q *archiveQuery) clause() string {
 	expr := " FROM " + q.from
 	if len(q.where) > 0 {
 		expr += " WHERE " + strings.Join(q.where, " AND ")
 	}
+	return expr
+}
+
+// 计数、结果与摘要在同一视图内读取，避免同步跨越翻页检查时出现总数与列表不一致。
+func (q *archiveQuery) run(tx *Store, projection, order string, limit, offset int) (M, error) {
+	expr := q.clause()
 	total, err := tx.One("SELECT COUNT(*) AS cnt"+expr, q.args...)
 	if err != nil {
 		return nil, err
@@ -59,7 +64,42 @@ func (q *archiveQuery) run(tx *Store, projection, order string, limit, offset in
 	return M{"total": integer(total["cnt"]), "items": rows}, nil
 }
 
+// 桌面滚动条需要完整的结果顺序，正文摘要和附件信息只读取视口附近的记录。
+// 后续用同一批标识取行，避免同步插入新记录后按旧下标取到重复内容。
+func (q *archiveQuery) window(tx *Store, params M, column, order, projection, source string) (M, error) {
+	limit := min(200, max(1, integer(params["window"])))
+	ids := texts(params["ids"])
+	result := M{}
+	if len(ids) == 0 {
+		keys, err := tx.Query("SELECT "+column+q.clause()+" ORDER BY "+order, q.args...)
+		if err != nil {
+			return nil, err
+		}
+		ids = make([]string, len(keys))
+		for i, row := range keys {
+			ids[i] = str(row["id"])
+		}
+		index := slices.Index(ids, str(params["anchor"]))
+		if index < 0 {
+			index = integer(params["index"])
+		}
+		start := max(0, min(index-limit/3, len(ids)-limit))
+		result["ids"], result["total"], result["offset"] = ids, len(ids), start
+		ids = ids[start:min(len(ids), start+limit)]
+	}
+	rows, err := tx.Query("SELECT "+projection+" FROM json_each(?) picked JOIN "+source+" ORDER BY picked.key", jsonText(ids[:min(len(ids), limit)]))
+	if err != nil {
+		return nil, err
+	}
+	result["items"] = rows
+	return result, nil
+}
+
 func (s *Store) Search(params M) (M, error) {
+	return s.queryConversations(params, false)
+}
+
+func (s *Store) queryConversations(params M, desktop bool) (M, error) {
 	q := archiveQuery{from: "conversations c"}
 	projection, order := "c.*", "c.updated_at DESC,c.rowid ASC"
 	raw := strings.TrimSpace(str(params["q"]))
@@ -73,8 +113,7 @@ func (s *Store) Search(params M) (M, error) {
 	} else if raw != "" {
 		q.from = "search_fts f JOIN conversations c ON c.id=f.conversation_id"
 		q.add("search_fts MATCH ?", BuildFtsMatchQuery(raw))
-		projection += ", bm25(search_fts, 0.0, 10.0, 2.0, 4.0) AS rank"
-		order = "rank ASC, " + order
+		order = "bm25(search_fts, 0.0, 10.0, 2.0, 4.0) ASC, " + order
 		groups = snippetGroups(raw)
 	}
 	if platform := str(params["platform"]); platform != "" && platform != "all" {
@@ -93,11 +132,29 @@ func (s *Store) Search(params M) (M, error) {
 	}
 	var result M
 	err := s.View(func(tx *Store) error {
-		page, err := q.run(tx, projection, order, limit, integer(params["offset"]))
+		var page M
+		var err error
+		if desktop {
+			page, err = q.window(tx, params, "c.id", order, projection, "conversations c ON c.id=picked.value")
+		} else {
+			page, err = q.run(tx, projection, order, limit, integer(params["offset"]))
+		}
 		if err != nil {
 			return err
 		}
 		rows := maps(page["items"])
+		// 列表可以滚离当前会话。只补取该会话的摘要，内容未变时避免反复加载整段消息。
+		if selected := str(params["selected"]); desktop && selected != "" {
+			at := slices.Index(texts(page["ids"]), selected)
+			start := integer(page["offset"])
+			if at >= 0 && (at < start || at >= start+len(rows)) {
+				row, err := tx.One("SELECT * FROM conversations WHERE id=?", selected)
+				if err != nil {
+					return err
+				}
+				page["selected"] = storeSummary(row)
+			}
+		}
 		for i, row := range rows {
 			item := storeSummary(row)
 			item["snippet"] = item["preview"]
@@ -292,7 +349,13 @@ func (s *Store) queryAttachments(params M, includeTitle bool) (M, error) {
 	var result M
 	err := s.View(func(tx *Store) error {
 		var err error
-		result, err = q.run(tx, attachmentCols+",c.title AS conversationTitle,c.platform", "a.created_at DESC,a.id ASC", limit, integer(params["offset"]))
+		const projection = attachmentCols + ",c.title AS conversationTitle,c.platform"
+		const order = "a.created_at DESC,a.id ASC"
+		if includeTitle && params["window"] != nil {
+			result, err = q.window(tx, params, "a.id", order, projection, "attachments a ON a.id=picked.value JOIN conversations c ON c.id=a.conversation_id")
+		} else {
+			result, err = q.run(tx, projection, order, limit, integer(params["offset"]))
+		}
 		return err
 	})
 	return result, err

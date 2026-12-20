@@ -24,30 +24,31 @@ type attachment struct {
 }
 
 type toolState struct {
-	attachQuery, attachKind              string
-	attachList                           []attachment
-	attachOffset, attachTotal, attachRev int
-	attachScroll                         float32
-	attachRestore                        bool
-	attachLoading, attachFailed          bool
-	thumbs                               map[string]gfx.Bitmap
-	picture                              gfx.Bitmap
-	imageID                              uint64
-	attachmentPreview                    attachment
-	locatingAttachment                   *attachment
-	imageLoading, missingLocal           bool
-	canRecoverAttachment, recovering     bool
-	imageRevision                        int
-	imageZoom                            float32
-	importing                            bool
-	format, filename                     string
-	doc                                  documentPreview
-	imported                             *importSummary
-	commands                             []summary
-	command, commandFrom                 string
-	commandFocus, commandPending         bool
-	commandRev                           int
-	stopCommand, stopAttach              func()
+	attachQuery, attachKind          string
+	attachList                       []attachment
+	attachTotal, attachRev           int
+	thumbStart, thumbEnd             int
+	thumbJobs                        chan []attachment
+	thumbFailed                      map[string]bool
+	attachLoading, attachFailed      bool
+	thumbs                           map[string]gfx.Bitmap
+	picture                          gfx.Bitmap
+	imageID                          uint64
+	attachmentPreview                attachment
+	locatingAttachment               *attachment
+	imageLoading, missingLocal       bool
+	canRecoverAttachment, recovering bool
+	imageRevision                    int
+	imageZoom                        float32
+	importing                        bool
+	format, filename                 string
+	doc                              documentPreview
+	imported                         *importSummary
+	commands                         []summary
+	command, commandFrom             string
+	commandFocus, commandPending     bool
+	commandRev                       int
+	stopCommand, stopAttach          func()
 }
 
 type documentPreview struct {

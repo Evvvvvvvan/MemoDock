@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/vivaui/viva/ui"
@@ -27,19 +27,31 @@ const (
 )
 
 type layoutPreferences struct {
-	Language     string  `json:"language,omitempty"`
-	Width        int     `json:"windowWidth"`
-	Height       int     `json:"windowHeight"`
-	Conversation string  `json:"conversationId,omitempty"`
-	Anchor       string  `json:"readingAnchor,omitempty"`
-	Start        int     `json:"readingStart,omitempty"`
-	Offset       float32 `json:"readingOffset,omitempty"`
-	Expanded     uint16  `json:"expanded,omitempty"`
-	Sidebar      float32 `json:"sidebarWidth"`
-	List         float32 `json:"listWidth"`
-	Compact      bool    `json:"compact"`
-	Folded       [4]bool `json:"folded"`
-	ShowEmpty    [4]bool `json:"showEmpty"`
+	Language     string       `json:"language,omitempty"`
+	Width        int          `json:"windowWidth"`
+	Height       int          `json:"windowHeight"`
+	Conversation string       `json:"conversationId,omitempty"`
+	Anchor       string       `json:"readingAnchor,omitempty"`
+	Start        int          `json:"readingStart,omitempty"`
+	Offset       float32      `json:"readingOffset,omitempty"`
+	Expanded     uint16       `json:"expanded,omitempty"`
+	ChatList     listPosition `json:"chatList,omitzero"`
+	FileList     listPosition `json:"fileList,omitzero"`
+	AllChats     listPosition `json:"allChats,omitzero"`
+	AllFiles     listPosition `json:"allFiles,omitzero"`
+	ChatQuery    string       `json:"chatQuery,omitempty"`
+	Platform     string       `json:"platform,omitempty"`
+	Starred      bool         `json:"starred,omitempty"`
+	Tag          string       `json:"tag,omitempty"`
+	TimeRange    string       `json:"timeRange,omitempty"`
+	FileQuery    string       `json:"fileQuery,omitempty"`
+	FileKind     string       `json:"fileKind,omitempty"`
+	Attachments  bool         `json:"attachments,omitempty"`
+	Sidebar      float32      `json:"sidebarWidth"`
+	List         float32      `json:"listWidth"`
+	Compact      bool         `json:"compact"`
+	Folded       [4]bool      `json:"folded"`
+	ShowEmpty    [4]bool      `json:"showEmpty"`
 }
 
 type desktopLayout struct {
@@ -87,6 +99,32 @@ func (m *model) applyLayout() {
 	p := m.layout.preference
 	m.sidebarSplit.Pos, m.listSplit.Pos = p.Sidebar, p.List
 	m.compact, m.folded, m.showEmpty = p.Compact, p.Folded, p.ShowEmpty
+	m.filter, m.starred, m.manage.tag, m.manage.timeRange = p.Platform, p.Starred, p.Tag, p.TimeRange
+	m.query, m.attachQuery, m.attachKind = p.ChatQuery, p.FileQuery, p.FileKind
+	if m.attachKind != "image" && m.attachKind != "doc" {
+		m.attachKind = "all"
+	}
+	if p.Attachments {
+		m.pane = "attachments"
+	}
+	if m.manage.tag != "" || m.manage.timeRange != "" {
+		m.manage.filterOpen = true
+		m.setReaderTags(m.tags)
+	}
+	m.listFilters()
+	m.chatView.scope, m.chatView.query, m.chatView.position = m.manage.scope, strings.TrimSpace(m.query), p.ChatList
+	m.fileView.scope, m.fileView.query, m.fileView.position = m.attachKind, strings.TrimSpace(m.attachQuery), p.FileList
+	if p.AllChats.ID != "" {
+		m.chatView.saved = map[string]listPosition{"all": p.AllChats}
+	}
+	if p.AllFiles.ID != "" {
+		m.fileView.saved = map[string]listPosition{"all": p.AllFiles}
+	}
+	if m.query != "" || m.starred || m.filter != "" || m.manage.tag != "" || m.manage.timeRange != "" {
+		m.rows, m.chatView.ids = nil, nil
+	} else if m.chatView.ids != nil {
+		m.chatView.replace(m.chatView.ids, m.chatView.start)
+	}
 	if p.Conversation != "" && p.Conversation == m.reader.ID {
 		m.prepareReaderDetails()
 		if p.Anchor != "" {
@@ -97,8 +135,9 @@ func (m *model) applyLayout() {
 			m.restoreReadingExpanded(p.Expanded)
 		}
 		// 首屏与服务就绪后的第一次刷新使用相同的列表标识，避免清空刚恢复的滚动状态。
-		m.extraFilters(url.Values{})
-		m.revealRow = m.reader.ID
+		if p.ChatList.ID == "" {
+			m.revealRow = m.reader.ID
+		}
 	}
 }
 
@@ -115,9 +154,19 @@ func (m *model) currentLayout() layoutPreferences {
 	l := &m.layout
 	p := layoutPreferences{
 		Width: l.width, Height: l.height, Language: m.language,
+		ChatList: m.chatView.positionFor(m.manage.scope, strings.TrimSpace(m.query)), FileList: m.fileView.position, Attachments: m.pane == "attachments",
+		ChatQuery: m.query, Platform: m.filter, Starred: m.starred, Tag: m.manage.tag, TimeRange: m.manage.timeRange,
+		FileQuery: m.attachQuery, FileKind: m.attachKind,
 		Sidebar: preferredWidth(&m.sidebarSplit, m.layout.preference.Sidebar),
 		List:    preferredWidth(&m.listSplit, m.layout.preference.List),
 		Compact: m.compact, Folded: m.folded, ShowEmpty: m.showEmpty,
+	}
+	// 退出时仍在搜索的用户，重启后清除筛选也能回到搜索前的位置。
+	if m.manage.scope != "all" {
+		p.AllChats = m.chatView.positionFor("all", "")
+	}
+	if m.attachKind != "all" || m.attachQuery != "" {
+		p.AllFiles = m.fileView.positionFor("all", "")
 	}
 	// 过滤结果为空时仍保留最后一次阅读的会话，加载新会话时不串用旧位置。
 	switch {

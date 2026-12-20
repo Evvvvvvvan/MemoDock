@@ -131,10 +131,10 @@ func TestLayoutResumeVisibleRow(t *testing.T) {
 	}
 	m := &model{
 		ctx: t.Context(), connected: make(chan struct{}), delivery: new(app.Delivery),
-		offset: pageSize, total: 3 * pageSize,
+		total: 96,
 	}
-	for i := range pageSize {
-		id := strconv.Itoa(m.offset + i + 1)
+	for i := range m.total {
+		id := strconv.Itoa(i + 1)
 		m.rows = append(m.rows, summary{ID: id, Title: "列表会话 " + id})
 	}
 	m.reader.summary = m.rows[24]
@@ -186,11 +186,11 @@ func TestLayoutResumeVisibleRow(t *testing.T) {
 		t.Fatal("未找到搜索框")
 	}
 	check(driver.Click(search.X+20, search.Y+10))
-	for i := 26; i < pageSize; i++ {
+	for i := 26; i < 38; i++ {
 		key(gfx.KeyDown, "")
 		assertVisible(i)
 	}
-	for i := pageSize - 2; i >= 20; i-- {
+	for i := 36; i >= 20; i-- {
 		key(gfx.KeyUp, "")
 		assertVisible(i)
 	}

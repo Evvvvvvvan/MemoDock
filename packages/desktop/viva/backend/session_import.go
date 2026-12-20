@@ -152,6 +152,10 @@ func (e localSession) checkSessionStore() error {
 		if _, err = sessionColumns(db, "part", "id", "session_id", "message_id", "data"); err != nil {
 			return err
 		}
+		if e.requiresSessionModel() && e.cwd != "" {
+			_, err = e.sessionModel(db, cols)
+			return err
+		}
 		if e.cwd != "" && (cols["project_id"] || cols["workspace_id"] || cols["version"]) {
 			row, err := db.One("SELECT 1 AS found FROM session WHERE directory=? LIMIT 1", e.cwd)
 			if err != nil || row == nil {
@@ -201,8 +205,8 @@ func (s *service) importSession(ctx context.Context, opts M) (M, error) {
 	if err != nil {
 		return nil, err
 	}
-	// DSH 按真实目录归属工作区，其他客户端按打开项目时登记的路径查找，必须保留目录别名。
-	if target == "deepseek_harness" {
+	// DSH 和 WorkBuddy 按真实目录归属工作区，其他客户端按打开项目时登记的路径查找，必须保留目录别名。
+	if target == "deepseek_harness" || target == "workbuddy" {
 		cwd, err = filepath.EvalSymlinks(cwd)
 		if err != nil {
 			return nil, err
@@ -232,7 +236,7 @@ func (s *service) importSession(ctx context.Context, opts M) (M, error) {
 	if ok, err := filelock.Try(lock); err != nil {
 		return nil, err
 	} else if !ok {
-		return nil, errSessionBusy
+		return nil, errors.New("正在导入另一条会话")
 	}
 	if err = ctx.Err(); err != nil {
 		return nil, err
@@ -300,7 +304,8 @@ func sessionTime(stamp string) int64 {
 }
 
 func (e localSession) receipt(path string, existing bool) M {
-	return M{"id": e.id, "count": len(e.lines), "existing": existing, "path": path, "title": e.title}
+	title, _ := maskSecrets(e.title)
+	return M{"id": e.id, "count": len(e.lines), "existing": existing, "path": path, "title": title}
 }
 
 func sameTranscript(rows []M, lines []codexText) bool {
@@ -324,6 +329,9 @@ func (e localSession) installFile(path string, data []byte, lines []codexText, r
 		}
 		if c.bad || c.id != e.id || c.cwd != e.cwd || !sameTranscript(c.messages, lines) || (!existing && len(c.messages) != len(lines)) {
 			return errSessionMismatch
+		}
+		if existing && c.title != "" {
+			e.title = c.title
 		}
 		return nil
 	}

@@ -256,6 +256,9 @@ func (m *model) continuePanel() {
 		})
 		ui.TextArea(&d.prompt, tr("续聊预览"), d.status).ReadOnly(!d.editing).FillWidth().Grow(1)
 		hint := tr("仅复制预览文字，打开目标应用后请自行粘贴。")
+		if d.destination == "Grok Bot" {
+			hint = tr("填入默认机器人的空输入框，最多 1,000 字符，不自动发送。")
+		}
 		if d.headerConflict {
 			hint = tr("页眉已编辑，无法自动隐藏。请重新生成或取消隐藏后再复制。")
 		} else if d.preserved {
@@ -270,6 +273,13 @@ func (m *model) continuePanel() {
 				m.copyReaderText(d.prompt)
 			}
 			ui.Spacer()
+			if d.destination == "Grok Bot" {
+				if ui.Button(tr("填入 Grok Bot")).Small().Primary().Disabled(disabled).Clicked() {
+					status, problem := openBotDraft(d.prompt)
+					m.notice(status + problem)
+				}
+				return
+			}
 			if ui.Button(tr("复制并打开")).Small().Primary().Disabled(disabled).Clicked() {
 				if !copyText(d.prompt) {
 					m.notice(tr("无法写入剪贴板"))
@@ -292,7 +302,7 @@ func (m *model) continuePanel() {
 func (m *model) continueOptions(d *continueDraft) {
 	ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 		ui.Text(tr("目标平台")).Muted().FontSize(12)
-		ui.Select(&d.destination, []string{"Antigravity", "ChatGPT", "Claude", "Gemini", "DeepSeek"}, func(v string) string { return v }).Width(145).Small()
+		ui.Select(&d.destination, []string{"Antigravity", "ChatGPT", "Claude", "Gemini", "DeepSeek", "Grok Bot"}, func(v string) string { return v }).Width(145).Small()
 		ui.Spacer()
 		if ui.Select(&d.mode, []int{6, 12, 24, 0}, func(v int) string {
 			if v == 0 {

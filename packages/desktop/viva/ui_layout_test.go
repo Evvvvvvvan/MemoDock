@@ -123,7 +123,29 @@ func TestDesktopLayoutBounds(t *testing.T) {
 						t.Error("导入目标数量不符", cat, len(hits))
 					}
 				}
+				d.chooseTarget("grok_bot")
+				check(tr("填入 Grok Bot"), tr("Grok 网页"), tr("编辑短稿"))
+				for _, target := range []string{"workbuddy", "deepseek_harness", "cursor", "qwen_work", "opencode", "gemini_cli", "zcode", "antigravity"} {
+					d.chooseTarget(target)
+					d.sessionPath, d.sessionID, d.sessionTitle = "sample.json", "local-id", "Atlas"
+					d.sessionReceipt = tr("已写入本机") + " · " + d.sessionTitle
+					labels := []string{tr("会话位置"), tr("已写入本机")}
+					switch target {
+					case "gemini_cli", "opencode":
+						labels = append(labels, tr("复制恢复命令"))
+					case "workbuddy":
+						labels = append(labels, tr("复制标题"), tr("打开会话"))
+					case "cursor", "zcode":
+						labels = append(labels, tr("复制标题"), tr("打开项目"))
+					default:
+						labels = append(labels, tr("复制标题"), tr("打开应用"))
+					}
+					check(labels...)
+				}
 				d.chooseTarget("claude_code")
+				if d.sessionID != "" || d.sessionTitle != "" {
+					t.Fatal("切换应用后保留了上一个会话的入口")
+				}
 				check(tr("一键导入"), tr("保存 JSONL…"))
 				m.requests = make(chan []byte, 2)
 				m.pending = map[int64]callback{}

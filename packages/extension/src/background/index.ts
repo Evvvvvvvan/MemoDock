@@ -1383,6 +1383,8 @@ async function receiveHandoff(tabId: number, port: number, id: string, landing: 
     await chrome.tabs.update(tabId, { url });
     // 只等新打开的标签加载；先确认页面与空输入框，再从本机领取一次正文。
     const message = { type: 'WEB_HANDOFF', target, origin: destination.origin } as const;
+    let readyURL = '';
+    let readySince = 0;
     for (let i = 0; i < 75; i++) {
       await new Promise((resolve) => setTimeout(resolve, 400));
       const current = (await chrome.tabs.get(tabId)).url;
@@ -1392,11 +1394,21 @@ async function receiveHandoff(tabId: number, port: number, id: string, landing: 
         break;
       }
       const state = await chrome.tabs.sendMessage(tabId, message).catch(() => 'missing');
-      if (!state || state === 'missing') continue;
+      if (!state || state === 'missing') {
+        readyURL = '';
+        continue;
+      }
       if (state !== 'ready') {
         status = state === 'occupied' || state === 'wrongPage' ? state : 'rejected';
         break;
       }
+      // 等首屏重定向和编辑器初始化完成。确认仍为空白新对话后才领取正文。
+      if (readyURL !== current) {
+        readyURL = current;
+        readySince = Date.now();
+        continue;
+      }
+      if (Date.now() - readySince < 1600) continue;
       const claim = await exchange('take', { target });
       status = 'rejected';
       if (claim.target !== target || !claim.text) break;

@@ -3,7 +3,9 @@ package backend
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -52,7 +54,7 @@ func dshLines(lines []codexText) []codexText {
 	return out
 }
 
-func (e localSession) dshData(lines []codexText) ([]byte, error) {
+func (e localSession) dshData(lines []codexText) ([]byte, M, error) {
 	stamp := sessionTime(lines[0].stamp)
 	if stamp == 0 {
 		stamp = time.Now().UnixMilli()
@@ -62,11 +64,12 @@ func (e localSession) dshData(lines []codexText) ([]byte, error) {
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(header); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	data := zstd.AppendRawFrame(nil, buf.Bytes())
 	buf.Reset()
 	seq := 0
+	var lastPrompt int64
 	var err error
 	emit := func(kind string, payload M) {
 		if err != nil {
@@ -92,6 +95,7 @@ func (e localSession) dshData(lines []codexText) ([]byte, error) {
 			head := M{"id": importUUID(), "role": "system", "content": []M{}, "source": M{"kind": "system-prompt"}}
 			emit("system/message", M{"turn": 1, "step": 1, "message": head})
 		}
+		lastPrompt = stamp
 		emit("user/message", text(lines[i], M{"kind": "user"}))
 		reason := M{"kind": "completed"}
 		if i+1 < len(lines) {
@@ -109,21 +113,49 @@ func (e localSession) dshData(lines []codexText) ([]byte, error) {
 	}
 	emit("session/end-seed", M{})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return zstd.AppendRawFrame(data, buf.Bytes()), nil
+	// DSH 的冷启动列表只读投影。两个检查点都对应已提交的最后一个事件，不复制正文或运行状态。
+	identity := M{"formatVersion": 4, "createdAt": header["createdAt"], "cwd": e.cwd, "isSeeded": false, "inheritedEventCount": 0}
+	rows := M{
+		"title":               M{"ver": 1, "seq": seq - 1, "val": e.title},
+		"sessionListMetadata": M{"ver": 1, "seq": seq - 1, "val": M{"blank": false, "lastPromptAt": lastPrompt}},
+	}
+	cache := M{"version": 7, "record": M{"identity": identity, "rows": rows}}
+	return zstd.AppendRawFrame(data, buf.Bytes()), cache, nil
 }
 
 func (e localSession) installDSH() (M, error) {
 	e.id = "session-" + e.id
 	lines := dshLines(e.lines)
-	raw, err := e.dshData(lines)
+	raw, cache, err := e.dshData(lines)
 	if err != nil {
 		return nil, err
 	}
 	path := filepath.Join(e.root, dshProject(e.cwd), e.id, "session.v4.jsonl.zstd")
 	registry := filepath.Join(filepath.Dir(e.root), "storages", "workspace.json")
-	return e.installFile(path, raw, lines, func() error { return e.registerDSH(registry) })
+	return e.installFile(path, raw, lines, func() error {
+		dir := filepath.Join(filepath.Dir(registry), "session_projcache", "sessions")
+		if err := sessionDir(filepath.Dir(registry), dir); err != nil {
+			return err
+		}
+		index := filepath.Join(dir, e.id+".json")
+		// 已经打开或重命名的会话以客户端自己的投影为准。
+		if collectRegular(index) {
+			return e.registerDSH(registry)
+		}
+		content := []byte(jsonText(cache))
+		if err := publishSession(index, content); err != nil {
+			return err
+		}
+		if err := e.registerDSH(registry); err != nil {
+			if current, readErr := os.ReadFile(index); readErr == nil && bytes.Equal(current, content) {
+				err = errors.Join(err, os.Remove(index))
+			}
+			return err
+		}
+		return nil
+	})
 }
 
 func validDSHRegistry(index M) bool {

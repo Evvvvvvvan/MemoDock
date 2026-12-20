@@ -166,6 +166,20 @@ func TestNativeImport(t *testing.T) {
 				if bad || !bytes.Contains(content, []byte("session/end-seed")) || !bytes.Contains(content, []byte("DEEPSEEK_EXPORT_NO_REPLY")) {
 					t.Fatal("种子或未回复末轮缺失")
 				}
+				cache := filepath.Join(filepath.Dir(registry), "session_projcache/sessions", str(out["id"])+".json")
+				projection, _, err := sessionIndex(cache)
+				if err != nil {
+					t.Fatal(err)
+				}
+				record := obj(projection["record"])
+				values := obj(record["rows"])
+				title, meta := obj(values["title"]), obj(values["sessionListMetadata"])
+				if integer(projection["version"]) != 7 || title["val"] != out["title"] || integer(title["seq"]) != bytes.Count(content, []byte("\n"))-2 || title["seq"] != meta["seq"] || obj(meta["val"])["blank"] != false {
+					t.Fatal("冷启动列表未登记标题和最后一个事件")
+				}
+				if err := os.WriteFile(cache, []byte(`{"version":7,"renamed":true}`), 0600); err != nil {
+					t.Fatal(err)
+				}
 				index, _, err := sessionIndex(registry)
 				old, readErr := os.ReadFile(registry + ".memodock-backup")
 				if err != nil || readErr != nil || !bytes.Equal(old, original) {
@@ -187,6 +201,12 @@ func TestNativeImport(t *testing.T) {
 			reused, err := s.importSession(t.Context(), opts)
 			if err != nil || reused["existing"] != true || out["id"] != reused["id"] {
 				t.Fatal(reused, err)
+			}
+			if target == "deepseek_harness" {
+				cache := filepath.Join(filepath.Dir(registry), "session_projcache/sessions", str(out["id"])+".json")
+				if projection, _, err := sessionIndex(cache); err != nil || projection["renamed"] != true {
+					t.Fatal("重复导入覆盖了 DSH 已更新的投影")
+				}
 			}
 			if err = os.WriteFile(path, []byte("changed"), 0600); err != nil {
 				t.Fatal(err)
@@ -229,10 +249,13 @@ func TestDSHTransferRollback(t *testing.T) {
 	if body, err := os.ReadFile(path); err != nil || !json.Valid(body) || !bytes.Contains(body, []byte("999")) {
 		t.Fatal("意外改写未知工作区")
 	}
+	if files, err := filepath.Glob(filepath.Join(filepath.Dir(path), "session_projcache/sessions/*.json")); err != nil || len(files) != 0 {
+		t.Fatal("登记失败后残留列表投影", err)
+	}
 	raw := bytes.Repeat([]byte("中文\n"), 80000)
 	e := localSession{id: "session-" + importUUID(), title: "Atlas", cwd: home}
 	lines := []codexText{{"user", string(raw), ""}}
-	encoded, err := e.dshData(lines)
+	encoded, _, err := e.dshData(lines)
 	recovered, bad := dshDecode(encoded)
 	if err != nil || bad || len(recovered) < len(raw) {
 		t.Fatal("长消息跨块失败", err)
@@ -302,6 +325,19 @@ func sessionFixtures(t *testing.T, home, cwd string) map[string]*Store {
 		if err := db.Exec("INSERT INTO session VALUES('initial','p','old','1',?,1,1)", cwd); err != nil {
 			t.Fatal(err)
 		}
+		if target == "qwen_work" {
+			if err := db.Exec("ALTER TABLE session ADD COLUMN model TEXT"); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Exec(`UPDATE session SET model='{"providerID":"local","id":"atlas"}' WHERE id='initial'`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if target == "opencode" {
+			if err := db.Exec(`INSERT INTO message VALUES('prompt','initial',1,1,'{"role":"user","model":{"providerID":"local","modelID":"atlas"}}')`); err != nil {
+				t.Fatal(err)
+			}
+		}
 		clients[target] = db
 	}
 	cursor := roots["cursor"][0]
@@ -312,6 +348,7 @@ func sessionFixtures(t *testing.T, home, cwd string) map[string]*Store {
 	writeCollectFixture(t, filepath.Join(cursor, "atlas", "workspace.json"), []byte(jsonText(M{"folder": uri.String()})), 0)
 	clients["cursor"] = sessionFixtureDB(t, filepath.Join(cursor, "atlas", "state.vscdb"),
 		"CREATE TABLE ItemTable(key TEXT PRIMARY KEY,value TEXT)",
+		"CREATE TABLE cursorDiskKV(key TEXT PRIMARY KEY,value TEXT)",
 		`INSERT INTO ItemTable VALUES('composer.composerData','{"allComposers":[{"composerId":"old"}],"selectedComposerIds":["old"]}')`)
 	clients["shared"] = sessionFixtureDB(t, filepath.Join(filepath.Dir(cursor), "globalStorage", "state.vscdb"), "CREATE TABLE cursorDiskKV(key TEXT PRIMARY KEY,value TEXT)")
 	return clients
@@ -338,6 +375,13 @@ func TestNativeImportStores(t *testing.T) {
 			if err != nil || again["existing"] != true || out["id"] != again["id"] {
 				t.Fatal("重复导入", again, err)
 			}
+			if target == "workbuddy" {
+				canonical, err := filepath.EvalSymlinks(str(opts["cwd"]))
+				raw, readErr := os.ReadFile(str(out["path"]))
+				if err != nil || readErr != nil || filepath.Base(filepath.Dir(str(out["path"]))) != workBuddyProject(canonical) || !bytes.Contains(raw, []byte(`"type":"custom-title"`)) {
+					t.Fatal("WorkBuddy 项目目录或列表标题不匹配", err, readErr)
+				}
+			}
 			if target == "gemini_cli" {
 				if filepath.Base(filepath.Dir(filepath.Dir(str(out["path"])))) != "atlas" {
 					t.Fatal("没有使用项目注册表")
@@ -362,6 +406,114 @@ func TestNativeImportStores(t *testing.T) {
 			t.Fatal(target, row, err)
 		}
 	}
+}
+
+func TestNativeImportClientHistory(t *testing.T) {
+	if name := workBuddyProject(`C:\Users\Atlas--地图\v1.0 A`); name != "C-Users-Atlas-地图-v1.0 A" {
+		t.Fatal(name)
+	}
+	s, opts, home := nativeFixture(t)
+	db := sessionFixtures(t, home, str(opts["cwd"]))
+	t.Run("OpenCode", func(t *testing.T) {
+		opts["target"] = "opencode"
+		client := db["opencode"]
+		first, err := s.importSession(t.Context(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := first["id"]
+		validate := func() {
+			t.Helper()
+			row, err := client.One(`SELECT count(*) AS n FROM message WHERE session_id=? AND
+				coalesce(json_extract(data,'$.model.providerID'),json_extract(data,'$.providerID'))='local' AND
+				coalesce(json_extract(data,'$.model.modelID'),json_extract(data,'$.modelID'))='atlas'`, id)
+			if err != nil || integer(row["n"]) != 5 {
+				t.Fatal("客户端无法读取全部用户和助手消息", err)
+			}
+		}
+		validate()
+		if err := client.Exec(`UPDATE message SET data=CASE json_extract(data,'$.role') WHEN 'user'
+			THEN json_remove(data,'$.model') ELSE json_set(data,'$.providerID','memodock','$.modelID','import') END WHERE session_id=?`, id); err != nil {
+			t.Fatal(err)
+		}
+		if err := client.Exec(`INSERT INTO message VALUES('later',?,9999999999999,9999999999999,'{"role":"user","sentLater":true}')`, id); err != nil {
+			t.Fatal(err)
+		}
+		again, err := s.importSession(t.Context(), opts)
+		if err != nil || again["existing"] != true || again["id"] != id {
+			t.Fatal("旧会话没有原地恢复", err)
+		}
+		validate()
+		if row, err := client.One(`SELECT data FROM message WHERE id='later'`); err != nil || row["data"] != `{"role":"user","sentLater":true}` {
+			t.Fatal("导入影响后续对话", err)
+		}
+	})
+	t.Run("Cursor", func(t *testing.T) {
+		opts["target"] = "cursor"
+		global, local := db["shared"], db["cursor"]
+		tabs := `{"selectedComposerIds":["current"],"lastFocusedComposerIds":["current"]}`
+		if err := local.Exec("UPDATE ItemTable SET value=?", tabs); err != nil {
+			t.Fatal(err)
+		}
+		if err := global.Exec("CREATE TABLE composerHeaders(composerId TEXT PRIMARY KEY,workspaceId TEXT,createdAt INTEGER,lastUpdatedAt INTEGER,isArchived INTEGER,isSubagent INTEGER,recency INTEGER,subagentTypeName TEXT,value TEXT)"); err != nil {
+			t.Fatal(err)
+		}
+		if err := global.Exec("INSERT INTO cursorDiskKV VALUES('composer.composerHeaders.migratedToTable','1')"); err != nil {
+			t.Fatal(err)
+		}
+		first, err := s.importSession(t.Context(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		again, err := s.importSession(t.Context(), opts)
+		if err != nil || again["id"] != first["id"] || again["existing"] != true {
+			t.Fatal("重复打开", err)
+		}
+		row, err := global.One(`SELECT workspaceId,json_extract(value,'$.name') AS title FROM composerHeaders WHERE composerId=?`, first["id"])
+		if err != nil || row["workspaceId"] != "atlas" || row["title"] != first["title"] {
+			t.Fatal("会话未写入当前项目的全局索引", err)
+		}
+		if row, err := local.One("SELECT value FROM ItemTable"); err != nil || row["value"] != tabs {
+			t.Fatal("不能替换用户当前打开的标签")
+		}
+		id := str(first["id"])
+		record, err := global.One("SELECT value FROM cursorDiskKV WHERE key=?", "composerData:"+id)
+		var root M
+		if err != nil || json.Unmarshal([]byte(str(record["value"])), &root) != nil || integer(root["_v"]) != 18 || obj(root["context"]) == nil || obj(root["codeBlockData"]) == nil {
+			t.Fatal("Cursor 打开会话时需要空上下文和代码块索引", err)
+		}
+		headers := maps(root["fullConversationHeadersOnly"])
+		if len(headers) != 5 {
+			t.Fatal("首轮消息不完整")
+		}
+		root["fullConversationHeadersOnly"] = []M{}
+		root["headerLog"] = M{"chunkSize": 3, "chunkCount": 2, "count": 5}
+		if err := global.Exec("UPDATE cursorDiskKV SET value=? WHERE key=?", jsonText(root), "composerData:"+id); err != nil {
+			t.Fatal(err)
+		}
+		if err := global.Exec("INSERT INTO cursorDiskKV VALUES(?,?)", "composerConvHeaders:"+id+":000000", jsonText(headers[:3])); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.importSession(t.Context(), opts); !errors.Is(err, errSessionMismatch) {
+			t.Fatal("缺少最后一块时不能报告完整", err)
+		}
+		if err := global.Exec("INSERT INTO cursorDiskKV VALUES(?,?)", "composerConvHeaders:"+id+":000001", jsonText(headers[3:])); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := s.importSession(t.Context(), opts); err != nil || out["existing"] != true || out["id"] != id {
+			t.Fatal("客户端转存后应复用原记录", err)
+		}
+		collected, err := collectCursor(global, filepath.Join(global.Dir, "state.vscdb"), map[string]bool{"composerheaders": true, "cursordiskkv": true})
+		if err != nil || len(collected) != 1 || collected[0].cwd != opts["cwd"] || len(collected[0].messages) != 5 {
+			t.Fatal("采集全局历史时项目路径或正文丢失", err)
+		}
+		if err := global.Exec("UPDATE composerHeaders SET workspaceId='another'"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.importSession(t.Context(), opts); !errors.Is(err, errSessionMismatch) {
+			t.Fatal("会话不能被复用到另一项目", err)
+		}
+	})
 }
 
 func TestNativeImportTransaction(t *testing.T) {

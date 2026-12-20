@@ -11,13 +11,13 @@ import (
 )
 
 func (d *continueDraft) webTarget() bool {
-	return d.target != "" && (!backend.IsLocalAgent(d.target) || d.target == "grok_bot")
+	return d.target != "" && !backend.IsLocalAgent(d.target)
 }
 
 func (d *continueDraft) targetState(id string) string {
 	switch {
 	case id == "grok_bot":
-		return tr("填入 Grok 网页")
+		return tr("桌面草稿")
 	case !backend.IsLocalAgent(id):
 		return tr("网页填入")
 	case id == "claude_code" && id == d.target && d.sessionPath != "":
@@ -25,8 +25,10 @@ func (d *continueDraft) targetState(id string) string {
 			return tr("仅命令行")
 		}
 		return tr("已加入 Code 列表")
-	case id == "codex" && d.thread != "" || id == d.target && d.sessionPath != "":
+	case id == "codex" && d.thread != "":
 		return tr("会话已就绪")
+	case id == d.target && d.sessionPath != "":
+		return tr("已写入本机")
 	case d.info.Issues[id] != "":
 		if d.info.Issues[id] == "请先在目标工具里打开这个项目并创建一条对话，再重试。" {
 			return tr("项目未就绪")
@@ -34,6 +36,8 @@ func (d *continueDraft) targetState(id string) string {
 		return tr("会话库未就绪")
 	case id == "codex" && !d.info.Codex || id != "codex" && d.info.Targets != nil && !d.info.Targets[id]:
 		return tr("未检测到应用")
+	case id == "antigravity":
+		return tr("实验性导入")
 	default:
 		return tr("直接导入")
 	}
@@ -44,11 +48,11 @@ func (d *continueDraft) chooseTarget(id string) {
 		return
 	}
 	d.target, d.problem, d.sessionPath, d.sessionReceipt, d.webStatus = id, "", "", "", ""
-	d.claudeID, d.claudeStatus = "", ""
+	d.claudeID, d.claudeStatus, d.sessionID, d.sessionTitle = "", "", "", ""
 }
 
 func (d *continueDraft) destinationGroup() string {
-	if d.webTarget() && d.target != "grok_bot" {
+	if d.webTarget() {
 		return "web"
 	}
 	return "agent"
@@ -170,9 +174,6 @@ func (m *model) transferTargets(d *continueDraft, wide bool) {
 
 func (m *model) sendWebTransfer(d *continueDraft) {
 	target := d.target
-	if target == "grok_bot" {
-		target = "grok"
-	}
 	params := map[string]any{"id": m.reader.ID, "syncedAt": m.reader.SyncedAt, "target": target, "quoteIntro": d.quoteIntro, "english": useEnglish.Load()}
 	d.busy, d.problem, d.webStatus = true, "", ""
 	m.backend("sendToWeb", []any{params}, func(raw json.RawMessage) {

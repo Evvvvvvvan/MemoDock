@@ -1,3 +1,33 @@
+## MemoDock 0.0.10
+
+**[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-windows-x64.exe)**
+
+[Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-macos-arm64.dmg) · [Windows installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/SHA256SUMS.txt)
+
+**Open the chat you imported.** OpenCode and Qwen Work Flash could list a title and then refuse to load the first message. Choose a model in that project and reimport the same chat to the same folder to repair missing model IDs. DeepSeek Harness now shows a title on first launch. Cursor can read its updated chat index, including histories split into chunks. WorkBuddy uses the project’s actual directory name and has an **Open chat** action.
+
+For Gemini CLI and OpenCode, copy the command that resumes the exact session. Grok Bot takes an unsent draft up to 1,000 characters. Sign-in and store compatibility still vary by client. [Check your destination](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.10/docs/guide.md#import-chat).
+
+[Browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-browser-extension.zip) · Install version 1.2.1 separately. Keep the destination tab active while the extension checks for an empty composer and confirms the draft stayed in place. It never presses Send.
+
+**Updating from 0.0.2–0.0.9?** Choose **Settings &amp; data → General → Check for updates**. Version 0.0.1 needs a manual install. [Updates and rollback](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.10/docs/guide.md#update-memodock)
+
+The Windows executables are unsigned. The Mac app has an ad hoc signature and no Apple notarization. If macOS only warns about an unverified developer, verify the source and checksum first. If you trust this copy, try opening the app, then choose **System Settings → Privacy &amp; Security → Open Anyway** for MemoDock. Stop if the checksum differs or macOS reports damage or malware. [Apple’s instructions](https://support.apple.com/en-us/102445)
+
+**[Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-macos-arm64.zip) · [Windows单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-windows-x64.exe)**
+
+[Mac版DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-macos-arm64.dmg) · [Windows安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-windows-x64-setup.exe) · [Windows便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/SHA256SUMS.txt)
+
+**导入后能看到标题，点进去却打不开？** OpenCode和千问办公Flash可能缺少模型信息。先在目标项目里选好模型，把同一段正文再导入原目录，记忆坞会核对后补齐缺失项。DeepSeek Harness首次启动就能显示标题。Cursor兼容新版全局列表和分块历史。WorkBuddy按真实目录保存，导入后可以点「打开会话」。
+
+Gemini CLI和OpenCode可复制命令恢复原会话。Grok Bot可填入最多1,000字符的未发送草稿。部分客户端仍需登录，支持范围取决于本机会话库版本。[按工具查看操作步骤](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.10/docs/guide.zh-CN.md#导入会话)。
+
+[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-browser-extension.zip) · 请单独更新到1.2.1。让目标标签留在前台，扩展会等待空输入框，填入后再检查整段草稿是否仍然保留。消息由你发送。
+
+**从0.0.2至0.0.9升级**，打开「数据与设置 → 常规」，点「检查更新」。0.0.1需要手动安装。[升级与回退说明](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.10/docs/guide.zh-CN.md#在应用内升级)
+
+Windows程序未签名。Mac版采用临时签名，未经Apple公证。如果Mac只提示“无法验证开发者”，先核对下载来源和校验值。确认信任后，尝试打开一次记忆坞，再到「系统设置 → 隐私与安全性」找到MemoDock，点「仍要打开」。校验值不符、应用已损坏或系统提示有害时，请停止打开。[Apple官方说明](https://support.apple.com/zh-cn/102445)
+
 ## MemoDock 0.0.9
 
 **[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-windows-x64.exe)**

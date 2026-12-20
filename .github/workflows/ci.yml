@@ -135,7 +135,7 @@ jobs:
             'TestReaderReloadErrors', 'TestRelayDraftRecovery', 'TestRelayDetachDuringSync',
             'TestUpdateSettings', 'TestUpdateRestartGuard', 'TestWindowsEmbeddedResources', 'TestOfflineMathLayout', 'TestReaderFormulaBoundaries', 'TestReaderFormulaAndLinks',
             'TestDesktopLanguage', 'TestArchiveLayoutFile', 'TestArchivePreview',
-            'TestSyncKeepsEditedDraft', 'TestDraftChangesNeedReview', 'TestReopenTransfer',
+            'TestSyncKeepsEditedDraft', 'TestDraftChangesNeedReview', 'TestReopenTransfer', 'TestResumeDestination',
             'TestTransferScope', 'TestCommandResultNavigation', 'TestCommandPreview',
             'TestDraftSyncAndSourceJump', 'TestDraftSyncOptionsOnly', 'TestHandoffNavigation',
             'TestReaderScopeAndMessageMatching', 'TestReaderOpenLatest', 'TestReaderWheelHistory',
@@ -169,7 +169,7 @@ jobs:
             'TestCodexStream', 'TestCollectCodexActiveHistory', 'TestCollectMediaCodexArchive',
             'TestDraftSourceBoundaries', 'TestDesktopAttachmentSearch', 'TestRelayRecoveredDraftFiles',
             'TestDraftMasksBeforeClipping', 'TestDraftLanguagePreservesConversation',
-            'TestNativeImport', 'TestNativeImportStores', 'TestNativeImportTransaction', 'TestClaudeDesktopImport',
+            'TestNativeImport', 'TestNativeImportStores', 'TestNativeImportClientHistory', 'TestNativeImportTransaction', 'TestClaudeDesktopImport',
             'TestNativeAntigravity', 'TestWebHandoff'
           )
           $pattern = '^(TestWindows.*|TestDSHTransfer.*|' + ($cases -join '|') + ')$'

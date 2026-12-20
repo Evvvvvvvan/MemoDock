@@ -100,9 +100,38 @@ func cursorChat(row M, tabID string, lookup *Store) (*collectChat, error) {
 			bubbles = list
 		}
 		if len(bubbles) == 0 && lookup != nil {
-			for _, header := range maps(row["fullConversationHeadersOnly"]) {
+			headers := maps(row["fullConversationHeadersOnly"])
+			log := obj(row["headerLog"])
+			// Cursor 打开并保存会话后会把内联索引迁到分块记录，根记录中的数组随即清空。
+			if count := integer(log["count"]); count > len(headers) {
+				headers = nil
+				chunks := integer(log["chunkCount"])
+				if chunks < 1 || chunks > count {
+					c.bad = true
+					return c, nil
+				}
+				for i := 0; i < chunks; i++ {
+					key := fmt.Sprintf("composerConvHeaders:%s:%06d", id, i)
+					part, err := lookup.One("SELECT CAST(value AS TEXT) AS v FROM cursorDiskKV WHERE key=?", key)
+					if err != nil {
+						return nil, err
+					}
+					var items []M
+					if json.Unmarshal([]byte(str(part["v"])), &items) != nil || len(items) == 0 || len(items) > count-len(headers) {
+						c.bad = true
+						return c, nil
+					}
+					headers = append(headers, items...)
+				}
+				if len(headers) != count {
+					c.bad = true
+					return c, nil
+				}
+			}
+			for _, header := range headers {
 				bubbleID := collectID(header["bubbleId"], header["id"])
 				if bubbleID == "" {
+					c.bad = true
 					continue
 				}
 				b, err := lookup.One("SELECT CAST(value AS TEXT) AS v FROM cursorDiskKV WHERE key=? LIMIT 1", "bubbleId:"+id+":"+bubbleID)
@@ -174,7 +203,7 @@ func collectCursor(db *Store, path string, tables map[string]bool) ([]*collectCh
 	var chats []*collectChat
 	add := func(c *collectChat) {
 		if c != nil && len(c.messages) > 0 {
-			c.cwd = cwd
+			c.cwd = pickText(c.cwd, cwd)
 			chats = append(chats, c)
 		}
 	}
@@ -234,7 +263,12 @@ func collectCursor(db *Store, path string, tables map[string]bool) ([]*collectCh
 		}
 	}
 	if tables["cursordiskkv"] {
-		rows, e := db.Query("SELECT key, CAST(value AS TEXT) AS v FROM cursorDiskKV WHERE key LIKE 'composerData:%'")
+		query := "SELECT key, CAST(value AS TEXT) AS v FROM cursorDiskKV WHERE key LIKE 'composerData:%'"
+		if tables["composerheaders"] && ws == "globalStorage" {
+			query = "SELECT kv.key, CAST(kv.value AS TEXT) AS v, h.workspaceId AS workspace FROM cursorDiskKV kv LEFT JOIN composerHeaders h ON h.composerId=substr(kv.key,length('composerData:')+1) WHERE kv.key LIKE 'composerData:%'"
+		}
+		projects := map[string]string{}
+		rows, e := db.Query(query)
 		if e != nil {
 			return nil, e
 		}
@@ -249,6 +283,12 @@ func collectCursor(db *Store, path string, tables map[string]bool) ([]*collectCh
 			c, e := cursorChat(item, "", db)
 			if e != nil {
 				return nil, e
+			}
+			if workspace := str(row["workspace"]); c != nil && filepath.IsLocal(workspace) && filepath.Base(workspace) == workspace && workspace != "." {
+				if _, ok := projects[workspace]; !ok {
+					projects[workspace] = cursorProject(filepath.Join(filepath.Dir(dir), "workspaceStorage", workspace))
+				}
+				c.cwd = projects[workspace]
 			}
 			add(c)
 		}

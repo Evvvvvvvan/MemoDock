@@ -12,21 +12,21 @@
 
 ## Install the desktop app
 
-Open [MemoDock 0.0.9](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.9) and choose one file for your system. Downloads are public. You don’t need a GitHub account.
+Open [MemoDock 0.0.10](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.10) and choose one file for your system. Downloads are public. You don’t need a GitHub account.
 
-**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.9 once. For future releases, [update from settings](#update-memodock).
+**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.10 once. For future releases, [update from settings](#update-memodock).
 
 | System | Run without an installer | Other downloads |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-macos-arm64.dmg) |
-| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-windows-x64.zip) |
+| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-macos-arm64.dmg) |
+| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-windows-x64.zip) |
 
 Skip GitHub’s **Source code** archives. They contain source files for developers.
 
-**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
+**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
 
-- macOS Terminal — `shasum -a 256 MemoDock-0.0.9-macos-arm64.zip`
-- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.9-windows-x64.exe).Hash`
+- macOS Terminal — `shasum -a 256 MemoDock-0.0.10-macos-arm64.zip`
+- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.10-windows-x64.exe).Hash`
 
 The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch, even if the checksum matches. Leave its protections enabled.
 
@@ -40,7 +40,7 @@ If macOS only warns that it cannot verify the developer, check the source and SH
 
 On first launch MemoDock reads supported local histories automatically. To try the sample without collecting personal chats, use a separate OS account with no personal histories. Changing the archive location alone still leaves the source folders in scope.
 
-Check **Settings &amp; data → General** for `0.0.9` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
+Check **Settings &amp; data → General** for `0.0.10` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
 
 The app follows your system language. Select English or Simplified Chinese and restart MemoDock to override it. If the executable moved, check the path in any [Stdio client configuration](mcp.md).
 
@@ -115,7 +115,7 @@ Drop a file on the import page or select it there. ZIP and JSON archives import 
 
 ## Browser extension
 
-Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
+Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
 
 To build the extension from source instead, run the following commands from the repository root with Node.js 24.
 
@@ -210,7 +210,7 @@ On macOS, MemoDock looks for a compatible Codex executable inside the ChatGPT or
 
 **DeepSeek Harness**
 
-Quit Harness. Choose the project and click **Import now**. MemoDock writes a v4 session log and registers it in the v2 workspace index. Look for a chat starting with “MemoDock · ” when you reopen the workspace. Consecutive messages from the same role are grouped in order. The last question can stay unanswered. Importing the same text again checks for an existing session.
+Quit Harness. Choose the project and click **Import now**. MemoDock writes the v4 session log, registers it in the v2 workspace index and saves the title used when the list first loads. Click **Open app** and look for a chat starting with “MemoDock · ” in that workspace. Consecutive messages from the same role are grouped in order. The last question can stay unanswered. Importing the same text again preserves titles saved by Harness.
 
 ![Import the Atlas example directly into DeepSeek Harness](images/local-import-en.png)
 
@@ -233,15 +233,26 @@ Back up the target app’s data before using a new format. MemoDock backups cove
 
 | Destination | Compatible local store |
 | --- | --- |
-| Gemini CLI | Project chat JSON under `.gemini/tmp`. Registered folders and legacy project hashes are supported. |
-| Antigravity | Experimental. Quit the app first. Requires a known single-folder project, v1 SQLite trajectories, uncompressed steps and the summary index. |
-| Cursor | Quit Cursor first. A single workspace must match the folder and have both a composer list and a global message store. |
-| OpenCode, ZCode, Qwen Work | Compatible SQLite stores with `session`, `message` and `part` tables. Uses the existing project identity. Qwen Work also supports legacy JSONL under `.qwenworkcn/projects`. |
-| WorkBuddy | Session transcripts and an index in `workbuddy.db`. If the index uses account IDs, exactly one account must be identifiable. |
+| Gemini CLI | Uses the project chats under `.gemini/tmp`. Click **Copy resume command** and run it in a terminal. It changes to the project folder and runs `gemini --resume` with the session ID. MemoDock can still find the session after Gemini converts it to JSONL. |
+| OpenCode | Create a session in the project and select a model. Use **Copy resume command** to get the exact `opencode --session` command. |
+| Cursor | Quit Cursor and choose a folder that matches one workspace. After import, click **Open project** and search for the title. MemoDock supports older workspace lists, the global chat index and chunked message headers. Your existing tabs stay selected. |
+| WorkBuddy | Requires a session folder and `workbuddy.db`. If the index uses account IDs, exactly one account must be identifiable. Click **Open chat** and check the same account. If the shortcut doesn’t open it, quit the app completely, reopen it and search for the copied title. |
+| ZCode | Create a chat in the project first. After import, click **Open project** and look for the chat title. The desktop app may ask you to sign in. |
+| Qwen Work | Uses an existing Flash store first. Also supports legacy CLI transcripts under `.qwenworkcn/projects`. Check the same account, directory and engine. The desktop app and different engines may have separate lists. |
+| Antigravity | Experimental. Quit the app and choose a known single-folder project. Requires a v1 SQLite trajectory store, uncompressed steps and the summary index. Sign in when prompted and check the project. |
 
-**Web apps and Grok Bot**
+**The title is visible but the chat won’t open.** For an older OpenCode or Qwen Work Flash import, choose a model in the target project and import the same text to the same directory. MemoDock checks the saved messages before filling missing model IDs. If the messages or workspace differ, or it can’t identify the model, it leaves the old chat alone.
 
-[Pair the extension](#browser-extension) in your default browser. Use version 1.2.0 or later. Choose **Web AI**, select a site, then click **Fill web chat**. Grok Bot opens Grok on the web. The extension checks for an empty composer and leaves existing drafts alone. The site can read the text immediately. You review it and decide whether to send. The website receives a single draft. Your imported turns stay in MemoDock. For very long conversations, use a shorter handoff draft.
+![Open an imported chat in WorkBuddy](images/workbuddy-import-en.png)
+
+**Desktop and web drafts**
+
+- **Grok Bot** requires sign-in and a primary Bot. Choose **Fill Grok Bot** to pass up to 1,000 characters to the app through its [official deep link](https://docs.grok.com/grok-bot/deep-links). Check for an existing draft first. Use **Shorten draft** for longer chats. To use the website instead, select **Grok web** and confirm the fill there.
+- **Web apps** require the [paired extension](#browser-extension) in your default browser. Update the extension separately to 1.2.1 or later. Click **Fill web chat** and keep the new tab active. The extension waits for an empty composer and checks that the complete draft stays in place. Complete any sign-in or verification on the site. If confirmation fails, check for a draft before trying again.
+
+Both routes prepare a single unsent draft. The app or site can read the text as soon as it arrives. Review it before sending. This does not recreate individual turns in your online history.
+
+![Grok Bot desktop draft and the separate web option](images/bot-draft-en.png)
 
 ![Choose ChatGPT to fill a new chat in the browser](images/web-import-en.png)
 

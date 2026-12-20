@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/vivaui/viva/ui"
 )
@@ -32,6 +34,7 @@ type transferState struct {
 	thread, receipt             string
 	zipPath, jsonlPath          string
 	sessionPath, sessionReceipt string
+	sessionID, sessionTitle     string
 	claudeID, claudeStatus      string
 	webID, webStatus            string
 }
@@ -128,7 +131,7 @@ func (m *model) transferPanel(d *continueDraft) {
 	ui.Key(d.destinationGroup())
 	ui.Scroll().FillWidth().Grow(1).Gap(10).PadX(4).Scrollbars().Children(func() {
 		m.transferTargets(d, wide)
-		if !d.webTarget() && (d.target != "codex" || info.Codex) {
+		if !d.webTarget() && d.target != "grok_bot" && (d.target != "codex" || info.Codex) {
 			ui.Row().FillWidth().Height(44).PadX(10).Items(ui.Center).Gap(10).Radius(8).Background(t.Muted).Children(func() {
 				ui.Text(tr("目标项目")).FontSize(12).Muted()
 				project := tr("尚未选择")
@@ -142,10 +145,13 @@ func (m *model) transferPanel(d *continueDraft) {
 			})
 		}
 		ui.Wrap(d.instructions()).FillWidth().FontSize(13).LineHeight(19)
+		if d.target == "deepseek_harness" && d.sessionPath != "" {
+			ui.Row().FillWidth().Gap(8).Children(func() { m.transferExport(d) })
+		}
 		if info.Intro > 0 {
 			ui.Checkbox(&d.quoteIntro, fmt.Sprintf(tr("将开头 %d 条助手回复作为引用附在首问前"), info.Intro)).Disabled(d.busy)
 		}
-		if info.LastUser != "" {
+		if info.LastUser != "" && d.sessionPath == "" && d.webStatus == "" && (d.target != "codex" || d.thread == "") {
 			divider()
 			ui.Row().FillWidth().Items(ui.Center).Children(func() {
 				ui.Text(tr("最近对话摘录")).FontSize(13).Bold().MarginRight(10)
@@ -204,15 +210,24 @@ func (d *continueDraft) instructions() string {
 	if issue := d.info.Issues[d.target]; issue != "" {
 		return tr(issue)
 	}
+	if d.target == "grok_bot" {
+		return tr("将正文交给 Grok Bot 默认机器人的空输入框，最多 1,000 字符。需要已登录并设置默认机器人。仅填草稿，不发送或创建历史。")
+	}
 	if d.webTarget() {
-		if d.target == "grok_bot" {
-			return tr("Grok Bot 未提供本机会话写入入口。将通过扩展填入 Grok 网页，不会写入桌面历史。")
-		}
 		return tr("在默认浏览器中打开新对话，向配对的扩展交接全部正文。网页可读取这些文字，不会自动发送。")
 	}
 	if d.sessionPath != "" {
-		if d.target == "claude_code" {
+		switch d.target {
+		case "claude_code":
 			return d.sessionReceipt
+		case "gemini_cli", "opencode":
+			return d.sessionReceipt + tr("。复制恢复命令，在已安装该工具的终端中运行。")
+		case "workbuddy":
+			return d.sessionReceipt + tr("。请在原账号下打开。列表未刷新时，请完全退出 WorkBuddy 后重开。")
+		case "qwen_work":
+			return d.sessionReceipt + tr("。请登录原账号，在相同项目下查找。命令行历史不一定出现在办公端。")
+		case "antigravity":
+			return d.sessionReceipt + tr("。实验性导入，请登录后在原项目查找标题。")
 		}
 		return d.sessionReceipt + tr("。在目标工具的项目历史中查找这条会话，必要时重新打开工具。")
 	}
@@ -255,6 +270,12 @@ func (d *continueDraft) instructions() string {
 		return tr("实验性导入，仅适用于已打开过的 Antigravity 项目和兼容的 v1 轨迹库。请先退出应用。")
 	case "cursor":
 		return tr("写入 Cursor 项目的会话列表和正文。请先退出 Cursor，再导入。")
+	case "workbuddy":
+		return tr("需要唯一的本机账号和已有会话。导入后可请求 WorkBuddy 打开这条会话。")
+	case "qwen_work":
+		return tr("写入本机历史。登录后在相同项目下查找，办公端和命令行的列表可能不同。")
+	case "gemini_cli", "opencode":
+		return tr("导入后可复制命令，在终端中从同一条会话继续。不会自动发送。")
 	default:
 		return tr("写入目标项目的本地会话，不发送消息。若已有相同记录，将直接复用。")
 	}
@@ -268,7 +289,7 @@ func (d *transferState) applyTransferInfo(info transferInfo) {
 	if info.Cwd != d.info.Cwd {
 		// 每个目标项目有自己的会话，不能沿用其他目录的打开入口。
 		d.thread, d.receipt, d.jsonlPath, d.problem = "", "", "", ""
-		d.sessionPath, d.sessionReceipt = "", ""
+		d.sessionPath, d.sessionReceipt, d.sessionID, d.sessionTitle = "", "", "", ""
 		d.claudeID, d.claudeStatus = "", ""
 	}
 	d.info = info
@@ -302,6 +323,19 @@ func (m *model) transferActions(d *continueDraft) {
 		ui.Button(tr("请先确认引用")).Small().Disabled(true)
 		return
 	}
+	if d.target == "grok_bot" {
+		if ui.Button(tr("编辑短稿")).Small().Outline().Clicked() {
+			d.tab, d.destination = "续聊稿", "Grok Bot"
+		}
+		ui.Spacer()
+		if ui.Button(tr("Grok 网页")).Small().Outline().Clicked() {
+			d.chooseTarget("grok")
+		}
+		if ui.Button(tr("填入 Grok Bot")).Small().Primary().Clicked() {
+			m.runTransfer(d, "grokBotDraft")
+		}
+		return
+	}
 	if d.webTarget() {
 		ui.Spacer()
 		if ui.Button(tr("填入网页")).Small().Primary().Clicked() {
@@ -309,7 +343,7 @@ func (m *model) transferActions(d *continueDraft) {
 		}
 		return
 	}
-	if d.target == "deepseek_harness" || d.target == "claude_code" && d.info.Cwd != "" && d.sessionPath == "" {
+	if (d.target == "deepseek_harness" || d.target == "claude_code" && d.info.Cwd != "") && d.sessionPath == "" {
 		m.transferExport(d)
 	}
 	if d.target == "claude_code" && d.sessionPath != "" {
@@ -354,13 +388,31 @@ func (m *model) transferActions(d *continueDraft) {
 		return
 	}
 	if d.sessionPath != "" {
-		if d.target == "antigravity" && ui.Button(tr("打开 Antigravity")).Small().Primary().Clicked() {
-			if err := openAntigravity(); err != nil {
-				d.problem = tr("无法打开 Antigravity")
+		if ui.Button(tr("会话位置")).Small().Outline().Tooltip(d.sessionPath).Clicked() && !revealPath(d.sessionPath) {
+			d.problem = tr("无法显示会话文件")
+		}
+		if cmd := d.resumeCommand(); cmd != "" {
+			if ui.Button(tr("复制恢复命令")).Small().Primary().Clicked() {
+				m.copyReaderText(cmd)
 			}
-		} else if d.target != "antigravity" {
-			if ui.Button(tr("会话位置")).Small().Outline().Tooltip(d.sessionPath).Clicked() && !revealPath(d.sessionPath) {
-				d.problem = tr("无法显示文件，请重新保存")
+			return
+		}
+		if ui.Button(tr("复制标题")).Small().Outline().Tooltip(d.sessionTitle).Clicked() {
+			m.copyReaderText(d.sessionTitle)
+		}
+		label := tr("打开应用")
+		switch d.target {
+		case "workbuddy":
+			label = tr("打开会话")
+		case "cursor", "zcode":
+			label = tr("打开项目")
+		}
+		if ui.Button(label).Small().Primary().Clicked() {
+			d.problem = ""
+			if !d.openSessionApp() {
+				d.problem = tr("无法打开目标应用。请复制标题，在对应项目中查找。")
+			} else if d.target == "workbuddy" {
+				m.notice(tr("已请求打开会话，请在 WorkBuddy 中核对。"))
 			}
 		}
 		return
@@ -397,18 +449,69 @@ func (m *model) transferExport(d *continueDraft) {
 	}
 }
 
+func (d *continueDraft) openSessionApp() bool {
+	switch d.target {
+	case "antigravity":
+		return openAntigravity() == nil
+	case "workbuddy":
+		return d.sessionID != "" && openTarget("workbuddy://chat/"+url.PathEscape(d.sessionID), true)
+	case "zcode":
+		return openTarget("zcode://workspace/open?path="+url.QueryEscape(d.info.Cwd), true)
+	case "cursor", "deepseek_harness", "qwen_work":
+		return openProjectApp(d.target, d.info.Cwd)
+	}
+	return false
+}
+
+func (d *continueDraft) resumeCommand() string {
+	if d.sessionID == "" || d.info.Cwd == "" {
+		return ""
+	}
+	switch d.target {
+	case "gemini_cli":
+		return projectCommand(d.info.Cwd, "gemini --resume", d.sessionID, "")
+	case "opencode":
+		return projectCommand(d.info.Cwd, "opencode --session", d.sessionID, "")
+	}
+	return ""
+}
+
+// 只允许官方的草稿链接。按 UTF-16 计数，避免服务端截断或破坏表情字符。
+func grokDraftLink(text string) string {
+	if strings.TrimSpace(text) == "" || strings.ContainsRune(text, 0) || len(text) > 4000 || len(utf16.Encode([]rune(text))) > 1000 {
+		return ""
+	}
+	return "grokbot://app/v1/prompt?text=" + strings.ReplaceAll(url.QueryEscape(text), "+", "%20")
+}
+
+func openBotDraft(text string) (string, string) {
+	link := grokDraftLink(text)
+	if link == "" {
+		return "", tr("请将续聊稿编辑为 1 到 1,000 个字符，再填入 Grok Bot。未截断或发送。")
+	}
+	if !openTarget(link, true) {
+		return "", tr("无法打开 Grok Bot。请检查客户端，或选择 Grok 网页。")
+	}
+	return tr("已请求 Grok Bot 填入草稿。请检查默认机器人的输入框，尚未发送。"), ""
+}
+
 func claudeResumeCommand(cwd, source string, exported bool) string {
 	// 独立导出的 JSONL 以新会话打开，已登记的本地会话直接按 ID 续写。
 	fork := ""
 	if exported {
 		fork = " --fork-session"
 	}
+	return projectCommand(cwd, "claude --resume", source, fork)
+}
+
+// 只有固定的程序和选项进入命令部分，项目路径、会话编号和文件名都按当前终端引用。
+func projectCommand(cwd, command, source, fork string) string {
 	if runtime.GOOS == "windows" {
 		quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
-		return "Set-Location -LiteralPath " + quote(cwd) + " -ErrorAction Stop; if ($?) { claude --resume " + quote(source) + fork + " }"
+		return "Set-Location -LiteralPath " + quote(cwd) + " -ErrorAction Stop; if ($?) { " + command + " " + quote(source) + fork + " }"
 	}
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
-	return "cd -- " + quote(cwd) + " && claude --resume " + quote(source) + fork
+	return "cd -- " + quote(cwd) + " && " + command + " " + quote(source) + fork
 }
 
 func (m *model) checkClaude(d *continueDraft, cli string) {
@@ -447,6 +550,9 @@ func (m *model) startTransfer(d *continueDraft) {
 
 func (m *model) runTransfer(d *continueDraft, method string) {
 	params := map[string]any{"id": m.reader.ID, "syncedAt": m.reader.SyncedAt, "cwd": d.info.Cwd, "quoteIntro": d.quoteIntro, "target": d.target}
+	if method == "grokBotDraft" {
+		params["english"] = useEnglish.Load()
+	}
 	d.busy, d.problem = true, ""
 	m.backend(method, []any{params}, nil, func(raw json.RawMessage, err error) {
 		if m.reading.draft != d {
@@ -466,6 +572,19 @@ func (m *model) runTransfer(d *continueDraft, method string) {
 			return
 		}
 		d.busy = false
+		if method == "grokBotDraft" {
+			d.webStatus = ""
+			var text string
+			if err == nil {
+				err = json.Unmarshal(raw, &text)
+			}
+			if err != nil {
+				d.problem = tr(err.Error())
+			} else if m.reading.panel == "continue" && d.tab == "导入会话" && d.target == "grok_bot" && m.pane == "" {
+				d.webStatus, d.problem = openBotDraft(text)
+			}
+			return
+		}
 		var result struct {
 			ID, Filename, Path, Title string
 			DesktopID                 string
@@ -486,7 +605,7 @@ func (m *model) runTransfer(d *continueDraft, method string) {
 				d.problem = tr("会话文件不完整，请重新检查原文")
 				return
 			}
-			d.sessionPath = result.Path
+			d.sessionPath, d.sessionID, d.sessionTitle = result.Path, result.ID, result.Title
 			d.sessionReceipt = fmt.Sprintf(tr("已写入 %d 条正文"), result.Count)
 			if result.Existing {
 				d.sessionReceipt = fmt.Sprintf(tr("已找到原有会话 · %d 条文字"), result.Count)

@@ -873,3 +873,34 @@ func TestArchiveLayout(t *testing.T) {
 		t.Fatal("未清空搜索")
 	}
 }
+
+func TestResumeDestination(t *testing.T) {
+	d := &continueDraft{transferState: transferState{target: "gemini_cli", info: transferInfo{Cwd: "/Atlas' maps"}, sessionID: "qa-id"}}
+	cmd := d.resumeCommand()
+	if !strings.Contains(cmd, "gemini --resume 'qa-id'") || !strings.Contains(cmd, `'\''`) && !strings.Contains(cmd, "''") {
+		t.Fatal("恢复命令没有保留路径边界", cmd)
+	}
+	d.target = "opencode"
+	if !strings.Contains(d.resumeCommand(), "opencode --session 'qa-id'") {
+		t.Fatal("没有指定要恢复的会话")
+	}
+	d.applyTransferInfo(transferInfo{Cwd: "/other"})
+	if d.resumeCommand() != "" || d.sessionID != "" {
+		t.Fatal("切换项目后不能沿用旧的恢复命令")
+	}
+	d.chooseTarget("grok_bot")
+	if d.webTarget() || d.destinationGroup() != "agent" {
+		t.Fatal("桌面草稿不应交给网页扩展")
+	}
+	for _, text := range []string{"", "   ", "x\x00y", strings.Repeat("🚀", 501)} {
+		if grokDraftLink(text) != "" {
+			t.Fatal("不能截断或填入空白内容")
+		}
+	}
+	for _, text := range []string{"A + B\n路径?x=1&send=true#test", strings.Repeat("🚀", 500)} {
+		u, err := url.Parse(grokDraftLink(text))
+		if err != nil || u.Scheme != "grokbot" || u.Host != "app" || u.Path != "/v1/prompt" || u.Fragment != "" || len(u.Query()) != 1 || u.Query().Get("text") != text {
+			t.Fatal("草稿必须作为一个完整字段传给桌面端", err)
+		}
+	}
+}

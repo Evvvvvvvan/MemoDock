@@ -69,6 +69,7 @@ function findBestComposer(adapter: PlatformAdapter | null, strict = false): { el
       if (seen.has(node)) continue;
       seen.add(node);
       if (!isElementVisibleAndEditable(node)) continue;
+      if (strict && !(node instanceof HTMLTextAreaElement) && !node.isContentEditable) continue;
       if (isLikelySearchInput(node)) {
         fallbackMatches.push({ el: node, selector: sel });
       } else {
@@ -101,7 +102,7 @@ function insertIntoTextAreaOrInput(
   const nativeSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
 
   try {
-    el.dispatchEvent(
+    const proceed = el.dispatchEvent(
       new InputEvent('beforeinput', {
         bubbles: true,
         cancelable: true,
@@ -109,6 +110,7 @@ function insertIntoTextAreaOrInput(
         data: text,
       })
     );
+    if (!proceed || el.value !== existing || !el.isConnected) return false;
   } catch {
     // ignore if InputEvent constructor options unsupported
   }
@@ -169,6 +171,21 @@ function editorText(el: HTMLElement): string {
   return text;
 }
 
+// Strategy 2: synthetic ClipboardEvent('paste') — works with Lexical / Slate / React editors
+function pasteText(el: HTMLElement, text: string): boolean {
+  if (typeof DataTransfer === 'undefined' || typeof ClipboardEvent === 'undefined') return false;
+  try {
+    const dt = new DataTransfer();
+    dt.setData('text/plain', text);
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt });
+    el.dispatchEvent(event);
+    return event.defaultPrevented;
+  } catch {
+    // try fallback DOM injection
+    return false;
+  }
+}
+
 function insertIntoContentEditable(el: HTMLElement, text: string): boolean {
   el.focus();
   moveCaretToEnd(el);
@@ -191,24 +208,7 @@ function insertIntoContentEditable(el: HTMLElement, text: string): boolean {
 
   if (editorText(el) !== before) return inserted();
 
-  // Strategy 2: synthetic ClipboardEvent('paste') — works with Lexical / Slate / React editors
-  try {
-    if (typeof DataTransfer !== 'undefined' && typeof ClipboardEvent !== 'undefined') {
-      const dt = new DataTransfer();
-      dt.setData('text/plain', toInsert);
-      const pasteEvent = new ClipboardEvent('paste', {
-        bubbles: true,
-        cancelable: true,
-        clipboardData: dt,
-      });
-      el.dispatchEvent(pasteEvent);
-      if (editorText(el) !== before || pasteEvent.defaultPrevented) return inserted();
-    }
-  } catch {
-    // try fallback DOM injection
-  }
-
-  if (editorText(el) !== before) return inserted();
+  if (pasteText(el, toInsert) || editorText(el) !== before) return inserted();
 
   // Strategy 3: structured paragraph DOM insertion + InputEvent
   try {
@@ -282,6 +282,7 @@ export async function fillNewChat(adapter: PlatformAdapter | null, target: strin
   if (!adapter || adapter.platform !== target || url.origin !== origin || url.protocol !== 'https:' || !adapter.match(url)) {
     return 'wrongPage';
   }
+  if (document.readyState === 'loading' || document.hidden) return 'missing';
   if (adapter.getExplicitConversationId(url, document) || adapter.isStreaming(document)) return 'occupied';
   const found = findBestComposer(adapter, true);
   if (!found) return 'missing';
@@ -295,11 +296,33 @@ export async function fillNewChat(adapter: PlatformAdapter | null, target: strin
 
   // 页面初始化或输入框重新挂载时，不能把整段历史追加到已有草稿。
   el.focus();
-  if (!el.isConnected || window.location.href !== url.href || value().trim()) return 'occupied';
-  const ok = el instanceof HTMLTextAreaElement ? insertIntoTextAreaOrInput(el, text) : insertIntoContentEditable(el, text);
-  if (!ok) return 'rejected';
-  await new Promise((resolve) => setTimeout(resolve, 240));
-  if (!el.isConnected || window.location.href !== url.href) return 'rejected';
+  // 部分网站会在获得焦点后恢复草稿，下一帧仍是同一个空输入框才可写入。
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  if (window.location.href !== url.href) return 'wrongPage';
+  if (document.hidden || !el.isConnected || document.activeElement !== el || findBestComposer(adapter, true)?.el !== el) return 'rejected';
+  if (value().replace(/[\u200b\ufeff]/g, '').trim() || el.querySelector('img,video,audio,[contenteditable="false"]')) return 'occupied';
+  if (el instanceof HTMLTextAreaElement) {
+    insertIntoTextAreaOrInput(el, text);
+  } else if (el.hasAttribute('data-lexical-editor')) {
+    // Lexical 异步处理粘贴。再执行一次 DOM 写入会重复正文，甚至丢失段落。
+    moveCaretToEnd(el);
+    pasteText(el, text);
+  } else {
+    insertIntoContentEditable(el, text);
+  }
+
+  // 只核对当前可见的编辑器。页面替换控件、清空输入框或截断内容时不再写入。
   const normalized = (v: string) => v.replace(/\r\n?/g, '\n').trim();
-  return normalized(value()) === normalized(text) ? 'filled' : 'truncated';
+  const expected = normalized(text);
+  let matches = 0;
+  for (let i = 0; i < 5; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    if (window.location.href !== url.href) return 'wrongPage';
+    const current = findBestComposer(adapter, true)?.el;
+    if (!current || current instanceof HTMLInputElement || current.closest('[role="dialog"],[role="search"]')) return 'rejected';
+    const actual = normalized(editorText(current));
+    matches = actual === expected ? matches + 1 : 0;
+    if (i === 4 && !matches) return actual ? 'truncated' : 'rejected';
+  }
+  return matches >= 2 ? 'filled' : 'rejected';
 }

@@ -357,6 +357,8 @@ func (s *service) invoke(ctx context.Context, method string, args []any, preview
 		return claudeDesktopReady(str(obj(arg)["id"]), str(obj(arg)["cli"]))
 	case "dshTransfer":
 		return s.dshTransfer(obj(arg))
+	case "grokBotDraft":
+		return s.handoffText(obj(arg))
 	case "sendToWeb":
 		return s.sendToWeb(ctx, obj(arg), preview)
 	case "cancelWeb":

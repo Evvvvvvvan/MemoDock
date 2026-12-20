@@ -12,21 +12,21 @@
 
 ## 安装桌面应用
 
-打开[MemoDock 0.0.9](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.9)，按系统选一个文件。下载地址已公开，无需登录GitHub。
+打开[MemoDock 0.0.10](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.10)，按系统选一个文件。下载地址已公开，无需登录GitHub。
 
-**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.9。以后可以[在应用内升级](#在应用内升级)。
+**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.10。以后可以[在应用内升级](#在应用内升级)。
 
 | 系统 | 免安装 | 其他下载 |
 | --- | --- | --- |
-| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-macos-arm64.dmg) |
-| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-windows-x64.zip) |
+| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-macos-arm64.dmg) |
+| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-windows-x64.zip) |
 
 GitHub自动生成的 **Source code** 只包含源码，想直接运行应用，请选上表里的文件。
 
-**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
+**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
 
-- macOS终端用 `shasum -a 256 MemoDock-0.0.9-macos-arm64.zip`
-- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.9-windows-x64.exe).Hash`
+- macOS终端用 `shasum -a 256 MemoDock-0.0.10-macos-arm64.zip`
+- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.10-windows-x64.exe).Hash`
 
 Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即使校验值一致，系统也可能拦截首次启动。请保持安全防护开启。
 
@@ -40,7 +40,7 @@ Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即�
 
 首次启动时，记忆坞会自动读取支持的本地历史。如果只想试样例，避免收录个人对话，可以使用没有个人历史的独立系统账号。单独更改归档目录不会改变读取来源。
 
-在「数据与设置 → 常规」确认版本号是 `0.0.9`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
+在「数据与设置 → 常规」确认版本号是 `0.0.10`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
 
 桌面端默认跟随系统首选语言，也可以指定简体中文或英文，重启后生效。程序位置有变动时，请核对[Stdio客户端配置](mcp.md)里的启动路径。
 
@@ -115,7 +115,7 @@ Grok Bot支持两种结构。一种用 `id`、`title`、`messages[{role,content}
 
 ## 浏览器扩展
 
-下载[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.9/MemoDock-0.0.9-browser-extension.zip)，解压到准备长期保留的文件夹，确认里面有 `manifest.json`。Chrome和Edge需为116或更高版本。扩展跟随浏览器语言，支持英文和简体中文。对话原文和导出的内容保持原样。
+下载[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.10/MemoDock-0.0.10-browser-extension.zip)，解压到准备长期保留的文件夹，确认里面有 `manifest.json`。Chrome和Edge需为116或更高版本。扩展跟随浏览器语言，支持英文和简体中文。对话原文和导出的内容保持原样。
 
 如果你想从源码构建，可以在仓库根目录用Node.js 24运行以下命令。
 
@@ -214,7 +214,7 @@ macOS版会在 `/Applications` 下的ChatGPT或Codex应用中找兼容的可执�
 
 **DeepSeek Harness**
 
-先退出Harness。选好项目后点「一键导入」，记忆坞会写入v4会话日志和v2工作区索引。再次打开Harness，在对应项目里找以MemoDock开头的会话。相邻同角色消息会按顺序合并。没有回复的末条提问仍会保留。重复导入同一段正文时会先核对原有记录。
+先退出Harness。选好项目后点「一键导入」，记忆坞会写入v4会话日志、v2工作区索引和首次打开列表时需要的标题。点「打开应用」，在对应工作区里找以MemoDock开头的会话。相邻同角色消息按顺序合并，末条提问可以没有回复。重复导入时会核对原记录，保留客户端已保存的标题。
 
 ![选择DeepSeek Harness后直接导入Atlas](images/local-import-zh.png)
 
@@ -237,15 +237,26 @@ macOS版会在 `/Applications` 下的ChatGPT或Codex应用中找兼容的可执�
 
 | 目标 | 可写入的本地格式与使用条件 |
 | --- | --- |
-| Gemini CLI | `.gemini/tmp` 下项目的会话JSON。兼容已登记的项目目录和旧版项目哈希。 |
-| Antigravity | 实验性。退出应用，选择用过的单目录项目。需要v1 SQLite轨迹库、未压缩的步骤正文和项目摘要索引。 |
-| Cursor | 退出应用。需要能唯一匹配项目目录的工作区、会话列表和全局消息库。 |
-| OpenCode、ZCode、千问办公 | 支持使用 `session`、`message` 和 `part` 三张表的本地版本。使用原项目身份。千问办公还支持旧版 `.qwenworkcn/projects` 下的JSONL。 |
-| WorkBuddy | 需要本机会话文件和 `workbuddy.db` 中的历史索引。有账号字段时只接受能确定唯一账号的记录。 |
+| Gemini CLI | 支持 `.gemini/tmp` 下的项目会话。点「复制恢复命令」，在终端执行 `gemini --resume` 命令。命令会先切到目标目录。客户端把JSON转成JSONL后仍能复用同一条会话。 |
+| OpenCode | 先在项目里创建会话并选好模型。导入后用「复制恢复命令」取得带会话编号的 `opencode --session` 命令。 |
+| Cursor | 退出Cursor，选择与工作区一一对应的目录。导入后点「打开项目」，按标题查找。新版的全局会话表、分块消息索引和旧版项目内的列表都支持。记忆坞保留你原来打开的标签。 |
+| WorkBuddy | 需要本地会话目录和 `workbuddy.db`。有账号字段时，记忆坞必须能确定唯一账号。点「打开会话」后，请用原账号核对。没有跳转时，完全退出再打开，按复制的标题查找。 |
+| ZCode | 在目标目录建立过会话后再导入。点「打开项目」，在历史里找标题。桌面端可能要求登录。 |
+| 千问办公 | 优先使用已有的Flash会话库，兼容 `.qwenworkcn/projects` 下的命令行JSONL。请用原账号、目录和引擎查看。不同引擎和办公端不一定共用列表。 |
+| Antigravity | 实验性。退出应用，选择用过的单目录项目。需要v1 SQLite轨迹库、未压缩的步骤正文和项目摘要索引。需要登录时，请先在客户端完成登录，打开对应项目核对。 |
 
-**网页AI和Grok Bot**
+**只有标题，打开时报错？** 如果以前导入过OpenCode或千问办公Flash，在目标项目中选好模型，回到记忆坞，选择同一份原文和同一个目录再导入。记忆坞会先核对历史，再补上缺失的模型标识。原文发生变化、项目不符或找不到可用模型时，不会覆盖旧对话。
 
-在[配对过的浏览器](#浏览器扩展)中使用扩展1.2.0或更高版本。选「网页AI」和一个网站，点「填入网页」。Grok Bot也走这条路径，目标为Grok网页。扩展会检查新对话的输入框，保留已有草稿，填好后等你核对并发送。网页可以立即读取填入的内容，云端不会因此新增一段逐轮历史。长对话超过网页限制时，改用续聊稿。
+![在WorkBuddy中打开已写入的会话](images/workbuddy-import-zh.png)
+
+**桌面草稿和网页草稿**
+
+- **Grok Bot** 需要登录并设置默认机器人。点「填入Grok Bot」，通过[官方链接](https://docs.grok.com/grok-bot/deep-links)把最多1,000字符交给客户端。已有草稿时请自行处理。内容过长可以点「编辑短稿」。要切换到网站，先选「Grok网页」，再单独确认填入。
+- **网页AI** 请在默认浏览器[安装并配对扩展](#浏览器扩展)。升级桌面端后也请更新扩展至1.2.1或更高版本。点「填入网页」，让新标签保留在前台。扩展会等输入框就绪，再核对草稿是否完整保留。网站要求登录、验证身份或限制访问时，先在网站上处理。没收到确认时请先检查是否已有草稿，避免重复粘贴。
+
+这两种操作只填入一份待发送的草稿。客户端或网站在填入时就能读取内容，发送前请再核对一次。云端不会因此新增一段逐轮历史。
+
+![Grok Bot草稿和网页版入口](images/bot-draft-zh.png)
 
 ![选中ChatGPT后填入新对话](images/web-import-zh.png)
 

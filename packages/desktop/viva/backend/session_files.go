@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -101,6 +102,7 @@ func (e localSession) installGemini() (M, error) {
 		if c.localJSON([]byte(jsonText(meta))) != nil || !sameTranscript(c.messages, e.lines) {
 			return nil, errSessionMismatch
 		}
+		e.title = pickText(c.title, e.title)
 		return e.receipt(path+"l", true), nil
 	}
 	return e.installFile(path, []byte(jsonText(record)), e.lines, nil)
@@ -127,6 +129,22 @@ func workBuddyOwner(db *Store) (map[string]bool, any, error) {
 	return columns, nil, nil
 }
 
+// WorkBuddy 按真实工作区路径查找对话，保留空格、句点和非拉丁字符。
+func workBuddyProject(cwd string) string {
+	name := strings.Join(strings.FieldsFunc(cwd, func(r rune) bool {
+		return r == '/' || r == '\\' || r == ':' || r == '-'
+	}), "-")
+	if len(name) <= 255 {
+		return name
+	}
+	// 文件名超过单段字节上限时，客户端取不截断字符的前缀和整段路径的校验值。
+	var value uint32 = 5381
+	for i := 0; i < len(name); i++ {
+		value = value*33 ^ uint32(name[i])
+	}
+	return strings.ToValidUTF8(name[:180], "") + "-" + strconv.FormatUint(uint64(value), 36)
+}
+
 func (e localSession) installWorkBuddy() (M, error) {
 	db, err := sessionDatabase(filepath.Join(filepath.Dir(e.root), "workbuddy.db"))
 	if err != nil {
@@ -139,12 +157,15 @@ func (e localSession) installWorkBuddy() (M, error) {
 	}
 	// 文件与桌面端的历史索引必须指向相同的项目和账号，不能在多账号之间猜测归属。
 	stamp := time.Now().UnixMilli()
-	fields := M{"id": e.id, "cwd": e.cwd, "created_at": stamp, "updated_at": stamp, "last_active_at": stamp, "title": e.title, "name": e.title, "status": "completed", "mode": "ask", "is_background_automation": 0}
+	fields := M{"id": e.id, "cwd": e.cwd, "created_at": stamp, "updated_at": stamp, "last_active_at": stamp, "title": e.title, "custom_title": e.title, "name": e.title, "status": "Completed", "mode": "ask", "is_background_automation": 0}
 	if owner != nil {
 		fields["user_id"] = owner
 	}
-	slug := projectSlug(e.cwd)
-	row, err := db.One("SELECT id FROM sessions WHERE cwd=? ORDER BY created_at DESC LIMIT 1", e.cwd)
+	slug := workBuddyProject(e.cwd)
+	if !filepath.IsLocal(slug) || slug == "." || filepath.Base(slug) != slug {
+		return nil, errSessionLayout
+	}
+	row, err := db.One("SELECT id FROM sessions WHERE cwd=? AND id<>? ORDER BY created_at DESC LIMIT 1", e.cwd, e.id)
 	if err != nil {
 		return nil, err
 	}
@@ -172,6 +193,10 @@ func (e localSession) installWorkBuddy() (M, error) {
 		if err = enc.Encode(msg); err != nil {
 			return nil, err
 		}
+	}
+	// 桌面端从索引取标题，随附的会话服务从历史事件取标题。
+	if err = enc.Encode(M{"type": "custom-title", "id": importUUID(), "sessionId": e.id, "customTitle": e.title}); err != nil {
+		return nil, err
 	}
 	return e.installFile(path, buf.Bytes(), e.lines, func() error {
 		return db.Transaction(func(tx *Store) error {

@@ -13,3 +13,15 @@ func openClaudeSession(id string) error {
 func openAntigravity() error {
 	return exec.Command("/usr/bin/open", "-b", "com.google.antigravity").Run()
 }
+
+func openProjectApp(target, cwd string) bool {
+	switch target {
+	case "deepseek_harness":
+		return exec.Command("/usr/bin/open", "-b", "com.deepseek.dsh").Run() == nil
+	case "qwen_work":
+		return exec.Command("/usr/bin/open", "-b", "cn.qwenwork.desktop.mac").Run() == nil
+	case "cursor":
+		return exec.Command("/usr/bin/open", "-b", "com.todesktop.230313mzl4w4u92", cwd).Run() == nil
+	}
+	return false
+}

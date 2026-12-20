@@ -21,14 +21,10 @@ type webHandoff struct {
 	done             chan string
 }
 
-func (s *service) sendToWeb(ctx context.Context, opts M, ready func(M)) (M, error) {
-	target := str(opts["target"])
-	if platforms[target]["category"] != "web" {
-		return nil, errors.New("不支持的网页目标")
-	}
+func (s *service) handoffText(opts M) (string, error) {
 	source, err := s.transferSource(opts)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	var b strings.Builder
 	for i, line := range source.lines {
@@ -48,7 +44,19 @@ func (s *service) sendToWeb(ctx context.Context, opts M, ready func(M)) (M, erro
 		}
 		fmt.Fprintf(&b, "[%s]\n%s", role, line.text)
 	}
-	req := &webHandoff{id: importUUID(), target: target, text: b.String(), expires: time.Now().Add(time.Minute), done: make(chan string, 1)}
+	return b.String(), nil
+}
+
+func (s *service) sendToWeb(ctx context.Context, opts M, ready func(M)) (M, error) {
+	target := str(opts["target"])
+	if platforms[target]["category"] != "web" {
+		return nil, errors.New("不支持的网页目标")
+	}
+	text, err := s.handoffText(opts)
+	if err != nil {
+		return nil, err
+	}
+	req := &webHandoff{id: importUUID(), target: target, text: text, expires: time.Now().Add(time.Minute), done: make(chan string, 1)}
 	s.webMu.Lock()
 	if s.webDraft != nil {
 		s.webMu.Unlock()

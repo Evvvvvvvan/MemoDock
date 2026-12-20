@@ -1,6 +1,11 @@
 package main
 
-import "golang.org/x/sys/windows"
+import (
+	"net/url"
+	"path/filepath"
+
+	"golang.org/x/sys/windows"
+)
 
 // 仅在用户点击后，把本地会话编号交给已注册的 Codex 协议处理程序。
 func openCodexThread(id string) error {
@@ -21,4 +26,17 @@ func openRegisteredApp(target string) error {
 		return err
 	}
 	return windows.ShellExecute(0, nil, uri, nil, nil, windows.SW_SHOWNORMAL)
+}
+
+func openProjectApp(target, cwd string) bool {
+	switch target {
+	case "deepseek_harness":
+		return openRegisteredApp("dsh://") == nil
+	case "qwen_work":
+		return openRegisteredApp("qwenwork-cn://") == nil
+	case "cursor":
+		path := &url.URL{Scheme: "cursor", Host: "file", Path: "/" + filepath.ToSlash(cwd)}
+		return openRegisteredApp(path.String()) == nil
+	}
+	return false
 }

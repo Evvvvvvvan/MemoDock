@@ -165,26 +165,42 @@ func (e localSession) installWorkBuddy() (M, error) {
 	if !filepath.IsLocal(slug) || slug == "." || filepath.Base(slug) != slug {
 		return nil, errSessionLayout
 	}
-	row, err := db.One("SELECT id FROM sessions WHERE cwd=? AND id<>? ORDER BY created_at DESC LIMIT 1", e.cwd, e.id)
-	if err != nil {
-		return nil, err
-	}
-	if prev := str(row["id"]); threadUUID.MatchString(prev) {
-		dirs, err := os.ReadDir(e.root)
+	// 只按当前项目定位。其他导入会话也可能留在旧目录，不能据此推断客户端现在查找的路径。
+	path := filepath.Join(e.root, slug, e.id+".jsonl")
+	lines := e.lines
+	legacy := filepath.Join(e.root, projectSlug(e.cwd), e.id+".jsonl")
+	if path != legacy && !collectRegular(path) && collectRegular(legacy) {
+		if info, err := os.Lstat(filepath.Dir(legacy)); err != nil || !info.IsDir() {
+			return nil, errSessionLayout
+		}
+		if info, err := os.Lstat(legacy); err != nil || !info.Mode().IsRegular() {
+			return nil, errSessionLayout
+		}
+		row, err := db.One("SELECT cwd FROM sessions WHERE id=?", e.id)
 		if err != nil {
 			return nil, err
 		}
-		for _, dir := range dirs {
-			if dir.IsDir() && collectRegular(filepath.Join(e.root, dir.Name(), prev+".jsonl")) {
-				slug = dir.Name()
-				break
-			}
+		if !sameProject(str(row["cwd"]), e.cwd) {
+			return nil, errSessionMismatch
 		}
+		raw, err := os.ReadFile(legacy)
+		if err != nil {
+			return nil, err
+		}
+		history := collectChat{agent: e.target, path: legacy}
+		history.claude(raw)
+		if history.bad || history.id != e.id || !sameProject(history.cwd, e.cwd) || !sameTranscript(history.messages, e.lines) {
+			return nil, errSessionMismatch
+		}
+		// 原文件留在原处，保留后续发言与自定义标题，不跨会话移植执行信息。
+		for _, msg := range history.messages[len(e.lines):] {
+			lines = append(lines, codexText{str(msg["role"]), str(msg["content"]), str(msg["createdAt"])})
+		}
+		e.title = pickText(history.title, e.title)
 	}
-	path := filepath.Join(e.root, slug, e.id+".jsonl")
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
-	for i, line := range e.lines {
+	for i, line := range lines {
 		kind := "input_text"
 		if line.role == "assistant" {
 			kind = "output_text"
@@ -198,7 +214,7 @@ func (e localSession) installWorkBuddy() (M, error) {
 	if err = enc.Encode(M{"type": "custom-title", "id": importUUID(), "sessionId": e.id, "customTitle": e.title}); err != nil {
 		return nil, err
 	}
-	return e.installFile(path, buf.Bytes(), e.lines, func() error {
+	return e.installFile(path, buf.Bytes(), lines, func() error {
 		return db.Transaction(func(tx *Store) error {
 			old, err := tx.One("SELECT cwd FROM sessions WHERE id=?", e.id)
 			if err != nil {

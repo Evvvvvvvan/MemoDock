@@ -243,6 +243,8 @@ Back up the target app’s data before using a new format. MemoDock backups cove
 
 **The title is visible but the chat won’t open.** For an older OpenCode or Qwen Work Flash import, choose a model in the target project and import the same text to the same directory. MemoDock checks the saved messages before filling missing model IDs. If the messages or workspace differ, or it can’t identify the model, it leaves the old chat alone.
 
+If 0.0.9 saved several chats from the same project in the wrong WorkBuddy folder, reimport each one to the original project. MemoDock checks the session ID, folder and message history. It restores messages, follow-up text and custom titles to the directory WorkBuddy reads, leaving the old files in place.
+
 ![Open an imported chat in WorkBuddy](images/workbuddy-import-en.png)
 
 **Desktop and web drafts**

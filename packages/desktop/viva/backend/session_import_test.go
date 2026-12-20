@@ -414,6 +414,53 @@ func TestNativeImportClientHistory(t *testing.T) {
 	}
 	s, opts, home := nativeFixture(t)
 	db := sessionFixtures(t, home, str(opts["cwd"]))
+	t.Run("WorkBuddy", func(t *testing.T) {
+		opts["target"] = "workbuddy"
+		first, err := s.importSession(t.Context(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cwd, err := filepath.EvalSymlinks(str(opts["cwd"]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, path := str(first["id"]), str(first["path"])
+		legacy := filepath.Join(home, ".workbuddy", "projects", projectSlug(cwd))
+		if err := os.MkdirAll(legacy, 0700); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(legacy, id+".jsonl")
+		if err := os.Rename(path, file); err != nil {
+			t.Fatal(err)
+		}
+		old, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old = append(old, jsonText(M{"type": "message", "sessionId": id, "id": importUUID(), "cwd": cwd, "role": "user", "content": []M{{"type": "input_text", "text": "Continue offline."}}})+"\n"...)
+		old = append(old, jsonText(M{"type": "custom-title", "customTitle": "Atlas renamed", "sessionId": id})+"\n"...)
+		if err := os.WriteFile(file, old, 0600); err != nil {
+			t.Fatal(err)
+		}
+		other := importUUID()
+		writeCollectFixture(t, filepath.Join(legacy, other+".jsonl"), []byte("{}\n"), 0)
+		if err := db["workbuddy"].Exec("INSERT INTO sessions VALUES(?,?,'account','another','Completed',2,2)", other, cwd); err != nil {
+			t.Fatal(err)
+		}
+		again, err := s.importSession(t.Context(), opts)
+		if err != nil || again["path"] != path || again["id"] != id || again["title"] != "Atlas renamed" {
+			t.Fatal("同项目的另一条旧记录不能决定会话位置", err)
+		}
+		if saved, err := os.ReadFile(file); err != nil || !bytes.Equal(saved, old) {
+			t.Fatal("不能修改原文件", err)
+		}
+		if saved, err := os.ReadFile(path); err != nil || !bytes.Contains(saved, []byte("Continue offline.")) {
+			t.Fatal("不能漏掉用户追加的消息", err)
+		}
+		if out, err := s.importSession(t.Context(), opts); err != nil || out["existing"] != true || out["id"] != id {
+			t.Fatal("不能重复创建已恢复的会话", err)
+		}
+	})
 	t.Run("OpenCode", func(t *testing.T) {
 		opts["target"] = "opencode"
 		client := db["opencode"]

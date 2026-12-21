@@ -283,3 +283,13 @@ packages/desktop/dist/MemoDock
 **社区友链** · [LINUX DO](https://linux.do/)
 
 记忆坞的自有代码采用[Apache License 2.0](LICENSE)。[KaTeX](packages/desktop/assets/math/LICENSE)和[Go Zstandard解码器](packages/desktop/viva/backend/internal/zstd/LICENSE)沿用各自的许可证。[平台图标和商标](packages/shared/README.md)归各自权利人所有。详见[版权声明](NOTICE)。
+
+## Star History
+
+<a href="https://www.star-history.com/?repos=evvvvvvvan%2Fmemodock&type=date&legend=top-left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=evvvvvvvan/memodock&type=date&theme=dark&legend=top-left" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=evvvvvvvan/memodock&type=date&legend=top-left" />
+    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=evvvvvvvan/memodock&type=date&legend=top-left" />
+  </picture>
+</a>

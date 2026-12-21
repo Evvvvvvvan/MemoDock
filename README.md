@@ -279,3 +279,13 @@ Which two tools are you trying to connect? [Tell me where you got stuck](https:/
 **Developer community** · [LINUX DO](https://linux.do/)
 
 MemoDock’s original code is available under the [Apache License 2.0](LICENSE). [KaTeX](packages/desktop/assets/math/LICENSE) and the [Go Zstandard decoder](packages/desktop/viva/backend/internal/zstd/LICENSE) retain their respective licenses. [Platform logos and trademarks](packages/shared/README.md) belong to their respective owners. See [NOTICE](NOTICE).
+
+## Star History
+
+<a href="https://www.star-history.com/?repos=evvvvvvvan%2Fmemodock&type=date&legend=top-left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=evvvvvvvan/memodock&type=date&theme=dark&legend=top-left" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=evvvvvvvan/memodock&type=date&legend=top-left" />
+    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=evvvvvvvan/memodock&type=date&legend=top-left" />
+  </picture>
+</a>

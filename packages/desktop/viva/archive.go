@@ -263,14 +263,16 @@ func (m *model) setTheme(value string) bool {
 	}
 	t.Ring = t.Info
 	t.SelectionForeground = t.Foreground
-	// 工具按钮使用主题色，平台标识保留原图。系统符号位图为预乘透明度的BGRA。
+	// 工具按钮与单色平台图标使用主题色，彩色标识保留原图。位图为预乘透明度的 BGRA。
 	for key, icon := range m.icons {
-		if !strings.HasPrefix(key, "tool:") {
-			continue
-		}
 		color := t.MutedForeground
-		if key == "tool:star.fill" {
+		switch {
+		case key == "pi" || key == "omp":
+			color = t.Foreground
+		case key == "tool:star.fill":
 			color = ui.RGB(244, 165, 29)
+		case !strings.HasPrefix(key, "tool:"):
+			continue
 		}
 		for i := 0; i < len(icon.Pix); i += 4 {
 			alpha := float32(icon.Pix[i+3])

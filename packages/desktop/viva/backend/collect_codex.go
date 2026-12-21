@@ -11,9 +11,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"memodock/desktop/backend/internal/zstd"
 )
 
-var codexRollout = regexp.MustCompile(`^rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-([0-9a-fA-F-]{36})(_[0-9a-fA-F-]{36})?\.jsonl$`)
+var codexRollout = regexp.MustCompile(`^rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-([0-9a-fA-F-]{36})(_[0-9a-fA-F-]{36})?\.jsonl(\.zst)?$`)
 
 // 文件名只用于缩小候选范围。同一线程有多个后继分卷时，无法只凭命名判定哪一条分支仍生效。
 func codexPairs(files []string) map[string]string {
@@ -56,6 +58,14 @@ type codexEvent struct {
 }
 
 // 只处理本次扫描开始时已存在的字节。单条事件可含内嵌图片，缓冲区按行扩展。
+func codexReader(file *os.File, size int64) io.Reader {
+	r := io.LimitReader(file, size)
+	if strings.HasSuffix(file.Name(), ".zst") {
+		return zstd.NewReader(r)
+	}
+	return r
+}
+
 func newCodexScanner(r io.Reader) (*bufio.Scanner, M) {
 	scan := bufio.NewScanner(r)
 	scan.Buffer(make([]byte, 64*1024), math.MaxInt)
@@ -156,13 +166,13 @@ func (s *Store) codexPair(parent, child string) (handled bool, updated, skipped 
 		return
 	}
 	defer file.Close()
-	scan, header := newCodexScanner(io.LimitReader(file, info.Size()))
+	scan, header := newCodexScanner(codexReader(file, info.Size()))
 	meta := obj(header["payload"])
 	link := obj(meta["history_base"])
 	sid := str(meta["session_id"])
 	ordinal := integer(header["ordinal"])
 	cut := integer(link["end_byte_offset"])
-	if sid == "" || link["thread_id"] != sid || str(meta["cwd"]) == "" || !strings.HasSuffix(parent, "-"+sid+".jsonl") {
+	if sid == "" || link["thread_id"] != sid || str(meta["cwd"]) == "" || !strings.HasSuffix(strings.TrimSuffix(parent, ".zst"), "-"+sid+".jsonl") {
 		return
 	}
 	if ordinal <= 0 || cut <= 0 || int64(cut) > parentInfo.Size() || link["end_byte_offset"] != float64(cut) || link["end_ordinal_exclusive"] != float64(ordinal) {
@@ -197,7 +207,20 @@ func (s *Store) codexPair(parent, child string) (handled bool, updated, skipped 
 			return
 		}
 		defer parentFile.Close()
-		prefix, ok := codexPrefix(parentFile, header)
+		var previous io.ReaderAt = parentFile
+		// 分卷偏移基于解压后的字节，只保留后卷引用的前缀。
+		if strings.HasSuffix(parent, ".zst") {
+			cut := integer(link["end_byte_offset"])
+			if cut <= 0 || cut > 256<<20 {
+				return
+			}
+			data, readErr := io.ReadAll(io.LimitReader(zstd.NewReader(parentFile), int64(cut)))
+			if readErr != nil || len(data) != cut {
+				return
+			}
+			previous = bytes.NewReader(data)
+		}
+		prefix, ok := codexPrefix(previous, header)
 		if !ok {
 			return
 		}

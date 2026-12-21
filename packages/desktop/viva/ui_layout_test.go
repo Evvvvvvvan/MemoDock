@@ -126,7 +126,7 @@ func TestDesktopLayoutBounds(t *testing.T) {
 				for _, cat := range []string{"agent", "web"} {
 					var labels []string
 					for _, p := range backend.Platforms() {
-						if p["category"] == cat {
+						if p["category"] == cat && p["id"] != "pi" && p["id"] != "omp" {
 							labels = append(labels, tr(p["name"].(string)))
 						}
 					}

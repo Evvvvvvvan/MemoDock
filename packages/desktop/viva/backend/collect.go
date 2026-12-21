@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-var LocalAgents = []string{"antigravity", "codex", "claude_code", "gemini_cli", "cursor", "opencode", "deepseek_harness", "workbuddy", "zcode", "qwen_work", "hermes", "grok_bot"}
+var LocalAgents = []string{"antigravity", "codex", "claude_code", "gemini_cli", "cursor", "opencode", "deepseek_harness", "workbuddy", "zcode", "qwen_work", "hermes", "grok_bot", "pi", "omp"}
 
 func IsLocalAgent(id string) bool { return slices.Contains(LocalAgents, id) }
 
@@ -43,16 +43,23 @@ func collectRoots() (map[string][]string, error) {
 		return nil, err
 	}
 	codex := filepath.Join(home, ".codex/sessions")
+	archived := filepath.Join(home, ".codex/archived_sessions")
 	if custom := customCodexHome(); custom != "" {
 		// 直导和同步使用同一份本机会话。自定义目录不可用时，不能退回其他用户配置。
 		codex = filepath.Join(custom, "sessions")
+		archived = filepath.Join(custom, "archived_sessions")
+		if !localTransferDirectory(archived) {
+			archived = ""
+		}
 		if !localTransferDirectory(codex) {
 			codex = ""
 		}
 	}
 	return map[string][]string{
-		"antigravity":      {filepath.Join(home, ".gemini/antigravity/brain")},
-		"codex":            {codex},
+		"antigravity":      {filepath.Join(home, ".gemini/antigravity/brain"), filepath.Join(home, ".gemini/antigravity-cli/brain"), filepath.Join(home, ".gemini/antigravity-ide/brain")},
+		"codex":            {codex, archived},
+		"pi":               {filepath.Join(home, ".pi/agent/sessions")},
+		"omp":              {filepath.Join(home, ".omp/agent/sessions")},
 		"claude_code":      {filepath.Join(home, ".claude/projects")},
 		"gemini_cli":       {filepath.Join(home, ".gemini/tmp")},
 		"cursor":           {filepath.Join(cursor, "Cursor/User/workspaceStorage")},
@@ -77,7 +84,7 @@ func collectFiles(agent string, roots []string) ([]string, error) {
 		}
 	}
 	root := roots[0]
-	if root == "" {
+	if root == "" && agent != "codex" {
 		return nil, nil
 	}
 	switch agent {
@@ -98,18 +105,20 @@ func collectFiles(agent string, roots []string) ([]string, error) {
 				add(filepath.Join(logs, "transcript_full.jsonl"))
 			}
 		}
-		visit(root)
-		items, err := os.ReadDir(root)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
-		for _, entry := range items {
-			if entry.IsDir() && (agent == "cursor" || !strings.HasPrefix(entry.Name(), ".")) {
-				visit(filepath.Join(root, entry.Name()))
+		for _, root := range roots {
+			visit(root)
+			items, err := os.ReadDir(root)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return nil, err
 			}
-		}
-		if agent == "cursor" {
-			visit(filepath.Join(filepath.Dir(root), "globalStorage"))
+			for _, entry := range items {
+				if entry.IsDir() && (agent == "cursor" || !strings.HasPrefix(entry.Name(), ".")) {
+					visit(filepath.Join(root, entry.Name()))
+				}
+			}
+			if agent == "cursor" {
+				visit(filepath.Join(filepath.Dir(root), "globalStorage"))
+			}
 		}
 		return paths, nil
 	}
@@ -121,6 +130,9 @@ func collectFiles(agent string, roots []string) ([]string, error) {
 		depth = 3
 	}
 	for _, dir := range roots {
+		if dir == "" {
+			continue
+		}
 		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				if errors.Is(err, fs.ErrNotExist) {
@@ -144,7 +156,9 @@ func collectFiles(agent string, roots []string) ([]string, error) {
 			accept := false
 			switch agent {
 			case "codex":
-				accept = strings.HasSuffix(base, ".jsonl")
+				accept = strings.HasSuffix(base, ".jsonl") || strings.HasSuffix(base, ".jsonl.zst")
+			case "pi", "omp":
+				accept = strings.HasSuffix(base, ".jsonl") && base != "changes.jsonl"
 			case "claude_code", "workbuddy":
 				accept = strings.HasSuffix(base, ".jsonl") && !strings.HasPrefix(base, "agent-")
 			case "gemini_cli":
@@ -395,7 +409,7 @@ func (s *Store) collectOne(agent, path string, retry bool) (int, bool, bool, err
 				return 0, false, false, e
 			}
 			defer file.Close()
-			scan, header := newCodexScanner(io.LimitReader(file, info.Size()))
+			scan, header := newCodexScanner(codexReader(file, info.Size()))
 			if !backfill {
 				// 子任务会继承主线程的 session_id 和输入历史，不能用它覆盖主对话或重复收图。
 				meta := obj(header["payload"])

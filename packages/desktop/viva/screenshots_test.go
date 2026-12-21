@@ -225,7 +225,7 @@ func TestHandoffScreens(t *testing.T) {
 			control(fmt.Sprintf(tr("网页 AI · %d"), 15), true)
 			control(tr("填入网页"), false)
 			capture("web-import")
-			control(fmt.Sprintf(tr("本机工具 · %d"), len(backend.LocalAgents)), true)
+			control(fmt.Sprintf(tr("本机工具 · %d"), localTargetCount()), true)
 			control(tr("核对正文"), true)
 			review := []map[string]string{}
 			for _, msg := range messages {

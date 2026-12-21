@@ -200,6 +200,8 @@ func (c *collectChat) parse(data []byte) error {
 		return c.antigravity(data)
 	case "codex":
 		c.codex(data)
+	case "pi", "omp":
+		c.piSession(data)
 	case "deepseek_harness":
 		return c.dsh(data)
 	case "claude_code", "workbuddy":

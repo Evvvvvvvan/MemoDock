@@ -58,14 +58,24 @@ func (d *continueDraft) destinationGroup() string {
 	return "agent"
 }
 
+// Pi 和 omp 只提供本地采集，不能作为写入目标。
+func sourceOnly(id string) bool { return id == "pi" || id == "omp" }
+
+func localTargetCount() int {
+	count := 0
+	for _, id := range backend.LocalAgents {
+		if !sourceOnly(id) {
+			count++
+		}
+	}
+	return count
+}
+
 func (m *model) destinationSwitch(d *continueDraft) {
 	category := d.destinationGroup()
-	var local, web int
+	local, web := localTargetCount(), 0
 	for _, p := range backend.Platforms() {
-		switch p["category"] {
-		case "agent":
-			local++
-		case "web":
+		if p["category"] == "web" {
 			web++
 		}
 	}
@@ -88,7 +98,7 @@ func (info transferInfo) preferredTarget() string {
 		return "codex"
 	}
 	for _, id := range backend.LocalAgents {
-		if id != "grok_bot" && id != "codex" && info.Targets[id] {
+		if !sourceOnly(id) && id != "grok_bot" && id != "codex" && info.Targets[id] {
 			return id
 		}
 	}
@@ -100,7 +110,7 @@ func (m *model) transferTargets(d *continueDraft, wide bool) {
 	category := d.destinationGroup()
 	var items []platform
 	for _, p := range backend.Platforms() {
-		if p["category"] == category {
+		if p["category"] == category && !sourceOnly(p["id"].(string)) {
 			id := p["id"].(string)
 			items = append(items, platform{ID: id, Name: tr(p["name"].(string))})
 		}

@@ -221,6 +221,8 @@ var platforms = map[string]M{
 	"gemini_cli":       {"id": "gemini_cli", "name": "Gemini CLI", "category": "agent", "color": "#2563eb"},
 	"cursor":           {"id": "cursor", "name": "Cursor", "category": "agent", "color": "#18181b"},
 	"opencode":         {"id": "opencode", "name": "OpenCode", "category": "agent", "color": "#0f766e"},
+	"pi":               {"id": "pi", "name": "Pi", "category": "agent", "color": "#505050"},
+	"omp":              {"id": "omp", "name": "omp", "category": "agent", "color": "#7056c9"},
 	"deepseek_harness": {"id": "deepseek_harness", "name": "DeepSeek Harness", "category": "agent", "color": "#3b82f6"},
 	"workbuddy":        {"id": "workbuddy", "name": "WorkBuddy", "category": "agent", "color": "#8b5cf6"},
 	"zcode":            {"id": "zcode", "name": "ZCode", "category": "agent", "color": "#14b8a6"},

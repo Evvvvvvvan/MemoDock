@@ -359,6 +359,8 @@ var sourceNotes = map[string]string{
 	"claude_code":      "读取项目中的 JSONL 会话和思考内容。",
 	"gemini_cli":       "读取各项目的会话 JSON 归档。",
 	"cursor":           "只读查看工作区 SQLite 中的 Composer 和聊天记录。",
+	"pi":               "读取项目中的 JSONL 会话和思考内容。",
+	"omp":              "读取项目中的 JSONL 会话和思考内容。",
 	"opencode":         "读取本地会话归档。",
 	"deepseek_harness": "读取 JSONL 和压缩会话，检查事件序号与尾帧是否完整。",
 	"workbuddy":        "读取本地项目中的 JSONL 会话。",

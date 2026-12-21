@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="Download macOS ZIP, 6.46 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="Download Windows installer, 7.64 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="Download Chrome and Edge extension, 0.32 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="Download macOS ZIP, 6.46 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="Download Windows installer, 7.64 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="Download Chrome and Edge extension, 0.33 MiB"></a>
 </p>
 
 <p align="center">
@@ -44,13 +44,13 @@
 
 ## Quick start
 
-| Platform | Download v0.0.14 | Other options |
+| Platform | Download v0.0.15 | Other options |
 | --- | --- | --- |
-| macOS 14+ · Apple silicon | [App ZIP · 6.46 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-macos-arm64.dmg) |
-| Windows x64 | [Installer · 7.64 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-windows-x64-setup.exe) | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-windows-x64.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-windows-x64.zip) |
-| Chrome or Edge 116+ | [Browser extension](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-browser-extension.zip) | [Install and pair](docs/guide.md#browser-extension) |
+| macOS 14+ · Apple silicon | [App ZIP · 6.46 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-macos-arm64.dmg) |
+| Windows x64 | [Installer · 7.64 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-windows-x64-setup.exe) | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-windows-x64.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-windows-x64.zip) |
+| Chrome or Edge 116+ | [Browser extension](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-browser-extension.zip) | [Install and pair](docs/guide.md#browser-extension) |
 
-Sizes refer to downloads. The Mac app has an ad hoc signature and no Apple notarization. Windows executables are unsigned. [Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/SHA256SUMS.txt) before opening it.
+Sizes refer to downloads. The Mac app has an ad hoc signature and no Apple notarization. Windows executables are unsigned. [Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/SHA256SUMS.txt) before opening it.
 
 1. **Launch the desktop app.** MemoDock syncs supported local histories on first launch. Adjust individual sources under **Local sync**. If you only use local tools, you can start searching now.
 2. **Connect web chats.** Unzip the extension, enable developer mode in your browser’s extension manager and choose **Load unpacked**. Enter the six-digit code from the app’s pairing settings in the extension side panel. The extension saves the visible conversation when a reply finishes.
@@ -224,3 +224,9 @@ Development builds also sync local histories. Use a separate OS account without 
 MemoDock stores its archive in `.memodock` under your home directory by default. Before changing computers, save both a **database snapshot** and a **full conversation ZIP** under **Settings &amp; data → Data &amp; backup**. The snapshot keeps project links, progress and confirmed memory. The ZIP carries the attachment files saved in your archive.
 
 [Back up and restore](docs/guide.md#backup-and-restore) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Report an issue](https://github.com/Evvvvvvvan/MemoDock/issues)
+
+## Community and license
+
+**Developer community** · [LINUX DO](https://linux.do/)
+
+MemoDock’s original code is available under the [Apache License 2.0](LICENSE). [KaTeX](packages/desktop/assets/math/LICENSE) and the [Go Zstandard decoder](packages/desktop/viva/backend/internal/zstd/LICENSE) retain their respective licenses. [Platform logos and trademarks](packages/shared/README.md) belong to their respective owners. See [NOTICE](NOTICE).

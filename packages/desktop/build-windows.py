@@ -158,6 +158,8 @@ def copy_licenses(work, licenses):
     licenses.mkdir()
     goroot = Path(subprocess.check_output(["go", "env", "GOROOT"], cwd=VIVA, text=True).strip())
     shutil.copyfile(goroot / "LICENSE", licenses / "Go-LICENSE")
+    for name in ("LICENSE", "NOTICE"):
+        shutil.copyfile(ROOT.parents[1] / name, licenses / f"MemoDock-{name}")
     shutil.copyfile(ROOT / "assets/math/LICENSE", licenses / "KaTeX-LICENSE")
     for module, name in (("github.com/vivaui/viva", "Viva"), ("github.com/ebitengine/purego", "purego"),
                          ("golang.org/x/sys", "x-sys")):

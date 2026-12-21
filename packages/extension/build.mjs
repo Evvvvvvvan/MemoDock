@@ -90,7 +90,7 @@ function createManifest() {
     default_locale: 'zh_CN',
     name: '__MSG_extensionName__',
     short_name: 'MemoDock',
-    version: '1.2.3',
+    version: '1.2.4',
     description: '__MSG_extensionDescription__',
     minimum_chrome_version: '116',
     icons: {
@@ -131,6 +131,8 @@ function createManifest() {
 function verifyDistIntegrity(manifest) {
   const requiredFiles = [
     'manifest.json',
+    'LICENSE',
+    'NOTICE',
     manifest.background.service_worker,
     manifest.action.default_popup,
     manifest.side_panel.default_path,
@@ -238,6 +240,10 @@ async function build() {
   }
 
   fs.cpSync(path.join(SRC_DIR, '_locales'), path.join(DIST_DIR, '_locales'), { recursive: true });
+
+  for (const file of ['LICENSE', 'NOTICE']) {
+    fs.copyFileSync(path.resolve(EXT_ROOT, '../..', file), path.join(DIST_DIR, file));
+  }
 
   // 5. Write Manifest V3
   const manifest = createManifest();

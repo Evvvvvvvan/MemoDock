@@ -107,8 +107,18 @@ def verify(directory, names=FILES, seal=False):
                 root = "MemoDock.app/" if path.name in MAC else "MemoDock/"
                 entries = archive.namelist()
                 require(len(entries) == len(set(entries)) and archive.testzip() is None, f"{path.name} 无法完整解压")
+                prefix = ""
+                if path.name != EXTENSION:
+                    resources = "Contents/Resources" if path.name in MAC else "Resources"
+                    prefix = f"{root}{resources}/licenses/MemoDock-"
+                # Windows检出可能使用CRLF，跨平台核对时仅统一换行。
+                for notice in ("LICENSE", "NOTICE"):
+                    member = prefix + notice
+                    expected = (ROOT / notice).read_bytes().replace(b"\r\n", b"\n")
+                    require(member in entries and archive.read(member).replace(b"\r\n", b"\n") == expected,
+                            f"{path.name} 缺少 {notice} 或内容与仓库不符")
                 if path.name == EXTENSION:
-                    required = {"manifest.json", "panel.html", "popup.html", "panel.css", "panel.js",
+                    required = {"LICENSE", "NOTICE", "manifest.json", "panel.html", "popup.html", "panel.css", "panel.js",
                                 "background.js", "content.js", "_locales/en/messages.json", "_locales/zh_CN/messages.json"}
                     require(required.issubset(entries) and all(
                         n in required or re.fullmatch(r"(icons|platforms)/[\w-]+\.(png|svg|ico)", n) for n in entries

@@ -130,6 +130,8 @@ def package(release=False):
         shutil.copy2(DIST / "MemoDock", contents / "MacOS")
         copy_assets(resources / "assets")
         shutil.copy2(ROOT / "assets/icon.icns", resources)
+        for name in ("LICENSE", "NOTICE"):
+            shutil.copy2(ROOT.parents[1] / name, licenses / f"MemoDock-{name}")
         shutil.copy2(ROOT / "assets/math/LICENSE", licenses / "KaTeX-LICENSE")
         shutil.copy2(Path(output("go", "env", "GOROOT")) / "LICENSE", licenses / "Go-LICENSE")
         viva = Path(output("go", "list", "-m", "-f", "{{.Dir}}", "github.com/vivaui/viva"))

@@ -1,3 +1,33 @@
+## MemoDock 0.0.15
+
+**[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-windows-x64.exe)**
+
+[Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-macos-arm64.dmg) · [Windows installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/SHA256SUMS.txt)
+
+MemoDock’s original code is now available under the [Apache License 2.0](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.15/LICENSE). Both READMEs link to the [LINUX DO](https://linux.do/) community and the [copyright notice](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.15/NOTICE).
+
+The desktop packages and browser extension include LICENSE and NOTICE. Third-party licenses remain in effect. This release makes no changes to how MemoDock reads or stores your chats.
+
+[Browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-browser-extension.zip) · Version 1.2.4 includes the license files. No new permissions are required.
+
+**Updating from 0.0.2–0.0.14?** Choose **Settings &amp; data → General → Check for updates**. Version 0.0.1 needs a manual install. [Updates and rollback](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.15/docs/guide.md#update-memodock)
+
+The Windows executables are unsigned. The Mac app has an ad hoc signature and no Apple notarization. If macOS only warns about an unverified developer, verify the source and checksum first. If you trust this copy, try opening the app, then choose **System Settings → Privacy &amp; Security → Open Anyway** for MemoDock. Stop if the checksum differs or macOS reports damage or malware. [Apple’s instructions](https://support.apple.com/en-us/102445)
+
+**[Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-macos-arm64.zip) · [Windows单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-windows-x64.exe)**
+
+[Mac版DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-macos-arm64.dmg) · [Windows安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-windows-x64-setup.exe) · [Windows便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/SHA256SUMS.txt)
+
+记忆坞的自有代码采用[Apache License 2.0](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.15/LICENSE)开源。中英文首页都提供了[LINUX DO社区友链](https://linux.do/)和[版权声明](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.15/NOTICE)。
+
+桌面端和浏览器扩展的发行包都随附LICENSE和NOTICE。第三方组件沿用各自的许可证。此版本不改变对话的读取和存储方式。
+
+[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-browser-extension.zip) · 1.2.4版随包提供许可文件，未增加浏览器权限。
+
+**从0.0.2至0.0.14升级**，打开「数据与设置 → 常规」，点「检查更新」。0.0.1需要手动安装。[升级与回退说明](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.15/docs/guide.zh-CN.md#在应用内升级)
+
+Windows程序未签名。Mac版采用临时签名，未经Apple公证。如果Mac只提示“无法验证开发者”，先核对下载来源和校验值。确认信任后，尝试打开一次记忆坞，再到「系统设置 → 隐私与安全性」找到MemoDock，点「仍要打开」。校验值不符、应用已损坏或系统提示有害时，请停止打开。[Apple官方说明](https://support.apple.com/zh-cn/102445)
+
 ## MemoDock 0.0.14
 
 **[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-windows-x64.exe)**

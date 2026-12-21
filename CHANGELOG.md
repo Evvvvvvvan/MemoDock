@@ -1,3 +1,33 @@
+## MemoDock 0.0.14
+
+**[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-windows-x64.exe)**
+
+[Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-macos-arm64.dmg) · [Windows installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/SHA256SUMS.txt)
+
+**See MemoDock in use.** The [English overview](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.14/README.md) cycles through five screens. Watch a session move to Codex, follow an attachment to the original message and see how a project decision keeps its source. Open the still images below the animation to inspect a screen at your own pace.
+
+This release updates the project pages and download links. If you already have 0.0.13, you can read the new guides without reinstalling the app.
+
+[Browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-browser-extension.zip) · The optional browser extension remains at 1.2.3.
+
+**Updating from 0.0.2–0.0.13?** Choose **Settings &amp; data → General → Check for updates**. Version 0.0.1 needs a manual install. [Updates and rollback](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.14/docs/guide.md#update-memodock)
+
+The Windows executables are unsigned. The Mac app has an ad hoc signature and no Apple notarization. If macOS only warns about an unverified developer, verify the source and checksum first. If you trust this copy, try opening the app, then choose **System Settings → Privacy &amp; Security → Open Anyway** for MemoDock. Stop if the checksum differs or macOS reports damage or malware. [Apple’s instructions](https://support.apple.com/en-us/102445)
+
+**[Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-macos-arm64.zip) · [Windows单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-windows-x64.exe)**
+
+[Mac版DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-macos-arm64.dmg) · [Windows安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-windows-x64-setup.exe) · [Windows便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/SHA256SUMS.txt)
+
+**先看看记忆坞怎么用。** [中文首页](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.14/README.zh-CN.md)用五张界面图演示会话迁移、从附件找原话、网页续聊、项目接力和长期记忆。想仔细看某一步，点轮播下方对应的高清原图。
+
+本版更新项目介绍和下载入口。已安装0.0.13的用户可以直接阅读新文档，无需重装。
+
+[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.14/MemoDock-0.0.14-browser-extension.zip) · 扩展仍为1.2.3版。
+
+**从0.0.2至0.0.13升级**，打开「数据与设置 → 常规」，点「检查更新」。0.0.1需要手动安装。[升级与回退说明](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.14/docs/guide.zh-CN.md#在应用内升级)
+
+Windows程序未签名。Mac版采用临时签名，未经Apple公证。如果Mac只提示“无法验证开发者”，先核对下载来源和校验值。确认信任后，尝试打开一次记忆坞，再到「系统设置 → 隐私与安全性」找到MemoDock，点「仍要打开」。校验值不符、应用已损坏或系统提示有害时，请停止打开。[Apple官方说明](https://support.apple.com/zh-cn/102445)
+
 ## MemoDock 0.0.13
 
 **[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.13/MemoDock-0.0.13-windows-x64.exe)**

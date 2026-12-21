@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="Download macOS ZIP, 6.46 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="Download macOS ZIP, 6.47 MiB"></a>
   <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="Download Windows installer, 7.64 MiB"></a>
   <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="Download Chrome and Edge extension, 0.33 MiB"></a>
 </p>
@@ -40,13 +40,13 @@
 
 **Give agents a shared record of decisions.** Save what you and your team have learned with links to the original messages. You review proposed memories. When a source changes or a decision is superseded, the old summary drops out of project memory results.
 
-**A small desktop app built with Go and Viva.** The full-text indexer and MCP server come built in. The Mac ZIP is 6.46 MiB. Archiving and full-text search work without a MemoDock account, API key or model.
+**A small desktop app built with Go and Viva.** The full-text indexer and MCP server come built in. The Mac ZIP is 6.47 MiB. Archiving and full-text search work without a MemoDock account, API key or model.
 
 ## Quick start
 
 | Platform | Download v0.0.16 | Other options |
 | --- | --- | --- |
-| macOS 14+ · Apple silicon | [App ZIP · 6.46 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-macos-arm64.dmg) |
+| macOS 14+ · Apple silicon | [App ZIP · 6.47 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-macos-arm64.dmg) |
 | Windows x64 | [Installer · 7.64 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64-setup.exe) | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64.zip) |
 | Chrome or Edge 116+ | [Browser extension](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-browser-extension.zip) | [Install and pair](docs/guide.md#browser-extension) |
 

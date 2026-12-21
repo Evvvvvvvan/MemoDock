@@ -702,7 +702,7 @@ func TestArchiveLayout(t *testing.T) {
 	}
 	m.loadSymbols()
 	m.reader.summary = m.rows[0]
-	m.reader.Messages = []message{{ID: "1", Role: "user", Content: "缩放时保留阅读位置"}}
+	m.reader.Messages = []message{{ID: "1", Role: "assistant", Content: "缩放时保留阅读位置"}}
 	page := ui.NewPage(ui.PageConfig{View: m.page})
 	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 1240, Height: 790, Invalidator: &m.wake}), nil)
 	if err != nil {

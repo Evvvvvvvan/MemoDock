@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -47,6 +48,19 @@ func (m *model) refreshReaderAttachment(a attachment, raw json.RawMessage) {
 	}
 }
 
+// 只折叠显示内容，不改动检索、复制或接力使用的原消息。
+func readerPreview(msg message) string {
+	if msg.Role != "user" {
+		return short(msg.Content, 6000)
+	}
+	preview := short(msg.Content, 280)
+	lines := strings.SplitN(preview, "\n", 7)
+	if len(lines) == 7 {
+		return strings.TrimSpace(strings.Join(lines[:6], "\n")) + "…"
+	}
+	return preview
+}
+
 // 每页只解析一次附件和超长消息。会话切换后不再保留前页的位图。
 func (m *model) prepareReaderPage(messages []message) {
 	page := &readerPage{files: map[string][]attachment{}, images: map[string]gfx.Bitmap{}, clipped: map[string]string{}}
@@ -64,7 +78,7 @@ func (m *model) prepareReaderPage(messages []message) {
 				r.documents[key] = doc
 			}
 		}
-		if preview := short(msg.Content, 6000); preview != msg.Content {
+		if preview := readerPreview(msg); preview != msg.Content {
 			page.clipped[msg.ID] = preview
 		}
 		for _, raw := range msg.Attachments {

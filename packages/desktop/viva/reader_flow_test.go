@@ -160,6 +160,9 @@ func TestReaderMessageFlow(t *testing.T) {
 			if !ok || caret.Y <= previous || i >= 2 && caret.Y-previous > 48 || d.view.PlainText() != msg.Content {
 				t.Fatalf("宽度 %d 第 %d 条位置错误 %+v，上一条 %v", w, i, caret, previous)
 			}
+			if i == 0 && caret.X < float32(w)/2 {
+				t.Fatalf("宽度 %d 短提问未靠右 %+v", w, caret)
+			}
 			previous = caret.Y
 		}
 	}
@@ -173,6 +176,26 @@ func TestReaderMessageFlow(t *testing.T) {
 		if err := driver.Paint(); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if got := m.reading.documents["0"].raw; got != strings.Repeat("滚动后返回原文开头。\n", 5)+"滚动后返回原文开头。…" {
+		t.Fatalf("长提问预览不符 %q", got)
+	}
+	for _, hit := range driver.Snapshot().Hits {
+		if hit.Label == "展开原文" && !hit.IsLabel {
+			b := hit.Bounds
+			if err := driver.Click(b.X+b.Width/2, b.Y+b.Height/2); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+	for range 2 {
+		if err := driver.Paint(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := m.reading.documents["0"].raw; got != strings.Repeat("滚动后返回原文开头。\n", 40) {
+		t.Fatal("展开后没有恢复完整提问")
 	}
 	if err := driver.Scroll(gfx.ScrollEvent{X: 180, Y: 275, DeltaY: 260, Precise: true}); err != nil {
 		t.Fatal(err)

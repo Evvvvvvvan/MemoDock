@@ -112,14 +112,6 @@ func (m *model) page() {
 			ui.Splitter(&m.sidebarSplit).Mins(minSidebarWidth, 790).Maxs(maxSidebarWidth, 0).SplitterThickness(1).Label(tr("调整侧栏宽度"))
 		}
 		ui.Column().Width(0).Grow(1).FillHeight().Children(func() {
-			if m.toast != "" {
-				ui.Row().FillWidth().PadX(16).PadY(6).Items(ui.Center).Background(ui.PageTheme().Selection).Children(func() {
-					ui.Text(m.toast).FontSize(13).Grow(1).Ellipsis()
-					if ui.Button(tr("关闭")).Small().Ghost().Clicked() {
-						m.toast = ""
-					}
-				})
-			}
 			ui.Key("page-" + m.pane)
 			ui.Row().FillWidth().Grow(1).Children(func() {
 				if m.attachmentPreview.ID != "" {
@@ -147,6 +139,21 @@ func (m *model) page() {
 			})
 		})
 	})
+	if m.toast != "" {
+		// 提示浮在主内容上方，避开底部操作栏，只有提示本身拦截点击。
+		overlay := ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: ui.PageBounds()})
+		overlay.PadLeft(m.sidebarWidth()).PadBottom(72).Items(ui.Center).Justify(ui.End).Children(func() {
+			row := ui.Row().MaxWidth(460).PadSides(6, 8, 6, 14).Gap(10).Items(ui.Center)
+			row.Background(ui.PageTheme().Selection).Radius(10).Shadow(ui.ShadowMD)
+			row.Draw(func(c *ui.DrawContext) { c.Canvas.Block(c.Rect) })
+			row.Children(func() {
+				ui.Wrap(m.toast).FontSize(13).LineHeight(18).MaxLines(3).EllipsisTooltip(true)
+				if ui.Button(tr("关闭")).Small().Ghost().Shrink(0).Clicked() {
+					m.toast = ""
+				}
+			})
+		})
+	}
 	m.rememberLayout()
 }
 

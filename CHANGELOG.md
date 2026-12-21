@@ -1,3 +1,33 @@
+## MemoDock 0.0.16
+
+**[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64.exe)**
+
+[Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-macos-arm64.dmg) · [Windows installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/SHA256SUMS.txt)
+
+On Windows, search, filter, multi-select, settings and sync icons now show their full top edge. The fix also applies to the large search icon shown when no chats match.
+
+On Windows and macOS, notifications float above the page. Changing the theme, saving or copying keeps controls in place. Attachment previews keep their zoom level when a notification appears or closes.
+
+[Browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-browser-extension.zip) · The extension stays at 1.2.4. No extension update is needed.
+
+**Updating from 0.0.2–0.0.15?** Choose **Settings &amp; data → General → Check for updates**. Version 0.0.1 needs a manual install. [Updates and rollback](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.16/docs/guide.md#update-memodock)
+
+The Windows executables are unsigned. The Mac app has an ad hoc signature and no Apple notarization. If macOS only warns about an unverified developer, verify the source and checksum first. If you trust this copy, try opening the app, then choose **System Settings → Privacy &amp; Security → Open Anyway** for MemoDock. Stop if the checksum differs or macOS reports damage or malware. [Apple’s instructions](https://support.apple.com/en-us/102445)
+
+**[Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-macos-arm64.zip) · [Windows单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64.exe)**
+
+[Mac版DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-macos-arm64.dmg) · [Windows安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64-setup.exe) · [Windows便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/SHA256SUMS.txt)
+
+Windows上的搜索、筛选、多选、设置和同步等图标现在能完整显示。没有匹配对话时，页面中央的放大镜顶部也能正常显示。
+
+Windows和macOS都改用悬浮轻提示。切换外观、保存或复制时，页面内容保持原位。提示出现和关闭时，附件预览的缩放比例也保持不变。
+
+[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-browser-extension.zip) · 扩展仍为1.2.4，已装该版本的用户无需更新扩展。
+
+**从0.0.2至0.0.15升级**，打开「数据与设置 → 常规」，点「检查更新」。0.0.1需要手动安装。[升级与回退说明](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.16/docs/guide.zh-CN.md#在应用内升级)
+
+Windows程序未签名。Mac版采用临时签名，未经Apple公证。如果Mac只提示“无法验证开发者”，先核对下载来源和校验值。确认信任后，尝试打开一次记忆坞，再到「系统设置 → 隐私与安全性」找到MemoDock，点「仍要打开」。校验值不符、应用已损坏或系统提示有害时，请停止打开。[Apple官方说明](https://support.apple.com/zh-cn/102445)
+
 ## MemoDock 0.0.15
 
 **[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.15/MemoDock-0.0.15-windows-x64.exe)**

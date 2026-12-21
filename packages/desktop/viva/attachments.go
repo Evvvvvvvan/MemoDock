@@ -654,9 +654,6 @@ func (m *model) imagePage() {
 			}
 			view := ui.PageBounds()
 			width, height := view.Width-m.sidebarWidth()-76, view.Height-226
-			if m.toast != "" {
-				height -= 42
-			}
 			fit := min(1, max(1, width)/float32(p.Width), max(1, height)/float32(p.Height))
 			maxZoom := max(3, 1/fit)
 			zoom := min(m.imageZoom, maxZoom)

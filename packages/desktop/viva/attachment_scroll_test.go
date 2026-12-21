@@ -68,8 +68,12 @@ func TestAttachmentScrollAndZoom(t *testing.T) {
 		t.Fatalf("预览比例应为 %s", expected)
 	}
 	scale("24%")
+	m.notice("已补全附件")
+	check(driver.Paint())
+	scale("24%")
 	click("100%")
 	scale("100%")
+	click("关闭")
 	check(driver.Resize(1200, 826))
 	check(driver.Paint())
 	scale("100%")

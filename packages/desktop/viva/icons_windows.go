@@ -56,10 +56,16 @@ func imageBitmap(path string, id uint64, size int) gfx.Bitmap {
 		Face: gfx.FontFamily("Segoe MDL2 Assets"), Size: float32(size),
 		Color: gfx.Color{Red: 0.09, Green: 0.49, Blue: 0.95, Alpha: 1},
 	}
-	icon, err := engine.RasterizeText(symbol, style, 1, size, size)
+	// MDL2图标占满基线上方的方框。Viva按行高居中，画布每增高两像素，基线下移一像素。
+	var canvas gfx.Canvas
+	canvas.SetPixelScale(1)
+	baseline := int(canvas.LabelBaseline(gfx.Rect{Height: float32(size)}, style))
+	icon, err := engine.RasterizeText(symbol, style, 1, size, size+2*(size-baseline))
 	if err != nil {
 		return gfx.Bitmap{}
 	}
+	icon.Height = size
+	icon.Pix = icon.Pix[:size*icon.Stride]
 	icon.ID = id
 	return icon
 }

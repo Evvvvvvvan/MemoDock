@@ -77,6 +77,40 @@ func TestDesktopLayoutBounds(t *testing.T) {
 					heading = tr("动态")
 				}
 				check(heading, fmt.Sprintf(tr("%d 段对话"), 1))
+				m.pane = "settings"
+				m.adminState.loaded = true
+				m.adminState.settings.tab = "常规"
+				m.adminState.config.Theme = "light"
+				appearance := func() gfx.Rect {
+					t.Helper()
+					for _, line := range driver.Snapshot().Texts {
+						if line.Value == tr("外观") {
+							return line.Bounds
+						}
+					}
+					t.Fatal("找不到外观设置")
+					return gfx.Rect{}
+				}
+				check(tr("外观"))
+				before := appearance()
+				m.notice(tr("外观已更新"))
+				check(tr("外观已更新"), tr("关闭"))
+				if appearance() != before {
+					t.Fatal("显示提示后外观设置发生偏移")
+				}
+				for _, hit := range driver.Snapshot().Hits {
+					if !hit.IsLabel && hit.Label == tr("关闭") {
+						r := hit.Bounds
+						if err := driver.Click(r.X+r.Width/2, r.Y+r.Height/2); err != nil {
+							t.Fatal(err)
+						}
+						break
+					}
+				}
+				check(tr("外观"))
+				if m.toast != "" || appearance() != before {
+					t.Fatal("提示未关闭或关闭后外观设置发生偏移")
+				}
 				m.pane = "import"
 				check(tr("本地文档"), tr("管理来源"))
 				m.pane = ""

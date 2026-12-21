@@ -3,17 +3,26 @@
 </h1>
 
 <p align="center">
-  <strong>跨AI搜索和迁移对话，让Agent共用本地记忆。</strong>
+  <strong>换个AI，聊天记录和记忆能跟着我走吗？</strong>
 </p>
 
+聊了30轮，换一家，我只想从第31轮接着聊。
+
+> 按刚才定的第二个方案，算算要花多少钱。
+
+就这么一句。麻烦在于，**「刚才」在另一家。**
+
+所以我做了**记忆坞**，把散在各处的对话收在自己的电脑上。你可以[挑几句原话接着聊](#换个ai接着聊)，也可以[把整段问答搬进另一个客户端](#把整段对话搬进另一个客户端)。下次还用得上的经验，经你确认后存进[项目记忆](#我更想留下的是花时间教给ai的那些事)，接入的Agent都能查。
+
 <p align="center">
-  <sub><strong>15</strong>个AI网站 · <strong>12</strong>个本机来源 · 可导入<strong>11</strong>种客户端 · <strong>10</strong>个MCP工具</sub>
+  <strong>免费开源</strong> · 本地归档和搜索不用注册或配API Key
 </p>
 
 <p align="center">
   <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="下载macOS版ZIP，6.47 MiB"></a>
   <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="下载Windows安装包，7.64 MiB"></a>
   <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="下载Chrome和Edge扩展，0.33 MiB"></a>
+  <a href="https://docs.qq.com/doc/DUFpJcFBHdWNkVm9G" title="记忆坞微信交流群，在腾讯文档查看进群二维码"><img src="docs/readme/wechat-zh.svg" width="156" height="46" alt="记忆坞微信交流群，在腾讯文档查看进群二维码"></a>
 </p>
 
 <p align="center">
@@ -32,65 +41,40 @@
   <sub>高清原图 &nbsp; <a href="docs/images/handoff-zh.png">会话迁移</a> · <a href="docs/images/source-zh.png">原文定位</a> · <a href="docs/images/web-import-zh.png">网页续聊</a> · <a href="docs/images/project-zh.png">项目接力</a> · <a href="docs/images/memory-zh.png">长期记忆</a></sub>
 </p>
 
-## 为什么选择记忆坞
+<a name="核心功能"></a>
 
-**一个搜索框，查遍已归档的对话。** 凭一句原话，就能同时查找ChatGPT、Claude和本机Agent的记录。只记得附件名也能回到当时那条消息。换了账号，已经归档的内容仍可离线查阅。
+## 换个AI，接着聊
 
-**把整段问答写进另一个客户端的历史列表。** 我们在Mac上把一段Antigravity会话导入Codex。重新打开，4轮共32条消息逐条吻合。又聊了一轮，记忆坞只同步了新增的两条。
+假设我和ChatGPT改了一下午活动方案，想找Claude算算预算。报价在第一轮，定稿在最后一轮。中间否掉的十几版，我一版也不想带过去。
 
-**项目记忆能追溯到原文。** 你可以把散落在几段对话里的决定和经验存到同一个项目。Agent提交的建议经你确认才生效。原文有变或决定被替代后，旧摘要不再返回，原来的讨论仍可追溯。
-
-**Go和Viva做的轻量桌面端。** 程序内置全文索引和MCP服务，Mac版ZIP仅6.47 MiB。归档和搜索无需注册记忆坞账号、配置API密钥或安装模型。
-
-## 快速开始
-
-| 平台 | 下载v0.0.16 | 其他格式 |
-| --- | --- | --- |
-| macOS 14+ · Apple芯片 | [应用ZIP · 6.47 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-macos-arm64.dmg) |
-| Windows x64 | [安装包 · 7.64 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64-setup.exe) | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64.exe) · [便携ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64.zip) |
-| Chrome / Edge 116+ | [浏览器扩展](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-browser-extension.zip) | [安装与配对](docs/guide.zh-CN.md#浏览器扩展) |
-
-上表列的是下载大小。Mac版采用临时签名，未经Apple公证，Windows版未签名。打开前请按[安装指南](docs/guide.zh-CN.md#安装桌面应用)核对[SHA-256](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/SHA256SUMS.txt)。
-
-1. **打开桌面端。** 首次启动会自动同步支持的本机历史。在「本地同步」里可以逐个开关来源。只用本机工具的话，到这里就可以搜索了。
-2. **接入网页AI。** 解压扩展，在浏览器的扩展管理页开启开发者模式，加载解压后的目录。在桌面端「数据与设置 → 配对与安全」生成6位配对码，填到扩展侧栏。打开网页对话，回复结束后扩展就会收录页面上可读的消息。
-3. **找回原文。** 按 `⌘ K` 或 `Ctrl+K` 搜一句话或一个文件名。打开结果，点「导入与续聊」就能选择下一个AI。
-
-要批量导入旧对话，可以把ChatGPT、Claude、DeepSeek的导出包，或Google Takeout里的Gemini活动记录拖进「导入到记忆坞」。[查看文件格式](docs/guide.zh-CN.md#导入文件)
+我在记忆坞里只勾上报价和定稿，加上开头那句提问，复制给Claude。这回，Claude也知道「第二个方案」指的是哪一个了。
 
 <details>
-<summary>查看本机同步和文件导入界面</summary>
+<summary>怎么只带走选中的几句？</summary>
 
-[![从桌面端选择本机来源或导入平台导出包](docs/images/archive-zh.png)](docs/images/archive-zh.png)
+打开原对话，选「导入与续聊 → 续聊稿 → 自选消息」。清空默认选项，勾选需要的问答，编辑预览，再点「复制续聊稿」。
+
+[![选取部分问答，预览并编辑续聊稿](docs/images/draft-zh.png)](docs/images/draft-zh.png)
 
 </details>
 
-## 核心功能
-
-### 跨平台搜索
-
-对话、笔记和附件共用一个搜索入口。按平台或收藏筛选，在长对话里用 `⌘ F` 或 `Ctrl+F` 查找。附件可按文件名、类型或所属对话查找，点「查看原文」就能读到文件前后的讨论。
-
-<details>
-<summary>查看附件列表和原文定位</summary>
-
-[![在附件列表中搜索route-test.txt](docs/images/attachment-zh.png)](docs/images/attachment-zh.png)
-
-[![阅读器定位到原对话中的第3条消息](docs/images/source-zh.png)](docs/images/source-zh.png)
-
-</details>
-
-- **阅读与整理**　标签、收藏、专注阅读、阅读位置恢复、离线公式排版，支持导出Markdown。
-- **个人资料库**　Markdown和纯文本笔记也能导入，与网页对话和本机记录一起搜索。附件检索只查文件信息，不读图片文字或PDF正文。
+如果想把**整段问答**填到网页里，切到「导入会话 → 网页AI」。扩展会填入全文，不沿用选区，也不会自动发送。网站在填入时就可能读到正文。[查看网页续聊](docs/images/web-import-zh.png)
 
 <a name="在antigravity停下换codex接着做"></a>
+<a name="原生会话迁移"></a>
 
-### 原生会话迁移
+## 把整段对话搬进另一个客户端
 
-在「导入与续聊 → 导入会话」选择目标客户端，核对工作目录和正文。记忆坞按目标格式写入用户提问和助手回复。随后可以按会话编号恢复、按标题查找，或直接在目标应用里打开。
+开发记忆坞时，我的Antigravity额度用完了，项目才做到一半。换到Codex，代码还在同一个目录里。可哪条路试过、为什么放弃、下一步打算做什么，都留在了上一段对话里。
+
+后来我用记忆坞把这段问答导进了Codex。**重开Codex，那段对话就在历史列表里。** 我在Mac上核对了4轮、32条消息，逐条都对得上。点进去又聊了一轮，记忆坞只同步了新增的一问一答。
+
+记忆坞能按11种本机客户端各自的格式写入问答。导入后，可以直接打开、按标题查找，或用会话编号恢复，具体取决于目标客户端。
 
 <details>
 <summary>查看迁移过程 · 从记忆坞写入，在Hermes打开</summary>
+
+在「导入与续聊 → 导入会话」选择目标客户端，核对项目目录和正文。导入Codex后，记忆坞会读回历史，逐条核对。再次导入同一段对话时，如果项目目录和遮盖后的正文都一致，可以复用原会话。
 
 **在记忆坞确认导入。**
 
@@ -102,33 +86,96 @@
 
 </details>
 
-**导入Codex后，记忆坞会读回历史，逐条核对。** 再次导入同一段对话时，如果项目目录和遮盖后的正文都一致，可以复用原会话。
+**导入前请备份目标客户端的历史。** 迁移只带用户提问和助手回复。附件、工具执行记录、代码改动和权限留在原处。版本、账号和工作区会影响恢复方式。[查看各端要求](docs/guide.zh-CN.md#导入会话) · [用离线地图示例试一次](docs/guide.zh-CN.md#试用离线地图示例)
 
-迁移只带问答正文。附件、工具执行记录、代码改动和权限留在原处。导入会写入目标客户端的历史库，请先备份。客户端版本、账号和工作区会影响恢复方式。[查看各端要求](docs/guide.zh-CN.md#导入会话)
+<a name="项目记忆"></a>
+
+## 我更想留下的，是花时间教给AI的那些事
+
+一份方案改了十几版，最后一版我肯定会存。可第三版为什么删掉那一段，第五版为什么换了思路，光看定稿，还能想起来吗？
+
+拿[蓝染体验课的示例](docs/guide.zh-CN.md#试用日常对话)来说。ChatGPT里聊的是报名通知，Claude里聊的是候补安排。教室明明能坐80人，为什么只开放60个名额？
+
+**因为手头只有60套材料。** 另外20套还没借到。下次换个AI改通知，我希望它也知道这个区别。
+
+在「项目接力」里关联这两段对话。60个名额标成「已决定」，再借20套材料标成「待验证」。交接稿里都能看到，点一下出处就能回到当时那句话。
+
+[![蓝染课的交接稿，把已决定的60个名额与待核实的20套材料分开](docs/images/decisions-zh.png)](docs/images/decisions-zh.png)
+
+自己写东西时，我想把反复改过的写作要求留给下一次。项目交给同事时，我希望对方能看到我们试过哪些办法，又为什么放弃。
+
+有工作目录的对话会自动按项目归类，网页对话和文档也能手动关联。每条记忆都能追溯到原文。
+
+| 留下什么 | 下次怎么用 |
+| --- | --- |
+| 项目事实与经验规则 | Agent可以提交建议。你确认后，接入MCP的不同Agent能按项目读取同一份记忆。 |
+| 操作步骤 | 把验证过的做法保存为本机Skill文件，预览后自行安装。 |
+| 项目进度 | 在交接稿里分清已决定、已验证、待验证和下一步，每一条都能查到原文。 |
+
+原话变了，或你用新决定替代了旧决定，旧摘要就退出项目记忆的查询结果。原来的讨论仍然可以查。
 
 <details>
-<summary>只想带几条消息，或换个网页继续聊？</summary>
+<summary>看一个开发项目怎样从三个Agent的对话里整理出交接稿</summary>
 
-- **自选消息**　在「续聊稿」里勾选需要的消息，编辑预览，再复制到任意AI。
-- **填入网页**　「导入会话」通过已配对的扩展把整段问答填入网页，不沿用续聊稿的选区。你决定是否发送，网站在填入时就可能读到内容。
-
-[![自选部分问答写成可编辑的续聊稿](docs/images/draft-zh.png)](docs/images/draft-zh.png)
+[![从Antigravity、Codex和Hermes的原文生成带出处的Atlas交接稿](docs/images/project-zh.png)](docs/images/project-zh.png)
 
 </details>
 
-### 项目记忆
+[查看已确认的记忆](docs/images/kept-zh.png) · [项目接力指南](docs/guide.zh-CN.md#项目接力) · [本机语义检索与测试结果](docs/local-memory-search.md)
 
-个人研究笔记、团队决策和操作经验都能按项目整理。带工作目录的会话自动归到对应项目，网页讨论和文档可以手动关联。每条摘要都能追溯到原对话。
+<a name="跨平台搜索"></a>
 
-[![把来自多个Agent的原文整理为带出处的交接稿](docs/images/project-zh.png)](docs/images/project-zh.png)
+## 以前聊过的几百条记录，也能搬进来
 
-| 留下什么 | 以后怎么用 |
-| --- | --- |
-| 项目事实、经验规则 | 核对出处后存入项目记忆。接入的Agent可查询同一份摘要。 |
-| 操作步骤 | 把验证过的做法保存为本机Skill文件，预览后自行安装。 |
-| 已决定、已验证、待验证、下一步 | 生成带出处的交接稿，让同事看清哪些已有结论，哪些还得查。旧决定被替代后，仍能在历史里查看。 |
+忘了是在哪个AI问的？记得半句原话就能搜。要是只记得文件名，在「附件」里点「查看原文」，就能读到当时发文件前后的讨论。换了账号，存到本机的内容依然可以离线查看。
 
-[项目接力指南](docs/guide.zh-CN.md#项目接力) · [本机语义检索与测试结果](docs/local-memory-search.md)
+把ChatGPT、Claude、DeepSeek的导出包，或Google Takeout里的Gemini活动记录拖进「导入到记忆坞」。Markdown和纯文本笔记也可以一起收进来。[支持的格式](docs/guide.zh-CN.md#导入文件)
+
+记忆坞会自动同步支持的本机工具里新增或有变动的对话。要收录网页对话，配对Chrome或Edge扩展，打开对应页面。扩展只能收录页面上能读取的消息。
+
+<details>
+<summary>查看附件列表和原文定位</summary>
+
+[![在附件列表中搜索route-test.txt](docs/images/attachment-zh.png)](docs/images/attachment-zh.png)
+
+[![阅读器定位到原对话中的第3条消息](docs/images/source-zh.png)](docs/images/source-zh.png)
+
+</details>
+
+可以按平台或收藏筛选，用标签整理，按 `⌘ F` 或 `Ctrl+F` 在长对话里查找。阅读器支持专注阅读、记住阅读位置、离线公式排版和导出Markdown。附件搜索只查文件信息，不读取图片文字或PDF正文。
+
+<a name="为什么选择记忆坞"></a>
+
+## 为什么做记忆坞
+
+我喜欢把一家AI的答案拿给另一家看，问一句「你觉得哪里有问题？」结果开了好几个AI，来回传话、找原文、补背景的活，全落在了我自己身上。
+
+AI厂商之间的竞争越激烈，对我们越有利。今天这家好用就用这家，明天另一家出了更好的模型，随时可以换。我希望写过的东西、做过的决定、好不容易摸索出来的办法，都留在自己手里。
+
+**唯一不想跟着反复重来的，是自己过去花掉的时间。**
+
+## 快速开始
+
+| 平台 | 下载v0.0.16 | 其他格式 |
+| --- | --- | --- |
+| macOS 14+ · Apple芯片 | [应用ZIP · 6.47 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-macos-arm64.dmg) |
+| Windows x64 | [安装包 · 7.64 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64-setup.exe) | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64.exe) · [便携ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64.zip) |
+| Chrome / Edge 116+ | [浏览器扩展](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-browser-extension.zip) | [安装与配对](docs/guide.zh-CN.md#浏览器扩展) |
+
+上表列的是下载大小。Mac版采用临时签名，未经Apple公证，Windows版未签名。打开前请按[安装指南](docs/guide.zh-CN.md#安装桌面应用)核对[SHA-256](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/SHA256SUMS.txt)。
+
+1. **打开桌面端。** 首次启动会自动同步支持的本机历史。在「本地同步」里可以逐个开关来源。如果只想看示例，请使用没有个人历史的独立系统账号。
+2. **按需配对浏览器扩展。** 解压扩展，在浏览器的扩展管理页开启开发者模式，加载解压后的目录。在桌面端「数据与设置 → 配对与安全」生成6位配对码，填到扩展侧栏。打开网页对话，回复结束后扩展就会收录页面上可读的消息。
+3. **找回原文。** 按 `⌘ K` 或 `Ctrl+K` 搜一句话或一个文件名。打开结果，点「导入与续聊」就能选择下一个AI。
+
+**用示例试一次。** 打开[5段示例对话](docs/examples/everyday-zh.json)，点GitHub文件页的 **Download raw file**。把JSON拖进「导入到记忆坞」，[搜「蓝染」](docs/images/found-zh.png)，就能同时找到ChatGPT里的报名通知和Claude里的候补安排。[跟着示例操作](docs/guide.zh-CN.md#试用日常对话)
+
+<details>
+<summary>查看本机同步和文件导入界面</summary>
+
+[![从桌面端选择本机来源或导入平台导出包](docs/images/archive-zh.png)](docs/images/archive-zh.png)
+
+</details>
 
 ## 支持的平台
 
@@ -193,6 +240,8 @@ Codex、Claude Code、Gemini CLI、Cursor、OpenCode、DeepSeek Harness、Hermes
 
 ## 技术实现
 
+我希望记忆坞能一直开着，想查一句话时随手就能查。桌面端用Go和Viva，Mac版ZIP为6.47 MiB，Windows安装包为7.64 MiB。全文检索在本机运行，不用先下载模型。
+
 **内存占用。** 在一台Mac上测试v0.0.13时，本地归档中有252段对话、11,852条消息和206条附件记录。用系统进程接口采样21次，物理内存占用的中位数约为111 MiB。这个数字只反映当时的负载。
 
 | 组件 | 实现与取舍 |
@@ -226,6 +275,10 @@ packages/desktop/dist/MemoDock
 [备份与恢复](docs/guide.zh-CN.md#备份与恢复) · [版本记录](CHANGELOG.md) · [报告安全问题](SECURITY.md) · [反馈问题](https://github.com/Evvvvvvvan/MemoDock/issues)
 
 ## 社区与许可证
+
+**微信交流群** · [打开腾讯文档，用微信扫码进群](https://docs.qq.com/doc/DUFpJcFBHdWNkVm9G)
+
+想把哪段对话从哪个工具搬到哪里？[告诉我你用的两个客户端和卡住的那一步](https://github.com/Evvvvvvvan/MemoDock/issues)。请用虚构示例复现，别贴私人聊天记录。
 
 **社区友链** · [LINUX DO](https://linux.do/)
 

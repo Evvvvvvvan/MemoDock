@@ -3,17 +3,26 @@
 </h1>
 
 <p align="center">
-  <strong>One local archive for AI chats, native session transfers and long-term agent memory.</strong>
+  <strong>Can my chats and memories come with me when I switch AIs?</strong>
 </p>
 
+I’ve asked one AI 30 questions. I’d like to ask a different one my 31st.
+
+> How much would the second option we settled on cost?
+
+One line should do it. **Except we chose that option in a different app.**
+
+I built **MemoDock** to keep my chats on my computer. I can [take a few messages](#pick-up-where-you-left-off) or [move a whole thread](#move-a-whole-conversation-into-another-client) into another client. Connected agents can [share the project decisions I’ve confirmed](#why-we-made-that-choice).
+
 <p align="center">
-  <sub><strong>15</strong> AI sites · <strong>12</strong> local sources · <strong>11</strong> import targets · <strong>10</strong> MCP tools</sub>
+  <strong>Free and open source</strong> · Archive and search locally without an account or API key
 </p>
 
 <p align="center">
   <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="Download macOS ZIP, 6.47 MiB"></a>
   <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="Download Windows installer, 7.64 MiB"></a>
   <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="Download Chrome and Edge extension, 0.33 MiB"></a>
+  <a href="https://docs.qq.com/doc/DUFpJcFBHdWNkVm9G" title="Join the MemoDock WeChat group. View the QR code in Tencent Docs."><img src="docs/readme/wechat-en.svg" width="156" height="46" alt="Join the MemoDock WeChat group. View the QR code in Tencent Docs."></a>
 </p>
 
 <p align="center">
@@ -32,65 +41,40 @@
   <sub>Full size &nbsp; <a href="docs/images/handoff-en.png">Transfer</a> · <a href="docs/images/source-en.png">Source</a> · <a href="docs/images/web-import-en.png">Web drafts</a> · <a href="docs/images/project-en.png">Handoff</a> · <a href="docs/images/memory-en.png">Memory</a></sub>
 </p>
 
-## Why MemoDock
+<a name="core-features"></a>
 
-**Search across accounts and providers.** Find a phrase from ChatGPT, Claude or DeepSeek alongside local agent sessions. Even a filename can take you back to the message it came with. Your saved archive stays available offline when you switch accounts.
+## Pick up where you left off
 
-**Move the conversation into another client’s history.** In a Mac test, we moved an Antigravity conversation into Codex. All 32 messages across four turns matched after reopening. When the conversation continued, MemoDock synced only the two new messages.
+Say I spent the afternoon working out two plans for a workshop in ChatGPT. Now I want Claude to check the budget. The price quote is in the first exchange. The plan we picked is in the last one. Claude can skip the dozen drafts in between.
 
-**Give agents a shared record of decisions.** Save what you and your team have learned with links to the original messages. You review proposed memories. When a source changes or a decision is superseded, the old summary drops out of project memory results.
-
-**A small desktop app built with Go and Viva.** The full-text indexer and MCP server come built in. The Mac ZIP is 6.47 MiB. Archiving and full-text search work without a MemoDock account, API key or model.
-
-## Quick start
-
-| Platform | Download v0.0.16 | Other options |
-| --- | --- | --- |
-| macOS 14+ · Apple silicon | [App ZIP · 6.47 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-macos-arm64.dmg) |
-| Windows x64 | [Installer · 7.64 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64-setup.exe) | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64.zip) |
-| Chrome or Edge 116+ | [Browser extension](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-browser-extension.zip) | [Install and pair](docs/guide.md#browser-extension) |
-
-Sizes refer to downloads. The Mac app has an ad hoc signature and no Apple notarization. Windows executables are unsigned. [Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/SHA256SUMS.txt) before opening it.
-
-1. **Launch the desktop app.** MemoDock syncs supported local histories on first launch. Adjust individual sources under **Local sync**. If you only use local tools, you can start searching now.
-2. **Connect web chats.** Unzip the extension, enable developer mode in your browser’s extension manager and choose **Load unpacked**. Enter the six-digit code from the app’s pairing settings in the extension side panel. The extension saves the visible conversation when a reply finishes.
-3. **Find a message.** Press `⌘ K` or `Ctrl+K` and type a phrase or filename. Open a result and select **Import &amp; continue** to choose a destination.
-
-For older chats, drop a ChatGPT, Claude or DeepSeek export or Google Takeout’s Gemini activity onto the import page. [Supported files](docs/guide.md#import-files)
+I pick the quote and the final plan in MemoDock, add my question and paste the draft into Claude. Now “the second option” makes sense.
 
 <details>
-<summary>View local sync and file import</summary>
+<summary>Choose exactly which messages to include</summary>
 
-[![Choose local sources or import archive files in the desktop app](docs/images/archive-en.png)](docs/images/archive-en.png)
+Open the conversation and choose **Import &amp; continue → Handoff draft → Custom**. Clear the selection, pick your messages, edit the preview and choose **Copy draft**.
+
+[![Select messages and edit the draft before copying it](docs/images/draft-en.png)](docs/images/draft-en.png)
 
 </details>
 
-## Core features
-
-### Search across providers
-
-Search chats, notes and attachment names together. Filter by source or star, then use `⌘ F` or `Ctrl+F` inside a long thread. In the attachment list, look up a filename, file type or conversation title and jump to the original exchange.
-
-<details>
-<summary>View the attachment and its source message</summary>
-
-[![Search for route-test.txt in Attachments](docs/images/attachment-en.png)](docs/images/attachment-en.png)
-
-[![The reader highlights message three in the original conversation](docs/images/source-en.png)](docs/images/source-en.png)
-
-</details>
-
-- **Reading and organization** — Tags, stars, focus mode, saved reading positions, offline math rendering and Markdown export.
-- **Personal notes** — Import Markdown and plain text alongside web chats and local sessions. Attachment search uses file metadata and excludes text inside images and PDFs.
+To put the **whole exchange** into a web chat, switch to **Import chat** and select a web destination. The paired extension fills the composer with the full text, regardless of your draft selection. You choose whether to send it. The site may read the text as soon as it appears. [See a web handoff](docs/images/web-import-en.png)
 
 <a name="from-antigravity-to-codex"></a>
+<a name="native-session-transfer"></a>
 
-### Native session transfer
+## Move a whole conversation into another client
 
-Choose **Import &amp; continue → Import chat**, select a client and check the folder and text. MemoDock writes the user and assistant messages in the destination’s format. Depending on the client, open the session directly, resume by ID or look it up by title.
+Halfway through building MemoDock, I ran out of quota in Antigravity and switched to Codex. The code was in the same folder. The reasons we’d ruled out a few approaches, and what we meant to try next, were still in the other chat.
+
+I used MemoDock to import that conversation into Codex. **When I reopened Codex, the thread was right there in its history.** On my Mac, all 32 messages across four turns matched. I kept going for one more turn, and MemoDock synced just the two new messages.
+
+MemoDock writes conversations in the native formats of 11 local clients. Depending on the client, you can open the session directly, find it by title or resume by ID.
 
 <details>
 <summary>See both sides of a transfer to Hermes</summary>
+
+Choose **Import &amp; continue → Import chat**, select a client and check the folder and text. MemoDock reads back the saved Codex history to verify the import. Reimporting the same conversation can reuse the thread if the folder and masked text still match.
 
 **Confirm the import in MemoDock.**
 
@@ -102,33 +86,92 @@ Choose **Import &amp; continue → Import chat**, select a client and check the 
 
 </details>
 
-**MemoDock reads back the saved Codex history to verify the import.** Reimporting the same conversation can reuse the thread if the folder and masked text still match.
+**Back up the destination’s history before importing.** Only user and assistant messages move. Attachments, tool calls, code changes and permissions stay behind. The client version, account and workspace can affect how you resume. [Client requirements](docs/guide.md#import-chat) · [Try it with the Atlas sample](docs/guide.md#try-atlas)
 
-Only the conversation text moves. Attachments, tool calls, file changes and permissions stay behind. Back up the target client before writing to its history. Version, account and workspace can affect how you resume. [Client requirements](docs/guide.md#import-chat)
+<a name="project-memory"></a>
 
-<details>
-<summary>Take selected messages or continue on a website</summary>
+## Why we made that choice
 
-- **Handoff draft** lets you select messages, edit the preview and paste it into another AI.
-- **Import chat** asks the paired extension to fill in the full exchange, regardless of draft selections. You decide when to send. The site may read the text as soon as it appears.
+After a dozen revisions, I’ll remember to save the final draft. Will I remember why we cut a paragraph in version three or changed direction in version five?
 
-[![Choose excerpts for an editable handoff](docs/images/draft-en.png)](docs/images/draft-en.png)
+In the [indigo workshop example](docs/guide.md#try-five-everyday-chats), the invitation is in ChatGPT and the waiting list discussion is in Claude. The room seats 80. Why did we open only 60 places?
 
-</details>
+**We had 60 kits.** We were still waiting to hear if we could borrow 20 more. The next AI helping me with the invitation needs to know that, too.
 
-### Project memory
+Link both chats to the workshop project. Mark the 60 places as a decision and the extra 20 kits as **To verify**. The handoff shows both, with links back to the messages that explain them.
 
-Organize research notes, team decisions and procedures by project. Conversations with a working directory are grouped automatically. Link web chats and documents manually. Each summary points back to its source.
+[![A handoff keeps the 60 confirmed places separate from the 20 kits still to be verified](docs/images/decisions-en.png)](docs/images/decisions-en.png)
 
-[![Select source messages from several agents for a handoff with references](docs/images/project-en.png)](docs/images/project-en.png)
+When I write, I want the next AI to remember the edits I keep making. When a colleague takes over a project, I want them to know what we tried and why we dropped it. MemoDock groups local sessions by working directory. Link web chats and documents by hand. Each memory points back to its source.
 
 | What to keep | How to reuse it |
 | --- | --- |
-| Facts and rules | Check the source and confirm the entry. Connected agents can query the same summary. |
-| Procedures | Preview a workflow you have tested and save it as a local skill file for manual installation. |
-| Decisions, verified results, open checks and next steps | Share a handoff that distinguishes settled questions from outstanding work. Superseded decisions remain available in history. |
+| Project facts and working rules | Agents can suggest a memory. Once you confirm it, other agents connected over MCP can read the same entry for that project. |
+| Procedures | Preview a workflow you’ve tested and save it as a local skill file for manual installation. |
+| Project status | Hand off decisions, verified results, open questions and next steps, each linked to its source. |
 
-[Project handoff guide](docs/guide.md#project-handoff) · [Local semantic search and evaluation in Chinese](docs/local-memory-search.md)
+If the source changes or a new decision replaces an old one, the old summary drops out of project memory results. You can still find the original discussion.
+
+<details>
+<summary>See a software project handoff built from three agents’ conversations</summary>
+
+[![An Atlas handoff with sources from Antigravity, Codex and Hermes](docs/images/project-en.png)](docs/images/project-en.png)
+
+</details>
+
+[See the confirmed memories](docs/images/kept-en.png) · [Project handoff guide](docs/guide.md#project-handoff) · [Local semantic search and evaluation in Chinese](docs/local-memory-search.md)
+
+<a name="search-across-providers"></a>
+
+## Bring your old conversations with you
+
+Can’t remember which AI you asked? Search for a few words you remember. If all you have is a filename, find it in **Attachments** and choose **Source** to see the conversation around it. Your saved chats stay readable offline when you switch accounts.
+
+Drop a ChatGPT, Claude or DeepSeek export or Google Takeout’s Gemini activity into **Import to MemoDock**. Bring Markdown and plain text notes along, too. [Supported files](docs/guide.md#import-files)
+
+The desktop app syncs changes from supported local tools. Pair the Chrome or Edge extension and open a web conversation to save the messages it can read on that page.
+
+<details>
+<summary>View the attachment and its source message</summary>
+
+[![Search for route-test.txt in Attachments](docs/images/attachment-en.png)](docs/images/attachment-en.png)
+
+[![The reader highlights message three in the original conversation](docs/images/source-en.png)](docs/images/source-en.png)
+
+</details>
+
+Filter by provider or star, organize chats with tags, and press `⌘ F` or `Ctrl+F` to find text in a long thread. The reader remembers your place and supports focus mode, offline math rendering and Markdown export. Attachment search uses file metadata and excludes text inside images and PDFs.
+
+## Why MemoDock
+
+I like taking an answer from one AI and asking another, “What did we miss?” With three chats open, I was the one digging up old quotes and explaining the project all over again.
+
+I like seeing AI companies compete. I can use whichever tool works best today and change my mind tomorrow. My drafts, my decisions and the lessons I learned along the way should stay with me.
+
+**I’m happy to switch tools. I don’t want to spend those hours twice.**
+
+## Quick start
+
+| Platform | Download v0.0.16 | Other options |
+| --- | --- | --- |
+| macOS 14+ · Apple silicon | [App ZIP · 6.47 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-macos-arm64.dmg) |
+| Windows x64 | [Installer · 7.64 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64-setup.exe) | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-windows-x64.zip) |
+| Chrome or Edge 116+ | [Browser extension](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/MemoDock-0.0.16-browser-extension.zip) | [Install and pair](docs/guide.md#browser-extension) |
+
+Sizes refer to downloads. The Mac app has an ad hoc signature and no Apple notarization. Windows executables are unsigned. [Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.16/SHA256SUMS.txt) before opening it.
+
+1. **Launch the desktop app.** MemoDock syncs supported local histories on first launch. Adjust individual sources under **Local sync**. To try only the samples, use a separate computer account with no personal history.
+2. **Pair the extension if you use web chats.** Unzip the extension, enable developer mode in your browser’s extension manager and choose **Load unpacked**. Enter the six-digit code from the app’s pairing settings in the extension side panel. The extension saves the visible conversation when a reply finishes.
+3. **Find a message.** Press `⌘ K` or `Ctrl+K` and type a phrase or filename. Open a result and select **Import &amp; continue** to choose a destination.
+
+**Try the sample.** Open [five sample chats](docs/examples/everyday-en.json) on GitHub and choose **Download raw file**. Drop the JSON into **Import to MemoDock** and [search for `indigo`](docs/images/found-en.png). You’ll find the ChatGPT invitation and the Claude waiting list discussion together. [Walk through the example](docs/guide.md#try-five-everyday-chats)
+
+<details>
+<summary>View local sync and file import</summary>
+
+[![Choose local sources or import archive files in the desktop app](docs/images/archive-en.png)](docs/images/archive-en.png)
+
+</details>
 
 ## Supported platforms
 
@@ -193,6 +236,8 @@ The built-in MCP server offers [10 tools](docs/mcp.md#tools). Select a client in
 
 ## Under the hood
 
+I wanted to leave MemoDock running while I worked and look things up as I went. The Go and Viva desktop app comes in a 6.47 MiB ZIP for Mac or a 7.64 MiB installer for Windows. Full-text search runs locally without a model download.
+
 **Memory use on one Mac.** The v0.0.13 archive held 252 conversations, 11,852 messages and 206 attachment records. Over 21 readings from the OS process API, the median physical memory footprint was about 111 MiB for that workload.
 
 | Component | Implementation |
@@ -226,6 +271,10 @@ MemoDock stores its archive in `.memodock` under your home directory by default.
 [Back up and restore](docs/guide.md#backup-and-restore) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Report an issue](https://github.com/Evvvvvvvan/MemoDock/issues)
 
 ## Community and license
+
+**WeChat group** · [Open the QR code in Tencent Docs](https://docs.qq.com/doc/DUFpJcFBHdWNkVm9G) and scan it with WeChat to join.
+
+Which two tools are you trying to connect? [Tell me where you got stuck](https://github.com/Evvvvvvvan/MemoDock/issues). Please use a made-up example and keep your private conversations out of the report.
 
 **Developer community** · [LINUX DO](https://linux.do/)
 

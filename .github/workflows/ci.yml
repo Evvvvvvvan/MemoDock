@@ -14,19 +14,29 @@ jobs:
     timeout-minutes: 20
     outputs:
       tag: ${{ steps.release.outputs.tag }}
+      skip_publish: ${{ steps.release.outputs.skip_publish }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '0' || '1' }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: packages/desktop/viva/go.mod
           cache-dependency-path: packages/desktop/viva/go.sum
       - name: Check version, download links and release notes
         id: release
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
           tag=$(python3 -B scripts/release.py check)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # 仅改首页、配图或本工作流时仍跑双端测试，按整次推送的差异决定是否跳过发包。
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]] &&
+             git diff --quiet "$BEFORE" "$GITHUB_SHA" -- . ':(exclude)README.md' ':(exclude)README.zh-CN.md' \
+               ':(exclude)docs/readme/' ':(exclude).github/workflows/ci.yml'; then
+            echo "skip_publish=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Package, mount and verify the Mac disk image
         run: /usr/bin/python3 -B packages/desktop/build-mac.py release
       - name: Launch the Mac app and verify Atlas and Stdio
@@ -190,7 +200,7 @@ jobs:
           retention-days: 7
 
   publish:
-    if: github.ref == 'refs/heads/main' && github.repository == 'Evvvvvvvan/MemoDock' && github.event.repository.id == 1501914848 && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.repository == 'Evvvvvvvan/MemoDock' && github.event.repository.id == 1501914848 && github.event_name != 'pull_request' && needs.desktop.outputs.skip_publish != 'true'
     needs: [desktop, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10

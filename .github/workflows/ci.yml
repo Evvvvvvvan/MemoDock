@@ -46,7 +46,7 @@ jobs:
         working-directory: packages/desktop/viva
         run: |
           go vet ./...
-          go test -race -count=1 ./...
+          MEMODOCK_TEST_APP="$GITHUB_WORKSPACE/packages/desktop/release/viva/mac-arm64/MemoDock.app/Contents/MacOS/MemoDock" go test -race -count=1 ./...
           go test -tags vivahead -count=1 -run '^TestHandoffScreens$' .
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -156,7 +156,7 @@ jobs:
             'TestReaderReloadErrors', 'TestRelayDraftRecovery', 'TestRelayDetachDuringSync',
             'TestUpdateSettings', 'TestUpdateRestartGuard', 'TestWindowsEmbeddedResources', 'TestWindowsMathJSRT', 'TestWindowsMathUntrustedScript',
             'TestOfflineMathLayout', 'TestReaderFormulaBoundaries', 'TestReaderFormulaAndLinks',
-            'TestDesktopLanguage', 'TestArchiveLayoutFile', 'TestArchivePreview',
+            'TestDesktopLanguage', 'TestArchiveLayoutFile', 'TestArchiveLayout', 'TestArchivePreview', 'TestDataDirectoryAfterLayout',
             'TestSyncKeepsEditedDraft', 'TestDraftChangesNeedReview', 'TestReopenTransfer', 'TestResumeDestination', 'TestLocalSessionLinks',
             'TestTransferScope', 'TestCommandResultNavigation', 'TestCommandPreview',
             'TestDraftSyncAndSourceJump', 'TestDraftSyncOptionsOnly', 'TestHandoffNavigation',
@@ -183,6 +183,7 @@ jobs:
             throw "Unexpected Codex binary"
           }
           $env:MEMODOCK_TEST_CODEX_EXE = $cli
+          $env:MEMODOCK_TEST_APP = (Resolve-Path "Preview build/MemoDock/MemoDock.exe").Path
           $test = Resolve-Path ./tests-bin/backend.test.exe
           Set-Location packages/desktop/viva/backend
           $cases = @(
@@ -194,6 +195,8 @@ jobs:
             'TestDraftMasksBeforeClipping', 'TestDraftLanguagePreservesConversation', 'TestProjectHandoffLanguage',
             'TestNativeImport', 'TestNativeImportStores', 'TestNativeImportClientHistory', 'TestNativeImportTransaction', 'TestClaudeDesktopImport',
             'TestNativeAntigravity', 'TestWebHandoff',
+            'TestPiNativeSession', 'TestPiHistory', 'TestTraeCapture', 'TestTraePackagedHook', 'TestTraeHistory',
+            'TestWorkBuddyTitleRecovery', 'TestZCodeSplitHistory',
             'TestHermesHistory', 'TestHermesImport', 'TestHermesProfileOwner', 'TestHermesIndexCompatibility', 'TestHermesImportRollback'
           )
           $pattern = '^(TestWindows.*|TestDSHTransfer.*|' + ($cases -join '|') + ')$'

@@ -39,6 +39,8 @@
 | [qwen_work](platforms/qwen_work.png) | [千问办公](https://www.qwenwork.cn/) | [原文件](https://img.alicdn.com/imgextra/i3/O1CN01sMKDxc1tfzpFpRuzW_!!6000000005930-2-tps-48-48.png) | 原文件 |
 | [workbuddy](platforms/workbuddy.svg) | [WorkBuddy](https://www.workbuddy.cn/) | [原文件](https://assets.workbuddy.cn/web/workbuddy/1ef47e109a5c2259c35d9a5de476f872b254f603/assets/logo.svg) | 原文件 |
 | [yuanbao](platforms/yuanbao.png) | [腾讯元宝](https://yuanbao.tencent.com/) | [原文件](https://static.yuanbao.tencent.com/m/yuanbao-web/favicon_new@32.png) | 原文件 |
+| [pi](platforms/pi.svg) | [Pi CLI](https://pi.dev/) | [原文件](https://pi.dev/favicon.svg) |
+| [trae_cn](platforms/trae_cn.png) | [Trae CN](https://www.trae.cn/) | [原文件](https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae_website_prod_cn/favicon.png) |
 | [zcode](platforms/zcode.png) | [ZCode](https://zcode.z.ai/) | [原文件](https://zcode.z.ai/favicon-192x192.png?v=20260707-transparent) | 原文件 |
 
 各产品图形用于识别来源。厂商可能更新图标或变更地址。维护时对照相应产品页面或本机应用版本核实，并复查浅色、深色和小尺寸显示。公开分发前需另行核对各厂商的图标使用要求。

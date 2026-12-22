@@ -1,3 +1,39 @@
+## MemoDock 0.0.18
+
+**[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-windows-x64.exe)**
+
+[Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-macos-arm64.dmg) · [Windows installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/SHA256SUMS.txt)
+
+Pi CLI sessions now appear in Local agents. Sync the active branch, import a JSONL file, or send a chat to Pi and copy its resume command. Subsequent turns are added to the same archive. Web apps and local agents have separate lists in the desktop app and browser extension.
+
+- **Trae CN** is detected on this computer. Import a Markdown export or opt into local hooks for new prompts and final replies. MemoDock leaves the protected history database alone. To continue in Trae CN, copy the draft, open the app and paste it.
+- **ZCode** can read sessions stored across three tables. Sync again to retry databases previously marked empty.
+- **WorkBuddy** titles skip system reminders. Sync repairs old automatic titles and keeps the original messages.
+- **Windows** opens the local data folder after the settings page finishes drawing, avoiding a crash when Explorer starts.
+
+[Browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-browser-extension.zip) · Update the unpacked extension separately to 1.2.5 for grouped filters.
+
+**Updating from 0.0.2–0.0.17?** Choose **Settings &amp; data → General → Check for updates**. Version 0.0.1 needs a manual install. [Updates and rollback](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.18/docs/guide.md#update-memodock)
+
+The Windows executables are unsigned. The Mac app has an ad hoc signature and no Apple notarization. If macOS only warns about an unverified developer, verify the source and checksum first. If you trust this copy, try opening the app, then choose **System Settings → Privacy &amp; Security → Open Anyway** for MemoDock. Stop if the checksum differs or macOS reports damage or malware. [Apple’s instructions](https://support.apple.com/en-us/102445)
+
+**[Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-macos-arm64.zip) · [Windows单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-windows-x64.exe)**
+
+[Mac版DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-macos-arm64.dmg) · [Windows安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-windows-x64-setup.exe) · [Windows便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/SHA256SUMS.txt)
+
+现在可以在「本地Agent」找到Pi CLI。同步当前分支、导入JSONL，或把另一段对话写进Pi，复制命令就能接着聊。下一次同步会把新消息追加到同一份归档。桌面端和浏览器扩展都把本地Agent与网页AI分开了。
+
+- **Trae CN** 支持本机检测和Markdown历史导入。开启可选的本机钩子后，能收录新提问和最终回复。记忆坞不会读取受保护的历史库。续聊时复制草稿、打开应用，再自行粘贴。
+- **ZCode** 支持会话、消息、正文分表存储的版本。曾显示0条的数据库会在下次同步时重读。
+- **WorkBuddy** 标题跳过系统提示。同步会修复旧的自动标题，原文保留。
+- **Windows** 在设置页面绘制结束后再打开本地数据目录，避免唤起资源管理器时闪退。
+
+[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-browser-extension.zip) · 扩展需单独更新至1.2.5，才能使用分组筛选。
+
+**从0.0.2至0.0.17升级**，打开「数据与设置 → 常规」，点「检查更新」。0.0.1需要手动安装。[升级与回退说明](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.18/docs/guide.zh-CN.md#在应用内升级)
+
+Windows程序未签名。Mac版采用临时签名，未经Apple公证。如果Mac只提示“无法验证开发者”，先核对下载来源和校验值。确认信任后，尝试打开一次记忆坞，再到「系统设置 → 隐私与安全性」找到MemoDock，点「仍要打开」。校验值不符、应用已损坏或系统提示有害时，请停止打开。[Apple官方说明](https://support.apple.com/zh-cn/102445)
+
 ## MemoDock 0.0.17
 
 **[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-windows-x64.exe)**

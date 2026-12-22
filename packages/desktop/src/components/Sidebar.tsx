@@ -191,7 +191,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         <details className="nav-section" open>
           <summary className="nav-section-header">
-            <span>本地来源</span>
+            <span>本地Agent</span>
             <ChevronDown size={12} />
           </summary>
           {activeAgents.map(renderPlatformItem)}

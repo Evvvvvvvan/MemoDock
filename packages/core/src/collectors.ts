@@ -6,6 +6,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import zlib from 'node:zlib';
 import { MemoDockStore } from './db.js';
+import { makeStableId } from './stable-id.js';
+import { workBuddyTitle } from './workbuddy.js';
 import {
   AttachmentInput,
   AgentSyncItem,
@@ -29,6 +31,8 @@ export interface CollectorRoots {
   workbuddyDir?: string;
   zcodeDbPath?: string;
   hermesDbPath?: string;
+  piSessionsDir?: string;
+  traeCnDir?: string;
   qwenWorkDir?: string;
   qwenWorkDirs?: string[];
   grokBotDir?: string;
@@ -46,6 +50,8 @@ export const ALL_LOCAL_AGENTS: readonly LocalAgentId[] = [
   'zcode',
   'qwen_work',
   'hermes',
+  'pi',
+  'trae_cn',
   'grok_bot',
 ];
 
@@ -81,24 +87,20 @@ function defaultHermesDb(home: string): string {
   return path.join(root, 'state.db');
 }
 
-function defaultCursorStorageDir(home: string): string {
-  if (process.platform === 'darwin') {
-    return path.join(home, 'Library', 'Application Support', 'Cursor', 'User', 'workspaceStorage');
-  }
-  if (process.platform === 'win32') {
-    return path.join(
-      process.env.APPDATA || path.join(home, 'AppData', 'Roaming'),
-      'Cursor',
-      'User',
-      'workspaceStorage'
-    );
-  }
-  return path.join(
-    process.env.XDG_CONFIG_HOME || path.join(home, '.config'),
-    'Cursor',
-    'User',
-    'workspaceStorage'
-  );
+function appSupportDir(home: string): string {
+  if (process.platform === 'darwin') return path.join(home, 'Library', 'Application Support');
+  if (process.platform === 'win32') return process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
+  return process.env.XDG_CONFIG_HOME || path.join(home, '.config');
+}
+
+function traeInstalled(home: string): boolean {
+  if (fs.existsSync(path.join(home, '.trae-cn'))) return true;
+  if (process.platform === 'darwin' && (fs.existsSync('/Applications/Trae CN.app') ||
+      fs.existsSync(path.join(home, 'Applications', 'Trae CN.app')))) return true;
+  if (process.platform === 'win32' && process.env.LOCALAPPDATA &&
+      fs.existsSync(path.join(process.env.LOCALAPPDATA, 'Programs', 'Trae CN', 'Trae CN.exe'))) return true;
+  return ['Trae CN', 'TRAE SOLO CN'].some(name =>
+    fs.existsSync(path.join(appSupportDir(home), name, 'ModularData', 'ai-agent', 'database.db')));
 }
 
 interface ResolvedCollectorRoots {
@@ -112,8 +114,160 @@ interface ResolvedCollectorRoots {
   workbuddyDir: string;
   zcodeDbPath: string;
   hermesDbPath: string;
+  piSessionsDir: string;
+  traeCnDir: string;
   qwenWorkDirs: string[];
   grokBotDir: string;
+}
+
+function piSessionsDir(home: string): string {
+  const absolute = (p: string | undefined) => {
+    if (p?.startsWith('~/') || p?.startsWith('~\\')) return path.join(home, p.slice(2));
+    return p && path.isAbsolute(p) ? path.normalize(p) : '';
+  };
+  const dir = absolute(process.env.PI_CODING_AGENT_DIR) || path.join(home, '.pi', 'agent');
+  const override = absolute(process.env.PI_CODING_AGENT_SESSION_DIR);
+  if (override) return override;
+  const settings = path.join(dir, 'settings.json');
+  if (fs.existsSync(settings)) {
+    try {
+      const cfg = JSON.parse(fs.readFileSync(settings, 'utf-8'));
+      const store = absolute(cfg.sessionDir);
+      if (store) return store;
+    } catch {
+      // 无法解析配置时沿用Pi默认目录，不修改原文件。
+    }
+  }
+  return path.join(dir, 'sessions');
+}
+
+type AgentEntry = Record<string, unknown>;
+
+function parseAgentFile(filePath: string, platform: 'pi' | 'trae_cn'): UpsertConversationInput | null {
+  const stat = fs.statSync(filePath);
+  const raw = fs.readFileSync(filePath, 'utf-8');
+  const messages: MessageInput[] = [];
+  let externalId = path.basename(filePath, '.jsonl');
+  let title = '';
+  let model = '';
+  let workspaceCwd = '';
+  let createdAt: string | undefined;
+  if (platform === 'trae_cn' && /\.md$/i.test(filePath)) {
+    const text = raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trim();
+    if (!text || text.includes('\0')) throw new Error('请检查Trae CN导出文件');
+    externalId = 'trae-md-' + createHash('sha256').update(text).digest('hex');
+    const start = /^\s*(?:#{1,6}\s+|\*\*|\[)?(user|you|human|用户|我|提问|assistant|ai|trae(?: cn| ai)?|builder|solo|智能助手|助手|回答)(?:\*\*|\])?\s*(?:[:：]\s*(?:\*\*\s*)?(.*))?$/i;
+    let role: 'user' | 'assistant' | undefined;
+    let fence = '';
+    let body: string[] = [];
+    const flush = () => {
+      const content = body.join('\n').trim();
+      if (role && content) messages.push({ externalId: String(messages.length), role, content });
+      body = [];
+    };
+    for (const line of text.split('\n')) {
+      const marker = line.trim();
+      if (fence) {
+        body.push(line);
+        if (marker.startsWith(fence) && marker.split(fence[0]).join('') === '') fence = '';
+        continue;
+      }
+      fence = /^(?:`{3,}|~{3,})/.exec(marker)?.[0] || '';
+      const match = start.exec(line);
+      if (match) {
+        flush();
+        role = /^(user|you|human|用户|我|提问)$/i.test(match[1]) ? 'user' : 'assistant';
+        if (match[2]) body.push(match[2]);
+      } else {
+        if (!role && !title && marker.startsWith('# ')) title = marker.slice(2).trim();
+        body.push(line);
+      }
+    }
+    flush();
+    if (!messages.length) {
+      title ||= path.basename(filePath);
+      messages.push({ externalId: 'document', role: 'assistant', content: text });
+    }
+  } else {
+    const entries: AgentEntry[] = [];
+    for (const line of raw.split('\n')) {
+      if (!line.trim()) continue;
+      try {
+        const entry = JSON.parse(line);
+        if (!entry || typeof entry !== 'object') throw new Error('缺少消息对象');
+        entries.push(entry);
+      } catch (error) {
+        throw new LogGapError('会话行不完整，保留上次归档', { cause: error });
+      }
+    }
+    if (!entries.length) return null;
+    let chain = entries;
+    if (platform === 'pi') {
+      const header = entries.shift()!;
+      if (header.type !== 'session' || !header.id || Number(header.version) > 3) throw new LogGapError('无法识别Pi会话头');
+      externalId = String(header.id);
+      workspaceCwd = String(header.cwd || '');
+      createdAt = toIsoTime(header.timestamp);
+      let leaf = '';
+      const nodes = new Map<string, AgentEntry>();
+      const firstChild = new Map<string, string>();
+      for (const [i, row] of entries.entries()) {
+        if (Number(header.version || 1) < 2) {
+          row.id = String(i + 1);
+          row.parentId = leaf;
+        }
+        const id = String(row.id || '');
+        if (!id || nodes.has(id) || (row.parentId && !nodes.has(String(row.parentId)))) {
+          throw new LogGapError('Pi会话分支不完整');
+        }
+        const parent = String(row.parentId || '');
+        if (!firstChild.has(parent)) firstChild.set(parent, id);
+        if (row.type === 'session_info') title = String(row.name || '');
+        nodes.set(id, row);
+        leaf = id;
+      }
+      chain = [];
+      while (leaf) {
+        const row = nodes.get(leaf)!;
+        chain.push(row);
+        leaf = String(row.parentId || '');
+      }
+      chain.reverse();
+      for (const row of chain) {
+        if (firstChild.get(String(row.parentId || '')) !== String(row.id)) {
+          externalId = header.id + '/branch/' + row.id;
+        }
+      }
+    }
+    for (const [index, row] of chain.entries()) {
+      if (platform === 'pi' && row.type !== 'message') continue;
+      const msg = (platform === 'pi' ? row.message : row) as AgentEntry | undefined;
+      if (msg?.role !== 'assistant' && msg?.role !== 'user') continue;
+      const { texts, thinkings } = extractDshContentBlocks(msg.content);
+      const attachments: AttachmentInput[] = [];
+      if (platform === 'pi' && Array.isArray(msg.content)) {
+        for (const part of msg.content) {
+          if (part?.type === 'image' && /^image\/(png|jpeg|webp|gif)$/.test(part.mimeType) &&
+              typeof part.data === 'string' && part.data.length <= 14_000_000 && attachments.length < 32) {
+            attachments.push({ filename: 'image-' + (attachments.length + 1) + '.' + part.mimeType.slice(6),
+              dataUrl: 'data:' + part.mimeType + ';base64,' + part.data });
+          }
+        }
+      }
+      const content = platform === 'trae_cn' && typeof msg.content === 'string' ? msg.content : texts.join('\n');
+      if (!content.trim() && !attachments.length) continue;
+      workspaceCwd ||= String(row.cwd || '');
+      if (msg.model && msg.provider !== 'memodock') model = String(msg.model);
+      messages.push({ externalId: String(row.id || index), role: msg.role, content: content || '[Image]',
+        thinking: thinkings.join('\n\n'), attachments, createdAt: toIsoTime(row.timestamp ?? msg.timestamp) });
+    }
+  }
+  if (!messages.length) return null;
+  return { platform, externalId, workspaceCwd, model, messages,
+    title: cleanTitle(title || messages.find(m => m.role === 'user')?.content || messages[0].content, PLATFORM_META[platform].name),
+    createdAt: createdAt || messages[0].createdAt || stat.birthtime.toISOString(),
+    updatedAt: messages[messages.length - 1].createdAt || stat.mtime.toISOString(),
+    sourceKind: 'agent_collector', sourcePath: filePath, sourceMtimeMs: stat.mtimeMs };
 }
 
 function resolveRoots(override?: CollectorRoots): ResolvedCollectorRoots {
@@ -129,12 +283,14 @@ function resolveRoots(override?: CollectorRoots): ResolvedCollectorRoots {
     codexSessionsDir: override?.codexSessionsDir || path.join(home, '.codex', 'sessions'),
     claudeProjectsDir: override?.claudeProjectsDir || path.join(home, '.claude', 'projects'),
     geminiCliDir: override?.geminiCliDir || path.join(home, '.gemini', 'tmp'),
-    cursorStorageDir: override?.cursorStorageDir || defaultCursorStorageDir(home),
+    cursorStorageDir: override?.cursorStorageDir || path.join(appSupportDir(home), 'Cursor', 'User', 'workspaceStorage'),
     opencodeStorageDir: override?.opencodeStorageDir || path.join(home, '.local', 'share', 'opencode', 'storage'),
     deepseekHarnessDir: override?.deepseekHarnessDir || path.join(home, '.dsh', 'sessions'),
     workbuddyDir: override?.workbuddyDir || path.join(home, '.workbuddy', 'projects'),
     zcodeDbPath: override?.zcodeDbPath || path.join(home, '.zcode', 'cli', 'db', 'db.sqlite'),
     hermesDbPath: override?.hermesDbPath ?? defaultHermesDb(home),
+    piSessionsDir: override?.piSessionsDir || piSessionsDir(home),
+    traeCnDir: override?.traeCnDir || path.join(home, '.trae-cn', 'memodock'),
     qwenWorkDirs: qwenDirs,
     grokBotDir: override?.grokBotDir || path.join(home, '.grokbot', 'exports'),
   };
@@ -1719,7 +1875,9 @@ export function parseWorkBuddySession(filePath: string): UpsertConversationInput
     return {
       ...parsedClaude,
       platform: 'workbuddy',
-      title: parsedClaude.title.replace(/^Claude Code\s+/, 'WorkBuddy '),
+      title: /^<system-reminder\b/i.test(parsedClaude.title)
+        ? workBuddyTitle(parsedClaude.messages, '', parsedClaude.externalId)
+        : parsedClaude.title.replace(/^Claude Code\s+/, 'WorkBuddy '),
       sourceKind: 'agent_collector',
     };
   }
@@ -1749,6 +1907,7 @@ export function parseWorkBuddySession(filePath: string): UpsertConversationInput
     if (typeof obj.cwd === 'string' && obj.cwd && !cwd) cwd = obj.cwd;
     if (typeof obj.model === 'string' && obj.model) model = obj.model;
     if (typeof obj.title === 'string' && obj.title.trim() && !title) title = obj.title.trim();
+    if (obj.type === 'custom-title' && typeof obj.customTitle === 'string') title = obj.customTitle.trim();
 
     const roleRaw = String(obj.role || '').toLowerCase();
     if (roleRaw !== 'user' && roleRaw !== 'assistant') continue;
@@ -1770,11 +1929,10 @@ export function parseWorkBuddySession(filePath: string): UpsertConversationInput
   }
 
   if (messages.length === 0) return null;
-  const firstUser = messages.find((m) => m.role === 'user')?.content || messages[0].content;
   return {
     externalId: sessionId,
     platform: 'workbuddy',
-    title: cleanTitle(title || firstUser, `WorkBuddy会话 ${sessionId.slice(0, 8)}`),
+    title: workBuddyTitle(messages, title, sessionId),
     model,
     workspaceCwd: cwd,
     createdAt: firstTime || stat.birthtime.toISOString(),
@@ -1891,6 +2049,75 @@ function parseHermesDb(filePath: string, sourceMtimeMs: number): UpsertConversat
   }
 }
 
+function readZCodeParts(
+  db: DatabaseSync,
+  filePath: string,
+  columns: (table: string) => Set<string>
+): UpsertConversationInput[] {
+  const stat = fs.statSync(filePath);
+  const sourceMtimeMs = getEffectiveFileMtime('zcode', filePath);
+  const messages = columns('message');
+  const parts = columns('part');
+  const order = ['s.id', messages.has('sequence') && 'm.sequence', 'm.time_created', 'm.id',
+    parts.has('sequence') && 'p.sequence', parts.has('time_created') && 'p.time_created', 'p.id'];
+  const where = columns('session').has('time_deleted') ? 'AND (s.time_deleted IS NULL OR s.time_deleted=0)' : '';
+  const rows = db.prepare(`SELECT s.id AS sid,s.title,s.directory,s.time_created AS created,s.time_updated AS updated,
+    m.id AS mid,m.time_created AS stamp,m.data AS message,p.data AS part
+    FROM session s JOIN message m ON m.session_id=s.id
+    JOIN part p ON p.session_id=s.id AND p.message_id=m.id
+    WHERE CASE WHEN json_valid(p.data) THEN json_extract(p.data,'$.type') IN ('text','reasoning','thinking') ELSE 1 END
+    ${where} ORDER BY ${order.filter(Boolean).join(',')}`).iterate();
+  const results: UpsertConversationInput[] = [];
+  let current: UpsertConversationInput | undefined;
+  let previous = '';
+  for (const row of rows) {
+    const id = 'zcode-' + row.sid;
+    if (current?.externalId !== id) {
+      current = {
+        externalId: id, platform: 'zcode', title: String(row.title ?? ''), workspaceCwd: String(row.directory || ''),
+        createdAt: toIsoTime(row.created) || stat.birthtime.toISOString(),
+        updatedAt: toIsoTime(row.updated) || stat.mtime.toISOString(),
+        sourcePath: filePath, sourceMtimeMs,
+        sourceKind: 'agent_collector', messages: [],
+      };
+      previous = '';
+      results.push(current);
+    }
+    let part: AgentEntry;
+    let message: AgentEntry;
+    try {
+      part = JSON.parse(String(row.part));
+      message = JSON.parse(String(row.message));
+    } catch {
+      current.parseHadBadLines = true;
+      continue;
+    }
+    if (!part || !message || typeof part !== 'object' || typeof message !== 'object') {
+      current.parseHadBadLines = true;
+      continue;
+    }
+    if (part.synthetic || part.ignored || typeof part.text !== 'string' || !part.text.trim()) continue;
+    const thought = part.type === 'reasoning' || part.type === 'thinking';
+    if (!thought && part.type !== 'text') continue;
+    if (message.role !== 'user' && message.role !== 'assistant') continue;
+    const model = message.modelID || (message.model as AgentEntry)?.modelID;
+    if (typeof model === 'string') current.model = model;
+    if (!current.messages.length || previous !== String(row.mid)) {
+      previous = String(row.mid);
+      current.messages.push({ externalId: previous, role: message.role, content: '', createdAt: toIsoTime(row.stamp) });
+    }
+    const m = current.messages[current.messages.length - 1];
+    if (thought) m.thinking = m.thinking ? m.thinking + '\n\n' + part.text : part.text;
+    else m.content = m.content ? m.content + '\n' + part.text : part.text;
+  }
+  for (const conv of results) {
+    if (!conv.messages.length) continue;
+    for (const msg of conv.messages) msg.content ||= '(仅思考内容)';
+    conv.title = cleanTitle(conv.title || conv.messages.find(m => m.role === 'user')?.content || conv.messages[0].content, 'ZCode');
+  }
+  return results.filter(conv => conv.messages.length || conv.parseHadBadLines);
+}
+
 export function parseZCodeDb(filePath: string): UpsertConversationInput[] {
   const results: UpsertConversationInput[] = [];
   const stat = fs.statSync(filePath);
@@ -1915,12 +2142,15 @@ export function parseZCodeDb(filePath: string): UpsertConversationInput[] {
       tables.get('chat_messages') ||
       tables.get('turns') ||
       tables.get('session_messages');
-    if (!msgTable) return results;
-
     const getTableCols = (tName: string): Set<string> => {
       const info = db!.prepare(`PRAGMA table_info("${tName.replace(/"/g, '""')}")`).all() as Array<{ name: string }>;
       return new Set(info.map((c) => c.name));
     };
+
+    if (tables.has('session') && tables.has('message') && tables.has('part')) {
+      return readZCodeParts(db, filePath, getTableCols);
+    }
+    if (!msgTable) throw new Error('无法识别ZCode会话表结构，请检查客户端版本');
 
     const sessionTable =
       tables.get('sessions') || tables.get('conversations') || tables.get('chats') || null;
@@ -1964,7 +2194,7 @@ export function parseZCodeDb(filePath: string): UpsertConversationInput[] {
     const mTimeCol = pickCol(mCols, ['created_at', 'createdAt', 'timestamp', 'updated_at']);
     const mSeqCol = pickCol(mCols, ['seq', 'sequence', 'ordinal', 'idx', 'id']);
 
-    if (!mSessionCol || !mRoleCol || !mContentCol) return results;
+    if (!mSessionCol || !mRoleCol || !mContentCol) throw new Error('无法识别ZCode会话表结构，请检查客户端版本');
 
     const orderClause = mSeqCol
       ? `ORDER BY "${mSeqCol.replace(/"/g, '""')}" ASC`
@@ -2287,6 +2517,8 @@ function findFilesByAgent(roots: ResolvedCollectorRoots): Record<LocalAgentId, (
       4
     ),
     hermes: () => fs.existsSync(roots.hermesDbPath) ? [roots.hermesDbPath] : [],
+    pi: () => walkFiles(roots.piSessionsDir, (p) => p.endsWith('.jsonl'), 4),
+    trae_cn: () => walkFiles(roots.traeCnDir, (p) => !path.basename(p).startsWith('.') && /\.(md|jsonl)$/i.test(p), 0),
     zcode: () => fs.existsSync(roots.zcodeDbPath) ? [roots.zcodeDbPath] : [],
     qwen_work: () => findQwenWorkFiles(roots.qwenWorkDirs),
     grok_bot: () => walkFiles(roots.grokBotDir, (p) => p.endsWith('.json'), 3),
@@ -2295,7 +2527,7 @@ function findFilesByAgent(roots: ResolvedCollectorRoots): Record<LocalAgentId, (
 
 function getEffectiveFileMtime(agent: LocalAgentId, filePath: string): number {
   let mtimeMs = fs.statSync(filePath).mtimeMs;
-  if (agent === 'hermes') {
+  if (agent === 'hermes' || agent === 'zcode') {
     const wal = fs.statSync(filePath + '-wal', { throwIfNoEntry: false });
     if (wal?.isFile()) mtimeMs = Math.max(mtimeMs, wal.mtimeMs);
   }
@@ -2354,6 +2586,8 @@ export function detectLocalAgents(
     deepseek_harness: roots.deepseekHarnessDir,
     workbuddy: roots.workbuddyDir,
     zcode: roots.zcodeDbPath,
+    pi: roots.piSessionsDir,
+    trae_cn: roots.traeCnDir,
     hermes: roots.hermesDbPath,
     qwen_work: existingQwenRoot,
     grok_bot: roots.grokBotDir,
@@ -2366,6 +2600,7 @@ export function detectLocalAgents(
     const files = filesByAgent[agent]();
     const exists =
       fs.existsSync(rootPath) ||
+      (agent === 'trae_cn' && !options?.roots?.traeCnDir && traeInstalled(os.homedir())) ||
       ((agent === 'cursor' || agent === 'qwen_work') && files.length > 0);
     const detectedFiles = files.length;
     const syncedConversations = Number(byPlatform[agent] || 0);
@@ -2379,7 +2614,7 @@ export function detectLocalAgents(
           const stat = fs.statSync(dbFile);
           if (stat.size <= 0) continue;
           const cached = store?.getSourceScanRecord(dbFile);
-          const modified = agent === 'hermes' ? getEffectiveFileMtime(agent, dbFile) : stat.mtimeMs;
+          const modified = getEffectiveFileMtime(agent, dbFile);
           if (cached && Math.abs(cached.mtimeMs - modified) < 1) {
             continue;
           }
@@ -2447,15 +2682,29 @@ const SINGLE_FILE_PARSERS: Record<
   opencode: parseOpenCodeSession,
   deepseek_harness: parseDeepSeekHarnessSession,
   workbuddy: parseWorkBuddySession,
+  pi: (file) => parseAgentFile(file, 'pi'),
+  trae_cn: (file) => parseAgentFile(file, 'trae_cn'),
   qwen_work: parseQwenWorkSession,
   grok_bot: (file) => parseLocalChatJson(file, 'grok_bot'),
 };
 
 function syncSessionDb(convs: UpsertConversationInput[], store: MemoDockStore): number {
+  let count = 0;
   for (const conv of convs) {
+    if (conv.platform === 'zcode') {
+      const prior = store.getConversation(makeStableId(conv.platform, conv.externalId));
+      if (prior && prior.sourcePath === conv.sourcePath && prior.title === conv.title &&
+          prior.workspaceCwd === (conv.workspaceCwd || '') && prior.model === (conv.model || '') &&
+          prior.messages.length === conv.messages.length && prior.messages.every((old, i) => {
+            const row = conv.messages[i];
+            return old.externalId === row.externalId && old.role === row.role && old.content === row.content &&
+              (old.thinking || '') === (row.thinking || '') && (!row.createdAt || old.createdAt === row.createdAt);
+          })) continue;
+    }
     store.upsertConversation({ ...conv, sourceKind: 'agent_collector' });
+    count++;
   }
-  return convs.length;
+  return count;
 }
 
 // Electron主进程连续解压大量独立Zstd帧可能触发原生进程退出，JS异常捕获无法恢复。
@@ -2549,7 +2798,8 @@ function processOneAgentFile(
     const unchanged = prevMtime !== null && Math.abs(prevMtime - mtimeMs) < 1;
     const partial = cached?.status === 'partial';
     const recheck = unchanged && cached?.status === 'recheck';
-    if (unchanged && !recheck && !(partial && retryPartial)) {
+    const retryZCode = agent === 'zcode' && cached?.status === 'empty';
+    if (unchanged && !recheck && !retryZCode && !(partial && retryPartial)) {
       item.skippedUnchanged += 1;
       if (partial) item.errors.push(`${path.basename(file)}: 日志仍有疑似缺口，可单独重试`);
       return partial;
@@ -2563,9 +2813,15 @@ function processOneAgentFile(
     }
 
     if (agent === 'zcode' || agent === 'hermes') {
-      const count = syncSessionDb(agent === 'hermes' ? parseHermesDb(file, mtimeMs) : parseZCodeDb(file), store);
-      store.setSourceScanMtime(file, mtimeMs, count > 0 ? 'synced' : 'empty');
+      const sessions = agent === 'hermes' ? parseHermesDb(file, mtimeMs) : parseZCodeDb(file);
+      const complete = agent === 'zcode' ? sessions.filter(conv => !conv.parseHadBadLines) : sessions;
+      const count = syncSessionDb(complete, store);
       item.synced += count;
+      if (complete.length !== sessions.length) {
+        store.setSourceScanMtime(file, mtimeMs, 'partial');
+        throw new LogGapError('ZCode会话内容不完整，已保留该会话的原归档');
+      }
+      store.setSourceScanMtime(file, mtimeMs, count > 0 ? 'synced' : agent === 'zcode' ? 'empty-zcode-v2' : 'empty');
       return false;
     }
 

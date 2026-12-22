@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { makeStableId } from './stable-id.js';
+import { workBuddyPreview, workBuddyTitle } from './workbuddy.js';
 import { RELAY_SCHEMA } from './relay.js';
 import { buildFtsMatchQuery, extractHighlightSnippet, tokenizeForFts } from './tokenizer.js';
 import {
@@ -117,10 +119,6 @@ function normalizeMessageText(text: string): string {
 
 export function resolveDefaultDataDir(): string {
   return process.env.MEMODOCK_DATA_DIR || path.join(os.homedir(), '.memodock');
-}
-
-function makeStableId(platform: string, externalId: string): string {
-  return crypto.createHash('sha256').update(`${platform}::${externalId}`).digest('hex').slice(0, 24);
 }
 
 function nowIso(): string {
@@ -767,6 +765,28 @@ export class MemoDockStore {
 
   /** 首次检查旧归档时，只回读缺少项目目录的转录和未检查事件序号的 DSH 会话。 */
   public prepareSourceCheck(agent: LocalAgentId): void {
+    if (agent === 'workbuddy') {
+      const bad = this.db.prepare(`SELECT id, title, preview FROM conversations WHERE platform='workbuddy'
+        AND (title LIKE '<system-reminder%' OR preview LIKE '<system-reminder%')`).all();
+      for (const row of bad) {
+        const id = String(row.id);
+        const messages = this.db.prepare('SELECT role,content FROM messages WHERE conversation_id=? ORDER BY seq')
+          .all(id) as { role: string; content: string }[];
+        this.db.exec('BEGIN IMMEDIATE');
+        try {
+          const title = /^<system-reminder/i.test(String(row.title)) ? workBuddyTitle(messages, '', id) : row.title;
+          const preview = /^<system-reminder/i.test(String(row.preview)) ? workBuddyPreview(messages) : row.preview;
+          const saved = this.db.prepare('UPDATE conversations SET title=?,preview=? WHERE id=? AND title=? AND preview=?')
+            .run(title, preview, id, row.title, row.preview);
+          if (saved.changes && title !== row.title) this.rebuildConversationFts(id);
+          this.db.exec('COMMIT');
+        } catch (error) {
+          this.db.exec('ROLLBACK');
+          throw error;
+        }
+      }
+      return;
+    }
     if (agent !== 'antigravity' && agent !== 'deepseek_harness') return;
     if (this.db.prepare('SELECT 1 FROM source_sync_health WHERE agent = ?').get(agent)) return;
     this.db.prepare(
@@ -1122,6 +1142,13 @@ export class MemoDockStore {
 
     const existingDetail = existing ? this.getConversation(id) : prevExisting ? this.getConversation(prevId) : null;
 
+    if (input.platform === 'pi' && existingDetail?.messages.some((old, i) => {
+      const next = rawCleanMessages[i];
+      return !next || old.externalId !== next.externalId || old.role !== next.role || old.content !== next.content;
+    })) {
+      throw new Error('Pi 会话较旧或正文冲突，已保留原归档');
+    }
+
     let finalMessages: InternalMessageInput[] = rawCleanMessages;
     // Non-destructive guard for local agent collectors: if a file has corrupt/partial lines or drops message count sharply, preserve existing complete messages!
     if (input.sourceKind === 'agent_collector' && !input.forceReplace && existingDetail?.messages.length) {
@@ -1166,8 +1193,16 @@ export class MemoDockStore {
       syncedAt;
     const updatedAt =
       input.updatedAt || finalMessages[finalMessages.length - 1]?.createdAt || createdAt;
-    const title = (input.title || '未命名对话').trim().slice(0, 200);
-    const firstPreview = finalMessages[0]?.content?.replace(/\s+/g, ' ').trim().slice(0, 180) || '';
+    let title = (input.title || '未命名对话').trim().slice(0, 200);
+    if (input.platform === 'workbuddy' && input.sourceKind === 'agent_collector' && existingDetail?.title &&
+        !/^<system-reminder\b/i.test(existingDetail.title) &&
+        existingDetail.title !== workBuddyTitle(existingDetail.messages, '', externalId)) {
+      title = existingDetail.title;
+    }
+    let firstPreview = finalMessages[0]?.content?.replace(/\s+/g, ' ').trim().slice(0, 180) || '';
+    if (input.platform === 'workbuddy' && /^<system-reminder/i.test(firstPreview)) {
+      firstPreview = workBuddyPreview(finalMessages);
+    }
 
     const prevTags = safeParseJson<string[]>(prevExisting?.tags_json, []);
     const existingTags = safeParseJson<string[]>(existing?.tags_json, []);

@@ -26,6 +26,8 @@ import workbuddy from './platforms/workbuddy.svg';
 import zcode from './platforms/zcode.png';
 import qwen_work from './platforms/qwen_work.png';
 import hermes from './platforms/hermes.png';
+import pi from './platforms/pi.svg';
+import trae_cn from './platforms/trae_cn.png';
 import grok_bot from './platforms/grok_bot.png';
 
 export const platformIcons: Record<PlatformId, string> = {
@@ -55,6 +57,8 @@ export const platformIcons: Record<PlatformId, string> = {
   zcode,
   qwen_work,
   hermes,
+  pi,
+  trae_cn,
   grok_bot,
   custom: '',
 };

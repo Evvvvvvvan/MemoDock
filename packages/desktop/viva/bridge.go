@@ -28,6 +28,25 @@ func openPath(value string, external bool) bool {
 	return openTarget(value, external)
 }
 
+// Windows在打开资源管理器时可能派发窗口消息。先结束当前页面构建，再在主线程执行系统操作。
+func (m *model) openAfterLayout(value string, external bool, failure string) {
+	if !m.delivery.Post(func() {
+		if !openPath(value, external) {
+			m.notice(failure)
+		}
+	}) {
+		m.notice(failure)
+	}
+}
+
+func (m *model) revealAfterLayout(path, failure string) {
+	m.post(func() {
+		if !revealPath(path) {
+			m.notice(failure)
+		}
+	})
+}
+
 func revealPath(path string) bool { return app.RevealPath(path) == nil }
 
 func btoi(b bool) int {

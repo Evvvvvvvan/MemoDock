@@ -25,6 +25,8 @@ export type PlatformId =
   | 'zcode'
   | 'qwen_work'
   | 'hermes'
+  | 'pi'
+  | 'trae_cn'
   | 'grok_bot'
   | 'custom';
 
@@ -69,6 +71,8 @@ export const PLATFORM_META: Record<PlatformId, PlatformMeta> = {
   zcode: { id: 'zcode', name: 'ZCode', category: 'agent', color: '#14b8a6' },
   qwen_work: { id: 'qwen_work', name: '千问办公', category: 'agent', color: '#615ced' },
   hermes: { id: 'hermes', name: 'Hermes', category: 'agent', color: '#45464b' },
+  pi: { id: 'pi', name: 'Pi CLI', category: 'agent', color: '#202124' },
+  trae_cn: { id: 'trae_cn', name: 'Trae CN', category: 'agent', color: '#119657' },
   grok_bot: { id: 'grok_bot', name: 'Grok Bot', category: 'agent', color: '#48738d' },
   custom: { id: 'custom', name: '其他导入', category: 'other', color: '#64748b' },
 };
@@ -237,6 +241,8 @@ export type LocalAgentId =
   | 'zcode'
   | 'qwen_work'
   | 'hermes'
+  | 'pi'
+  | 'trae_cn'
   | 'grok_bot';
 
 export interface TagCountItem {
@@ -579,6 +585,8 @@ export interface MemoDockConfig {
     zcode: boolean;
     qwen_work: boolean;
     hermes: boolean;
+    pi: boolean;
+    trae_cn: boolean;
     grok_bot: boolean;
   };
   theme: 'system' | 'light' | 'dark';
@@ -601,6 +609,8 @@ export const DEFAULT_CONFIG: MemoDockConfig = {
     zcode: true,
     qwen_work: true,
     hermes: true,
+    pi: true,
+    trae_cn: true,
     grok_bot: true,
   },
   theme: 'system',

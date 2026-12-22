@@ -197,8 +197,8 @@ func (m *model) settingsPage() {
 func (m *model) dataDirectoryLine() {
 	adminLine(func() {
 		adminCaption(tr("本地数据目录"), m.service.DataDir)
-		if ui.Button(tr("打开目录")).Small().Height(28).Outline().Clicked() && !openPath(m.service.DataDir, false) {
-			m.notice(tr("无法打开数据目录"))
+		if ui.Button(tr("打开目录")).Small().Height(28).Outline().Clicked() {
+			m.openAfterLayout(m.service.DataDir, false, tr("无法打开数据目录"))
 		}
 	})
 }

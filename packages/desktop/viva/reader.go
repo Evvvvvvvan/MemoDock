@@ -831,8 +831,8 @@ func (m *model) readerSettings() {
 				if ui.Button(tr("复制路径")).XSmall().Ghost().Clicked() {
 					m.copyReaderText(d.WorkspaceCwd)
 				}
-				if ui.Button(tr(fileManagerName)).XSmall().Ghost().Clicked() && !openPath(d.WorkspaceCwd, false) {
-					m.notice(tr("工作目录不可用"))
+				if ui.Button(tr(fileManagerName)).XSmall().Ghost().Clicked() {
+					m.openAfterLayout(d.WorkspaceCwd, false, tr("工作目录不可用"))
 				}
 			})
 		}
@@ -845,8 +845,8 @@ func (m *model) readerSettings() {
 				m.download(readerPath(d.ID)+"/markdown", nil, file+".md")
 			}
 			if strings.HasPrefix(d.URL, "https://") || strings.HasPrefix(d.URL, "http://") {
-				if ui.Button(tr("原网页")).Small().Ghost().Clicked() && !openPath(d.URL, true) {
-					m.notice(tr("无法打开原网页"))
+				if ui.Button(tr("原网页")).Small().Ghost().Clicked() {
+					m.openAfterLayout(d.URL, true, tr("无法打开原网页"))
 				}
 			}
 			ui.Spacer()

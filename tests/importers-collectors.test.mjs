@@ -503,7 +503,55 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
     }
   });
 
-  it('detects & collects all 12 local agents (incl. Antigravity transcript_full merge, DSH multi-frame zstd, WorkBuddy, ZCode, Qwen Work) with source_scan_cache empty-file skip', () => {
+  it('recovers cached ZCode sessions and WorkBuddy titles without replacing chat text', () => {
+    const zcodeDbPath = path.join(tmpRoot, 'parts.sqlite');
+    const workbuddyDir = path.join(tmpRoot, 'wb-titles');
+    const roots = { zcodeDbPath, workbuddyDir };
+    const store = new MemoDockStore(path.join(tmpRoot, 'repair'));
+    const db = new DatabaseSync(zcodeDbPath);
+    try {
+      db.exec(`
+        CREATE TABLE session(id TEXT PRIMARY KEY,title TEXT,directory TEXT,time_created INTEGER,time_updated INTEGER,time_deleted INTEGER);
+        CREATE TABLE message(id TEXT PRIMARY KEY,session_id TEXT,time_created INTEGER,data TEXT,sequence INTEGER);
+        CREATE TABLE part(id TEXT PRIMARY KEY,session_id TEXT,message_id TEXT,data TEXT,sequence INTEGER);
+        INSERT INTO session VALUES('A','Atlas','/atlas',10,14,NULL),('B','Broken','/other',10,14,NULL);
+        INSERT INTO message VALUES('a1','A',11,'{"role":"user"}',1),('a2','A',12,'{"role":"assistant"}',2),('b','B',10,'{"role":"user"}',1);
+        INSERT INTO part VALUES('p0','A','a1','{"type":"text","text":"hidden","synthetic":true}',0),
+          ('p1','A','a1','{"type":"text","text":"offline?"}',1),('p2','A','a2','{"type":"reasoning","text":"why"}',1),
+          ('p3','A','a2','{"type":"text","text":"second"}',3),('p4','A','a2','{"type":"text","text":"first"}',2),
+          ('p5','B','b','{',1);
+      `);
+      fs.mkdirSync(workbuddyDir);
+      const raw = '<system-reminder data-role="system">fixture</system-reminder>\n要离线地图';
+      const file = path.join(workbuddyDir, 'example.jsonl');
+      fs.writeFileSync(file, JSON.stringify({ sessionId: 'demo', role: 'user', content: raw }) + '\n');
+      store.setSourceScanMtime(zcodeDbPath, fs.statSync(zcodeDbPath).mtimeMs, 'empty');
+      const sync = () => syncLocalAgents(store, { roots, only: ['zcode', 'workbuddy'] });
+      const result = sync();
+      assert.equal(result.totalSynced, 2);
+      assert.equal(store.getSourceScanRecord(zcodeDbPath)?.status, 'partial');
+      const z = store.getConversation(store.search({ platform: 'zcode' }).items[0].id);
+      assert.deepEqual(z.messages.map(m => m.content), ['offline?', 'first\nsecond']);
+      assert.equal(z.messages[1].thinking, 'why');
+      const chat = store.search({ platform: 'workbuddy' }).items[0];
+      assert.equal(chat.title, '要离线地图');
+      assert.equal(chat.preview, '要离线地图');
+      store.updateConversation(chat.id, { title: '<system-reminder data-role="system">fixture' });
+      fs.renameSync(file, file + '.bak');
+      db.exec(`UPDATE part SET data='{"type":"text","text":"recovered"}' WHERE id='p5'`);
+      assert.equal(sync().totalSynced, 1);
+      assert.equal(store.getConversation(z.id).syncedAt, z.syncedAt);
+      assert.equal(store.getConversation(chat.id).title, '要离线地图');
+      assert.equal(store.getConversation(chat.id).messages[0].content, raw);
+      assert.equal(store.search({ platform: 'zcode' }).total, 2);
+      assert.equal(sync().totalSynced, 0);
+    } finally {
+      db.close();
+      store.close();
+    }
+  });
+
+  it('detects & collects all 14 local agents (incl. Antigravity transcript_full merge, DSH multi-frame zstd, WorkBuddy, ZCode, Qwen Work) with source_scan_cache empty-file skip', () => {
     const fixtureRoot = path.join(tmpRoot, 'agent-fixtures');
     const agDir1 = path.join(fixtureRoot, 'ag', 'conv-ag-1234', '.system_generated', 'logs');
     const agEmptyDir = path.join(fixtureRoot, 'ag', 'conv-ag-empty', '.system_generated', 'logs');
@@ -954,7 +1002,21 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
         { response: { sender: 'grok', message: '已打开本地归档' } },
       ],
     }));
+    const piSessionsDir = path.join(fixtureRoot, 'pi');
+    const traeCnDir = path.join(fixtureRoot, 'trae-cn');
+    fs.mkdirSync(piSessionsDir);
+    fs.mkdirSync(traeCnDir);
+    fs.writeFileSync(path.join(piSessionsDir, 'branch.jsonl'), [
+      { type: 'session', version: 3, id: 'p1', cwd: '/atlas' },
+      { type: 'message', id: 'a', parentId: null, message: { role: 'user', content: '地图离线加载' } },
+      { type: 'message', id: 'b', parentId: 'a', message: { role: 'assistant', content: '旧分支' } },
+      { type: 'message', id: 'c', parentId: 'a', message: { role: 'assistant', content: [{ type: 'text', text: '加载本地地图' }] } },
+      { type: 'session_info', id: 'd', parentId: 'c', name: '地图设计' },
+    ].map(row => JSON.stringify(row)).join('\n'));
+    fs.writeFileSync(path.join(traeCnDir, 'example.md'), '# Atlas\n## 用户\n怎样离线？\n## Trae CN\n保存瓦片。\n');
     const roots = {
+      piSessionsDir,
+      traeCnDir,
       grokBotDir,
       antigravityBrainDir: path.join(fixtureRoot, 'ag'),
       codexSessionsDir: path.join(fixtureRoot, 'codex'),
@@ -971,18 +1033,23 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
 
     const store = new MemoDockStore(path.join(tmpRoot, 'collectors-store'));
     try {
-      // Pre-sync detection covers ALL 12 local agents
+      // Pre-sync detection covers ALL 14 local agents
       const preDetect = detectLocalAgents(store, { roots });
-      assert.equal(preDetect.length, 12, 'detectLocalAgents must return all 12 local agents');
+      assert.equal(preDetect.length, 14, 'detectLocalAgents must return all 14 local agents');
       for (const status of preDetect) {
         assert.equal(status.exists, true, `${status.agent} root should exist`);
         assert.ok(status.detectedFiles >= 1, `${status.agent} should detect files`);
         assert.equal(status.syncedConversations, 0);
       }
 
-      // First sync: 11 single-conv agents + 2 Cursor DBs = 13 synced conversations
+      // First sync: 13 single-conv agents + 2 Cursor DBs = 15 synced conversations
       const first = syncLocalAgents(store, { roots });
-      assert.equal(first.totalSynced, 13);
+      assert.equal(first.totalSynced, 15);
+      const pi = store.getConversation(store.search({ platform: 'pi' }).items[0].id);
+      assert.equal(pi.title, '地图设计');
+      assert.deepEqual(pi.messages.map(m => m.content), ['地图离线加载', '加载本地地图']);
+      const trae = store.getConversation(store.search({ platform: 'trae_cn' }).items[0].id);
+      assert.deepEqual(trae.messages.map(m => m.content), ['怎样离线？', '保存瓦片。']);
       const fromHermes = store.search({ platform: 'hermes' });
       assert.equal(fromHermes.total, 1);
       const imported = store.getConversation(fromHermes.items[0].id);

@@ -198,6 +198,18 @@ func (m *model) generateContinue(debounce bool) {
 	}
 }
 
+func (m *model) openTraeDraft(text string) {
+	if !copyText(text) {
+		m.notice(tr("无法写入剪贴板"))
+		return
+	}
+	if !openProjectApp("trae_cn", "") {
+		m.notice(tr("已复制，请手动打开目标平台"))
+		return
+	}
+	m.notice(tr("已复制，请在目标平台粘贴"))
+}
+
 func (m *model) continuePanel() {
 	d := m.reading.draft
 	gap, pad := float32(10), float32(14)
@@ -281,6 +293,11 @@ func (m *model) continuePanel() {
 				return
 			}
 			if ui.Button(tr("复制并打开")).Small().Primary().Disabled(disabled).Clicked() {
+				if d.destination == "Trae CN" {
+					text := d.prompt
+					m.post(func() { m.openTraeDraft(text) })
+					return
+				}
 				if !copyText(d.prompt) {
 					m.notice(tr("无法写入剪贴板"))
 				} else if d.destination == "Antigravity" {
@@ -302,7 +319,12 @@ func (m *model) continuePanel() {
 func (m *model) continueOptions(d *continueDraft) {
 	ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 		ui.Text(tr("目标平台")).Muted().FontSize(12)
-		ui.Select(&d.destination, []string{"Antigravity", "ChatGPT", "Claude", "Gemini", "DeepSeek", "Grok Bot"}, func(v string) string { return v }).Width(145).Small()
+		ui.Select(&d.destination, []string{"Antigravity", "Trae CN", "Grok Bot", "ChatGPT", "Claude", "Gemini", "DeepSeek"}, func(v string) string {
+			if continueSites[v] != "" {
+				return tr("网页AI") + " · " + v
+			}
+			return tr("本地Agent") + " · " + v
+		}).Width(186).Small()
 		ui.Spacer()
 		if ui.Select(&d.mode, []int{6, 12, 24, 0}, func(v int) string {
 			if v == 0 {

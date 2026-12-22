@@ -170,7 +170,7 @@ func TestHandoffScreens(t *testing.T) {
 			paint()
 			capture("source")
 			control(tr("导入与续聊"), true)
-			available := map[string]bool{"deepseek_harness": true, "antigravity": true, "claude_code": true, "workbuddy": true, "opencode": true, "cursor": true, "gemini_cli": true, "hermes": true}
+			available := map[string]bool{"deepseek_harness": true, "antigravity": true, "claude_code": true, "workbuddy": true, "opencode": true, "cursor": true, "gemini_cli": true, "hermes": true, "pi": true}
 			for i := range m.platforms {
 				m.platforms[i].Name = tr(m.platforms[i].Name)
 			}
@@ -219,13 +219,28 @@ func TestHandoffScreens(t *testing.T) {
 			control(tr("复制恢复命令"), false)
 			control(tr("打开会话"), false)
 			capture("hermes-import")
+			control(tr("导入目标 · ")+"Pi CLI", true)
+			control(tr("一键导入"), true)
+			raw, err = json.Marshal(map[string]any{
+				"id": "atlas-pi", "path": "atlas-pi.jsonl", "count": 4, "title": "MemoDock · Antigravity · " + m.reader.Title,
+			})
+			check(err)
+			m.dispatch(packet{ID: m.nextID, Result: raw})
+			paint()
+			control(tr("复制恢复命令"), false)
+			capture("pi-import")
+			control(tr("导入目标 · ")+"Trae CN", true)
+			control(tr("复制并打开 Trae CN"), false)
+			capture("trae-draft")
 			control(tr("导入目标 · ")+"Grok Bot", true)
 			control(tr("填入 Grok Bot"), false)
 			capture("bot-draft")
-			control(fmt.Sprintf(tr("网页 AI · %d"), 15), true)
+			control(fmt.Sprintf(tr("网页AI · %d"), 15), true)
 			control(tr("填入网页"), false)
 			capture("web-import")
-			control(fmt.Sprintf(tr("本机工具 · %d"), len(backend.LocalAgents)), true)
+			control(fmt.Sprintf(tr("本地Agent · %d"), len(backend.LocalAgents)), true)
+			control(tr("填入 Grok Bot"), false)
+			control(tr("导入目标 · ")+"Codex", true)
 			control(tr("核对正文"), true)
 			review := []map[string]string{}
 			for _, msg := range messages {

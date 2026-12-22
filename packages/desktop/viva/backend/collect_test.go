@@ -23,6 +23,8 @@ func setFixtureHome(t *testing.T, home string) {
 	t.Setenv("CODEX_HOME", "")
 	t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
 	t.Setenv("HERMES_HOME", "")
+	t.Setenv("PI_CODING_AGENT_DIR", "")
+	t.Setenv("PI_CODING_AGENT_SESSION_DIR", "")
 	t.Setenv("HERMES_DATA_DIR_SUFFIX", "")
 }
 

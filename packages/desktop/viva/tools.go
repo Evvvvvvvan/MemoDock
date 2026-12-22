@@ -53,6 +53,7 @@ type toolState struct {
 
 type documentPreview struct {
 	Existing, Title, Format, Text string
+	ConversationID                string
 	Archive                       json.RawMessage
 }
 type importSummary struct {
@@ -92,9 +93,14 @@ func (m *model) importPage() {
 	}
 	t := ui.PageTheme()
 	formats := map[string]string{"auto": tr("自动识别"), "chatgpt": "ChatGPT", "claude": "Claude", "deepseek": "DeepSeek", "gemini": "Gemini", "memodock": "MemoDock"}
+	chat := m.doc.ConversationID != ""
+	preview := tr("文档预览")
+	if chat {
+		preview = tr("内容预览")
+	}
 	toolPane(tr("导入到记忆坞"), func() {
 		if m.doc.Text != "" {
-			ui.Text(tr("文档预览")).FontSize(12).Muted()
+			ui.Text(preview).FontSize(12).Muted()
 			return
 		}
 		ui.Text(tr("归档格式")).FontSize(12).Muted()
@@ -107,13 +113,17 @@ func (m *model) importPage() {
 					ui.Text(m.filename).Width(0).Grow(1).Ellipsis().EllipsisTooltip(true).FontSize(15).Bold()
 					ui.Text(m.doc.Format).FontSize(12).Muted()
 				})
-				ui.TextArea(&m.doc.Text, tr("文档预览"), "").ReadOnly(true).FillWidth().Grow(1)
+				hint, button := tr("文档仅保存在本机，导入后可在项目接力中关联。"), tr("确认导入文档")
+				if chat {
+					hint, button = tr("请核对角色和正文。确认后将整段对话存入本机，预览仅展示开头部分。"), tr("确认导入对话")
+				}
+				ui.TextArea(&m.doc.Text, preview, "").ReadOnly(true).FillWidth().Grow(1)
 				adminLine(func() {
-					ui.Wrap(tr("文档仅保存在本机，导入后可在项目接力中关联。")).Width(0).Grow(1).Muted().FontSize(12).LineHeight(17)
+					ui.Wrap(hint).Width(0).Grow(1).Muted().FontSize(12).LineHeight(17)
 					if ui.Button(tr("取消")).Small().Ghost().Disabled(m.importing).Clicked() {
 						m.doc = documentPreview{}
 					}
-					if ui.Button(tr("确认导入文档")).Small().Primary().Disabled(m.importing).Clicked() {
+					if ui.Button(button).Small().Primary().Disabled(m.importing).Clicked() {
 						data := m.doc.Archive
 						m.importing = true
 						go m.upload(archiveFile{bytes.NewReader(data), "document.json", "memodock", int64(len(data))})
@@ -123,21 +133,54 @@ func (m *model) importPage() {
 			return
 		}
 		ui.Scroll().FillWidth().Grow(1).Pad(20).Gap(16).Scrollbars().Children(func() {
-			ui.Row().FillWidth().PadX(16).PadY(14).Items(ui.Center).Gap(12).Border(1, t.Border).Radius(12).Children(func() {
-				m.icon("externaldrive", 24)
-				ui.Column().Width(0).Grow(1).Gap(4).Children(func() {
-					ui.Text(tr("从本机工具导入")).FontSize(15).Bold()
-					ui.Wrap(tr("同步已启用来源的会话和附件。要移交给其他 AI，请打开对话，点「导入与续聊」。")).FillWidth().FontSize(12).LineHeight(18).Muted()
+			ui.Row().FillWidth().Gap(12).Children(func() {
+				ui.Column().Width(0).Grow(1).Height(150).Pad(14).Gap(7).Border(1, t.Border).Radius(10).Children(func() {
+					ui.Row().FillWidth().Items(ui.Center).Gap(9).Children(func() {
+						ui.Text(tr("本地Agent")).Bold().FontSize(15)
+						ui.Spacer()
+						for _, id := range []string{"codex", "claude_code", "pi", "trae_cn"} {
+							m.icon(id, 18)
+						}
+					})
+					ui.Wrap(tr("从这台电脑上的应用和命令行工具同步会话。")).FillWidth().FontSize(12).LineHeight(17).Muted()
+					ui.Spacer()
+					ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+						if ui.Button(tr("管理来源")).Small().Outline().Clicked() {
+							m.openView("agents", "")
+						}
+						label := tr("立即同步")
+						if m.syncing {
+							label = tr("同步中…")
+						}
+						if ui.Button(label).Small().Primary().Disabled(m.syncing || m.importing).Clicked() {
+							m.sync()
+						}
+					})
 				})
-				if ui.Button(tr("管理来源")).Small().Ghost().Clicked() {
-					m.openView("agents", "")
+				ui.Column().Width(0).Grow(1).Height(150).Pad(14).Gap(7).Border(1, t.Border).Radius(10).Children(func() {
+					ui.Row().FillWidth().Items(ui.Center).Gap(9).Children(func() {
+						ui.Text(tr("网页AI")).Bold().FontSize(15)
+						ui.Spacer()
+						for _, id := range []string{"chatgpt", "claude", "gemini", "deepseek"} {
+							m.icon(id, 18)
+						}
+					})
+					ui.Wrap(tr("在 Chrome 或 Edge 中配对扩展，收录你打开的网页对话。")).FillWidth().FontSize(12).LineHeight(17).Muted()
+					ui.Spacer()
+					if ui.Button(tr("配对扩展")).Small().Outline().Clicked() {
+						m.adminState.settings.tab = "配对与安全"
+						m.openView("settings", "")
+					}
+				})
+			})
+			ui.Row().FillWidth().Gap(9).Items(ui.Center).Children(func() {
+				ui.Text(tr("从文件导入")).Bold().FontSize(14)
+				ui.Spacer()
+				if ui.Button(tr("Pi 会话文件…")).Small().Outline().Disabled(m.importing).Clicked() {
+					m.pickAgentFile("pi")
 				}
-				label := tr("立即同步")
-				if m.syncing {
-					label = tr("同步中…")
-				}
-				if ui.Button(label).Small().Outline().Disabled(m.syncing || m.importing).Clicked() {
-					m.sync()
+				if ui.Button(tr("Trae CN 导出文件…")).Small().Outline().Disabled(m.importing).Clicked() {
+					m.pickAgentFile("trae_cn")
 				}
 			})
 			ui.Row().FillWidth().Background(t.Muted).Border(1, t.Border).Radius(12).PadX(20).PadY(22).Gap(16).Items(ui.Center).Children(func() {
@@ -150,7 +193,7 @@ func (m *model) importPage() {
 						ui.Text(m.filename).FillWidth().Ellipsis().EllipsisTooltip(true).FontSize(13).Muted()
 					} else {
 						ui.Text(tr("拖入对话归档或文档")).FontSize(16).Bold()
-						ui.Text(tr("ZIP 和 JSON 直接导入，Markdown 和纯文本可先预览。")).FontSize(13).Muted()
+						ui.Wrap(tr("ZIP 和 JSON 直接导入。Pi JSONL、Markdown 和纯文本可先预览。")).FillWidth().LineHeight(18).FontSize(13).Muted()
 					}
 				})
 				if !m.importing && ui.Button(tr("选择文件…")).Small().Primary().Clicked() {
@@ -167,7 +210,7 @@ func (m *model) importPage() {
 						adminCaption(m.filename, fmt.Sprintf(tr("%s   ·   新增 %d 条    更新 %d 条    跳过 %d 条"), format, s.Imported, s.Updated, s.Skipped))
 						if s.existingID != "" {
 							if ui.Button(tr("查看原文")).Small().Outline().Clicked() {
-								m.showMessage(s.existingID, 0)
+								m.showMessage(s.existingID, -1)
 							}
 						} else if ui.Button(tr("返回全部对话")).Small().Outline().Clicked() {
 							m.query = ""
@@ -187,12 +230,14 @@ func (m *model) importPage() {
 				ui.Text(tr("支持的来源")).FontSize(14).Bold()
 				ui.Column().FillWidth().PadX(15).Border(1, t.Border).Radius(10).Children(func() {
 					for i, r := range [][4]string{
+						{"memodock", "MemoDock", tr("导入含附件的对话归档。数据库快照请到设置中恢复。"), "ZIP / JSON"},
+						{"paperclip", tr("本地文档"), tr("UTF-8 文本，最多 2 MiB。相同正文会自动跳过。"), "MD / TXT"},
+						{"pi", "Pi CLI", tr("选择 Pi 的会话文件。自动同步只收录当前分支。"), "JSONL"},
+						{"trae_cn", "Trae CN", tr("点上方的 Trae CN 导出文件。直接拖入 Markdown 会作为文档保存。"), "MD"},
 						{"chatgpt", "ChatGPT", tr("设置 → 数据控制 → 导出数据，选择 ZIP 或 conversations.json"), "ZIP / JSON"},
 						{"claude", "Claude", tr("设置 → 隐私 → 导出数据"), "ZIP / JSON"},
 						{"deepseek", "DeepSeek", tr("设置 → 数据管理 → 导出数据，保留思考过程"), "ZIP / JSON"},
 						{"gemini", "Gemini", tr("在 Google Takeout 中选择 Gemini 应用活动，导出 JSON"), "ZIP / JSON"},
-						{"memodock", "MemoDock", tr("导入含附件的对话归档。数据库快照请到设置中恢复。"), "ZIP / JSON"},
-						{"paperclip", tr("本地文档"), tr("UTF-8 文本，最多 2 MiB。相同正文会自动跳过。"), "MD / TXT"},
 					} {
 						if i > 0 {
 							divider()
@@ -212,7 +257,18 @@ func (m *model) importPage() {
 	})
 }
 
-func (m *model) importFile(path string) {
+func (m *model) pickAgentFile(agent string) {
+	m.pickFile(tr("导入历史对话…"), func(path string) {
+		if m.pane != "import" {
+			m.openView("import", "")
+		}
+		m.importFromFile(path, agent)
+	})
+}
+
+func (m *model) importFile(path string) { m.importFromFile(path, "") }
+
+func (m *model) importFromFile(path, agent string) {
 	if m.importing || m.doc.Text != "" {
 		return
 	}
@@ -235,19 +291,30 @@ func (m *model) importFile(path string) {
 			fail(errors.New(tr("请选择普通文件")))
 			return
 		}
-		switch strings.ToLower(filepath.Ext(name)) {
-		case ".md", ".txt":
-			data, err := io.ReadAll(io.LimitReader(f, 2<<20+1))
+		ext := strings.ToLower(filepath.Ext(name))
+		if agent == "pi" && ext != ".jsonl" || agent == "trae_cn" && ext != ".md" {
+			fail(errors.New(tr("Pi 请选择 JSONL 文件，Trae CN 请选择 Markdown 文件")))
+			return
+		}
+		switch ext {
+		case ".md", ".txt", ".jsonl":
+			method, limit := "documentPreview", int64(2<<20)
+			if ext == ".jsonl" {
+				method, limit = "piPreview", 32<<20
+			} else if agent == "trae_cn" {
+				method, limit = "traePreview", 32<<20
+			}
+			data, err := io.ReadAll(io.LimitReader(f, limit+1))
 			if err != nil {
 				fail(err)
 				return
 			}
-			if len(data) > 2<<20 {
-				fail(errors.New(tr("文档超过2 MiB，请拆分后导入")))
+			if int64(len(data)) > limit {
+				fail(fmt.Errorf(tr("文件超过 %d MiB，请拆分后导入"), limit>>20))
 				return
 			}
 			m.post(func() {
-				m.backend("documentPreview", []any{name, data}, nil, func(raw json.RawMessage, err error) {
+				m.backend(method, []any{name, data}, nil, func(raw json.RawMessage, err error) {
 					m.importing = false
 					if err == nil {
 						err = json.Unmarshal(raw, &m.doc)
@@ -266,7 +333,7 @@ func (m *model) importFile(path string) {
 		case ".zip", ".json":
 			m.upload(archiveFile{io.LimitReader(f, info.Size()), url.PathEscape(name), format, info.Size()})
 		default:
-			fail(errors.New(tr("请选择ZIP、JSON、MD或TXT文件")))
+			fail(errors.New(tr("请选择ZIP、JSON、Pi JSONL、MD或TXT文件")))
 		}
 	}()
 }
@@ -292,6 +359,7 @@ func (m *model) upload(file archiveFile) {
 				return
 			}
 			data.Summary.DetectedFormat = m.doc.Format
+			data.Summary.existingID = m.doc.ConversationID
 			m.doc = documentPreview{}
 		}
 		m.imported = &data.Summary

@@ -364,7 +364,7 @@ describe('HTTP REST API, Streamable HTTP MCP & Security Boundary Suite', () => {
     assert.ok((await tools.json()).result.tools.some((tool) => tool.name === 'recall'));
   });
 
-  it('serves health, 25+ platforms, 12 local agents, entitlements, config whitelist validation, and 8-client mcp-config', async () => {
+  it('serves health, 25+ platforms, 14 local agents, entitlements, config whitelist validation, and 8-client mcp-config', async () => {
     const health = await (await fetch(`${baseUrl}/api/health`)).json();
     assert.equal(health.ok, true);
     assert.equal(health.app, 'MemoDock');
@@ -373,7 +373,7 @@ describe('HTTP REST API, Streamable HTTP MCP & Security Boundary Suite', () => {
 
     const { platforms } = await (await fetch(`${baseUrl}/api/platforms`)).json();
     assert.ok(platforms.length >= 25, `expected >= 25 platforms, got ${platforms.length}`);
-    for (const pid of ['chatgpt', 'google_ai_mode', 'antigravity', 'deepseek_harness', 'workbuddy', 'zcode', 'qwen_work', 'hermes', 'grok_bot']) {
+    for (const pid of ['chatgpt', 'google_ai_mode', 'antigravity', 'deepseek_harness', 'workbuddy', 'zcode', 'qwen_work', 'hermes', 'pi', 'trae_cn', 'grok_bot']) {
       assert.ok(platforms.some((p) => p.id === pid), `missing platform ${pid}`);
     }
 
@@ -382,7 +382,7 @@ describe('HTTP REST API, Streamable HTTP MCP & Security Boundary Suite', () => {
     assert.equal(stats.dbIntegrity, 'ok');
 
     const { agents } = await (await fetch(`${baseUrl}/api/agents/status`)).json();
-    assert.equal(agents.length, 12, 'expected 12 local agents from /api/agents/status');
+    assert.equal(agents.length, 14, 'expected 14 local agents from /api/agents/status');
 
     const diag = await (await fetch(`${baseUrl}/api/diagnose`)).json();
     assert.equal(diag.ok, true);

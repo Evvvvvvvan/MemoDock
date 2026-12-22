@@ -293,10 +293,12 @@ type adminLastSync struct {
 	TotalSynced int
 }
 type adminSources struct {
-	rows     []adminAgent
-	health   map[string]adminHealth
-	last     adminLastSync
-	expanded string
+	rows        []adminAgent
+	health      map[string]adminHealth
+	last        adminLastSync
+	expanded    string
+	traeOn      bool
+	traeProblem string
 }
 
 func (m *model) loadAdminSources() {
@@ -306,6 +308,15 @@ func (m *model) loadAdminSources() {
 	var stats struct{ LastSync adminLastSync }
 	m.adminRead("/api/stats", &stats, func() { a.sources.last = stats.LastSync })
 	rev := a.rev
+	m.backend("traeCapture", nil, nil, func(raw json.RawMessage, err error) {
+		if rev != a.rev || m.pane != "agents" {
+			return
+		}
+		a.sources.traeProblem = ""
+		if err != nil || json.Unmarshal(raw, &a.sources.traeOn) != nil {
+			a.sources.traeProblem = tr("请检查 Trae CN 的 hooks.json，现有配置未更改。")
+		}
+	})
 	m.backend("getSourceHealth", nil, nil, func(raw json.RawMessage, err error) {
 		if rev != a.rev || m.pane != "agents" {
 			return
@@ -363,9 +374,51 @@ var sourceNotes = map[string]string{
 	"deepseek_harness": "读取 JSONL 和压缩会话，检查事件序号与尾帧是否完整。",
 	"workbuddy":        "读取本地项目中的 JSONL 会话。",
 	"zcode":            "只读查看本地 SQLite 会话库。",
+	"pi":               "按 Pi 会话的当前分支读取问题、回答、思考和内嵌图片。",
+	"trae_cn":          "从专用目录读取新问答和手动导出的 Markdown。",
 	"qwen_work":        "读取本地工作区中的历史会话。",
 	"hermes":           "只读同步当前 Hermes 配置中的会话正文、项目目录和内嵌图片。",
 	"grok_bot":         "读取本地导出的 JSON，每个文件对应一段会话。",
+}
+
+func (m *model) traeControls(busy bool) {
+	s := &m.adminState.sources
+	adminHint(tr("Trae CN 的历史库受保护。旧对话请从 Trae CN 导出 Markdown。开启收录后，新提问和最终回复会保存到上述本机目录。"))
+	if s.traeProblem != "" {
+		adminHint(s.traeProblem)
+	}
+	adminLine(func() {
+		label := tr("开启新对话收录")
+		detail := tr("将为当前用户的所有项目添加两个本机命令，并备份已有 hooks.json。收录持续到手动关闭，暂停同步只暂停归档。请在 Trae CN 中确认启用。")
+		if s.traeOn {
+			label = tr("关闭新对话收录")
+			detail = tr("仅移除当前 MemoDock 的收录命令。之前保存的对话和其他钩子会保留。")
+		}
+		if ui.Button(label).Small().Outline().Disabled(busy || s.traeProblem != "").Clicked() {
+			next := !s.traeOn
+			m.confirm(label, detail, func() {
+				m.adminState.busy = label
+				m.backend("traeCapture", []any{next}, nil, func(raw json.RawMessage, err error) {
+					m.adminState.busy = ""
+					if err != nil {
+						m.fail(err)
+						return
+					}
+					if next {
+						m.notice(tr("已配置。请在 Trae CN 的钩子设置中确认启用。"))
+					} else {
+						m.notice(tr("已关闭 Trae CN 新对话收录"))
+					}
+					if m.pane == "agents" {
+						m.adminReload()
+					}
+				})
+			})
+		}
+		if ui.Button(tr("导入历史对话…")).Small().Ghost().Disabled(busy).Clicked() {
+			m.pickAgentFile("trae_cn")
+		}
+	})
 }
 
 func (m *model) sourcesPage() {
@@ -409,7 +462,7 @@ func (m *model) sourcesPage() {
 	}
 	ui.Column().FillWidth().Gap(8).Children(func() {
 		ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
-			ui.Text(tr("本地来源")).Bold().FontSize(14)
+			ui.Text(tr("本地Agent")).Bold().FontSize(14)
 			if len(s.rows) > 0 {
 				ui.Textf(tr("已启用 %d / %d"), enabled, len(s.rows)).Muted().FontSize(12)
 			}
@@ -516,6 +569,9 @@ func (m *model) sourceRow(source *adminAgent, busy bool) {
 			state := tr("未检测到")
 			if source.Exists {
 				state = fmt.Sprintf(tr("%d 个"), source.DetectedFiles)
+				if source.DetectedFiles == 0 && (id == "trae_cn" || id == "pi") {
+					state = tr("已检测")
+				}
 			}
 			ui.Text(state).Width(80).FontSize(12).Muted()
 			ui.Textf(tr("%d 条"), source.SyncedConversations).Width(70).FontSize(12)
@@ -550,7 +606,11 @@ func (m *model) sourceRow(source *adminAgent, busy bool) {
 						m.adminCopy(source.RootPath)
 					}
 				})
-				adminHint(fmt.Sprintf(tr("上次检查 %s · 预计 %d 条会话"), adminDate(h.CheckedAt), source.EstimatedSessions))
+				if id == "trae_cn" {
+					m.traeControls(busy)
+				} else {
+					adminHint(fmt.Sprintf(tr("上次检查 %s · 预计 %d 条会话"), adminDate(h.CheckedAt), source.EstimatedSessions))
+				}
 				if h.SuspectedGaps > 0 {
 					adminHint(tr("文件可能还在写入，或记录的序号不连续。已保留原归档，可在写入结束后重试。"))
 				}

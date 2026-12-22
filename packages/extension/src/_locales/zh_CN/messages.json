@@ -1,4 +1,6 @@
 {
+  "localAgents": {"message": "本地Agent"},
+  "webApps": {"message": "网页AI"},
   "all": {"message": "全部"},
   "attachmentAccess": {"message": "仅允许扩展侧边栏或弹窗读取本地附件"},
   "attachmentFailed": {"message": "加载本地附件失败"},

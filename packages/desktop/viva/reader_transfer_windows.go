@@ -39,6 +39,8 @@ func openProjectApp(target, cwd string) bool {
 		return openRegisteredApp("dsh://") == nil
 	case "qwen_work":
 		return openRegisteredApp("qwenwork-cn://") == nil
+	case "trae_cn":
+		return openRegisteredApp("trae-cn://") == nil
 	case "cursor":
 		path := &url.URL{Scheme: "cursor", Host: "file", Path: "/" + filepath.ToSlash(cwd)}
 		return openRegisteredApp(path.String()) == nil

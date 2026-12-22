@@ -25,6 +25,8 @@ export type PlatformId =
   | 'zcode'
   | 'qwen_work'
   | 'hermes'
+  | 'pi'
+  | 'trae_cn'
   | 'grok_bot'
   | 'custom';
 
@@ -64,6 +66,8 @@ export const PLATFORM_META: Record<PlatformId, PlatformMeta> = {
   zcode: { id: 'zcode', name: 'ZCode', shortName: 'ZCode', category: 'agent', color: '#14b8a6' },
   qwen_work: { id: 'qwen_work', name: '千问办公', shortName: '千问办公', category: 'agent', color: '#615ced' },
   hermes: { id: 'hermes', name: 'Hermes', shortName: 'Hermes', category: 'agent', color: '#45464b' },
+  pi: { id: 'pi', name: 'Pi CLI', shortName: 'Pi CLI', category: 'agent', color: '#202124' },
+  trae_cn: { id: 'trae_cn', name: 'Trae CN', shortName: 'Trae CN', category: 'agent', color: '#119657' },
   grok_bot: { id: 'grok_bot', name: 'Grok Bot', shortName: 'Grok Bot', category: 'agent', color: '#48738d' },
   custom: { id: 'custom', name: '其他导入', shortName: '其他', category: 'other', color: '#64748b' },
 };
@@ -95,6 +99,8 @@ export const PLATFORM_ORDER: PlatformId[] = [
   'zcode',
   'qwen_work',
   'hermes',
+  'pi',
+  'trae_cn',
   'grok_bot',
   'custom',
 ];

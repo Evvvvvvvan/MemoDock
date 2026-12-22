@@ -173,7 +173,7 @@ export function createMcpWithSync(
   // 3. Cross-platform full-text conversation search
   registerTool(
     'search_conversations',
-    '按关键词搜索记忆坞中已归档的对话。支持15个网页AI和12个本地来源，包括Codex、Claude Code、Hermes、Antigravity和Grok Bot导出文件。',
+    '按关键词搜索记忆坞中已归档的对话。支持15个网页AI和14个本地来源，包括Codex、Claude Code、Hermes、Antigravity和Grok Bot导出文件。',
     {
       query: z.string().describe('中英文搜索关键词，如“慢SQL”“工时报表”“Auth0登录”'),
       platform: z
@@ -338,7 +338,7 @@ export function createMcpWithSync(
   // 8. Trigger local agent incremental sync & get memory stats
   registerTool(
     'sync_and_stats',
-    '同步已启用的本地来源并返回归档统计。支持Antigravity、Codex、Claude Code、Gemini CLI、Cursor、OpenCode、DeepSeek Harness、WorkBuddy、ZCode、千问办公、Hermes及Grok Bot导出文件。只查统计时将runSync设为false。',
+    '同步已启用的本地来源并返回归档统计。支持Antigravity、Codex、Claude Code、Gemini CLI、Cursor、OpenCode、DeepSeek Harness、WorkBuddy、ZCode、千问办公、Hermes、Pi CLI、Trae CN及Grok Bot导出文件。只查统计时将runSync设为false。',
     {
       runSync: z.boolean().optional().default(true).describe('是否执行增量同步'),
     },

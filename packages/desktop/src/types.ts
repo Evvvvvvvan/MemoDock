@@ -25,6 +25,8 @@ export type PlatformId =
   | 'zcode'
   | 'qwen_work'
   | 'hermes'
+  | 'pi'
+  | 'trae_cn'
   | 'grok_bot'
   | 'custom';
 
@@ -40,6 +42,8 @@ export type LocalAgentId =
   | 'zcode'
   | 'qwen_work'
   | 'hermes'
+  | 'pi'
+  | 'trae_cn'
   | 'grok_bot';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
@@ -78,6 +82,8 @@ export const PLATFORM_LIST: PlatformMeta[] = [
   { id: 'zcode', name: 'ZCode', category: 'agent', color: '#14b8a6' },
   { id: 'qwen_work', name: '千问办公', category: 'agent', color: '#615ced' },
   { id: 'hermes', name: 'Hermes', category: 'agent', color: '#45464b' },
+  { id: 'pi', name: 'Pi CLI', category: 'agent', color: '#202124' },
+  { id: 'trae_cn', name: 'Trae CN', category: 'agent', color: '#119657' },
   { id: 'grok_bot', name: 'Grok Bot', category: 'agent', color: '#48738d' },
   { id: 'chatgpt', name: 'ChatGPT', category: 'web', color: '#10a37f', homeUrl: 'https://chatgpt.com' },
   { id: 'claude', name: 'Claude', category: 'web', color: '#d97757', homeUrl: 'https://claude.ai' },

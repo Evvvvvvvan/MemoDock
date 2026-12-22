@@ -92,7 +92,7 @@ func (m *model) menu() []app.MenuItem {
 			m.adminChanged("login")
 		}},
 		{Separator: true},
-		{Title: tr("打开数据目录"), OnSelect: func() { openPath(m.service.DataDir, false) }},
+		{Title: tr("打开数据目录"), OnSelect: func() { m.openAfterLayout(m.service.DataDir, false, tr("无法打开数据目录")) }},
 		{Title: tr("退出MemoDock"), OnSelect: m.application.Quit},
 	}
 }
@@ -196,6 +196,20 @@ func (m *model) tool(name, label string) ui.Box {
 	return button.XSmall()
 }
 
+func (m *model) sourceLabel(id string) string {
+	for _, p := range m.platforms {
+		if p.ID == id {
+			switch p.Category {
+			case "agent":
+				return tr("本地Agent") + " · " + p.Name
+			case "web":
+				return tr("网页AI") + " · " + p.Name
+			}
+		}
+	}
+	return m.platformName(id)
+}
+
 func (m *model) nav(icon, label string, count int, active bool, fn func()) {
 	ui.Key(icon + "-" + label)
 	row := hit(ui.Row().FillWidth().Height(31).PadX(9).Gap(9).Items(ui.Center), label, active)
@@ -215,6 +229,9 @@ func (m *model) nav(icon, label string, count int, active bool, fn func()) {
 		}
 	}
 	if m.compact {
+		if label == m.platformName(icon) {
+			label = m.sourceLabel(icon)
+		}
 		row.Tooltip(label)
 	}
 	row.Children(func() {
@@ -338,32 +355,45 @@ func (m *model) sidebar() {
 			m.nav("star", tr("我的收藏"), m.stats.StarredCount, browsing && m.starred, func() { m.choose("", true) })
 			m.nav("paperclip", tr("附件"), m.stats.TotalAttachments, m.pane == "attachments", func() { m.openView("attachments", "") })
 			m.nav("arrow.triangle.branch", tr("项目接力"), -1, m.pane == "relay", func() { m.openView("relay", "") })
-			// 只为已归档或正在筛选的来源显示分组，零记录来源共用一个入口。
-			var idle []platform
-			for i, group := range []struct{ category, title string }{{"agent", tr("本地来源")}, {"web", tr("网页AI")}, {"other", tr("其他")}} {
-				seen, expanded := false, false
+			// 优先显示已归档或正在筛选的来源，同类零记录来源共用一个入口。
+			// 每一类的空来源只在本组内展开；新资料库也能看见本机Agent与网页AI的区别。
+			for i, group := range []struct{ category, title, more string }{
+				{"agent", tr("本地Agent"), tr("更多Agent")},
+				{"web", tr("网页AI"), tr("更多网站")},
+				{"other", tr("其他"), tr("更多来源")},
+			} {
+				var active, idle []platform
 				for _, p := range m.platforms {
 					if p.Category != group.category {
 						continue
 					}
-					count := m.stats.ByPlatform[p.ID]
-					if count == 0 && m.filter != p.ID {
+					if m.stats.ByPlatform[p.ID] > 0 || m.filter == p.ID {
+						active = append(active, p)
+					} else {
 						idle = append(idle, p)
-						continue
-					}
-					if !seen {
-						seen, expanded = true, m.groupHeader(i, group.title)
-					}
-					if expanded {
-						m.nav(p.ID, p.Name, count, browsing && m.filter == p.ID, func() { m.choose(p.ID, false) })
 					}
 				}
-			}
-			if !m.compact && len(idle) > 0 {
-				m.groupMore(0, tr("更多来源"), len(idle))
-				if m.showEmpty[0] {
-					for _, p := range idle {
-						m.nav(p.ID, p.Name, 0, false, func() { m.choose(p.ID, false) })
+				if len(active) == 0 && (len(idle) == 0 || m.compact || group.category == "other") {
+					continue
+				}
+				ui.Key(group.category)
+				if !m.groupHeader(i, group.title) {
+					continue
+				}
+				if len(active) == 0 {
+					n := min(3, len(idle))
+					active, idle = idle[:n], idle[n:]
+				}
+				show := func(items []platform) {
+					for _, p := range items {
+						m.nav(p.ID, p.Name, m.stats.ByPlatform[p.ID], browsing && m.filter == p.ID, func() { m.choose(p.ID, false) })
+					}
+				}
+				show(active)
+				if !m.compact && len(idle) > 0 {
+					m.groupMore(i, group.more, len(idle))
+					if m.showEmpty[i] {
+						show(idle)
 					}
 				}
 			}

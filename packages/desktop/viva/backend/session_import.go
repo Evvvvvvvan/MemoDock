@@ -59,7 +59,7 @@ func sessionTargets(cwd string) (map[string]bool, map[string]string) {
 	available := map[string]bool{}
 	reasons := map[string]string{}
 	for target, paths := range roots {
-		if target == "codex" || target == "grok_bot" {
+		if target == "codex" || target == "grok_bot" || target == "trae_cn" {
 			continue
 		}
 		e := localSession{target: target, root: sessionRoot(target, paths), cwd: cwd}
@@ -107,6 +107,16 @@ func (e localSession) checkSessionStore() error {
 		if err != nil {
 			return err
 		}
+	case "pi":
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		_, flat := piDirectory(home)
+		if !localTransferDirectory(path) && (flat || !localTransferDirectory(filepath.Dir(path)) && !piInstalled(home)) {
+			return errSessionLayout
+		}
+		return nil
 	case "claude_code", "gemini_cli":
 		if !localTransferDirectory(path) {
 			return errSessionLayout
@@ -223,7 +233,7 @@ func (s *service) importSession(ctx context.Context, opts M) (M, error) {
 		return nil, errSessionLayout
 	}
 	root := sessionRoot(target, roots[target])
-	if !localTransferDirectory(root) && !collectRegular(root) {
+	if target != "pi" && !localTransferDirectory(root) && !collectRegular(root) {
 		return nil, errSessionLayout
 	}
 	// 同一来源、正文和工作区只分配一个会话，复用前仍须逐条核验目标历史。
@@ -258,6 +268,8 @@ func (s *service) importSession(ctx context.Context, opts M) (M, error) {
 		return entry.installWorkBuddy()
 	case "cursor":
 		return entry.installCursor()
+	case "pi":
+		return entry.installPi()
 	case "hermes":
 		return entry.installHermes()
 	case "opencode", "zcode":

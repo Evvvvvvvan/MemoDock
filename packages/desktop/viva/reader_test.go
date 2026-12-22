@@ -691,8 +691,8 @@ func TestArchiveLayout(t *testing.T) {
 	defer cancel()
 	m := &model{
 		ctx: ctx, connected: make(chan struct{}), delivery: new(app.Delivery),
-		platforms: []platform{{ID: "codex", Name: "Codex", Category: "agent"}, {ID: "claude", Name: "Claude", Category: "web"}},
-		stats:     stats{ByPlatform: map[string]int{"codex": 2}},
+		platforms: []platform{{ID: "codex", Name: "Codex", Category: "agent"}, {ID: "pi", Name: "Pi CLI", Category: "agent"}, {ID: "claude", Name: "Claude", Category: "web"}, {ID: "chatgpt", Name: "ChatGPT", Category: "web"}},
+		stats:     stats{ByPlatform: map[string]int{"codex": 2, "claude": 1}},
 		selected:  "a", rows: []summary{{ID: "a", Title: strings.Repeat("长标题", 40), UpdatedAt: "2000-05-02T12:00:00Z"}, {ID: "b", Title: "第二条"}},
 		icons: map[string]gfx.Bitmap{},
 	}
@@ -844,9 +844,13 @@ func TestArchiveLayout(t *testing.T) {
 	m.loading = false
 	m.pane = "import"
 	check(driver.Paint())
-	click("本地来源")
-	click("更多来源 (1)")
-	if !m.folded[0] || !m.showEmpty[0] {
+	click("更多Agent (1)")
+	if !m.showEmpty[0] || m.showEmpty[1] {
+		t.Fatal("展开Agent不应改变网页列表")
+	}
+	click("本地Agent")
+	click("更多网站 (1)")
+	if !m.folded[0] || !m.showEmpty[0] || !m.showEmpty[1] {
 		t.Fatal("分组状态未生效")
 	}
 	click("切换侧栏")

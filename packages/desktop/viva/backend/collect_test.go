@@ -60,6 +60,53 @@ func TestCollectCodexActiveHistory(t *testing.T) {
 	base := M{"thread_id": thread, "end_ordinal_exclusive": 2, "end_byte_offset": len(prefix)}
 	old := prefix + msg(2, "已撤销的请求")
 	next := meta(2, home, base) + msg(3, "后卷的请求")
+	for _, tc := range []struct {
+		name, parentDir, childDir string
+		compressed                bool
+	}{
+		{"compressed", "sessions", "sessions", true},
+		{"archive-child", "sessions", "archived_sessions", false},
+		{"archive-parent", "archived_sessions", "sessions", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := t.TempDir()
+			setFixtureHome(t, h)
+			store := newStoreFixture(t)
+			parent := filepath.Join(h, ".codex", tc.parentDir, filepath.Base(first))
+			child := filepath.Join(h, ".codex", tc.childDir, filepath.Base(second))
+			data, tail := []byte(old), next
+			if tc.compressed {
+				parent += ".zst"
+				// Zstd: 8 KiB window, RLE block of 4096 leading spaces, then a final raw block.
+				const padding = 4096
+				frame := []byte{0x28, 0xb5, 0x2f, 0xfd, 0, 0x18, 2, 0x80, 0, ' '}
+				block := len(data)<<3 | 1
+				frame = append(frame, byte(block), byte(block>>8), byte(block>>16))
+				data = append(frame, data...)
+				cut := padding + len(prefix)
+				if len(data) >= cut {
+					t.Fatal("压缩前卷未覆盖偏移超过磁盘长度的情况")
+				}
+				tail = meta(2, home, M{"thread_id": thread, "end_ordinal_exclusive": 2, "end_byte_offset": cut}) + msg(3, "后卷的请求")
+			}
+			writeCollectFixture(t, parent, data, 100)
+			writeCollectFixture(t, child, []byte(tail), 101)
+			for _, want := range []int{1, 0} {
+				summary, err := store.Sync("codex", store.Config())
+				if err != nil || integer(summary["totalSynced"]) != want {
+					t.Fatalf("同步异常: %v %v", summary, err)
+				}
+				chat, err := store.Conversation(StableID("codex", thread))
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := maps(chat["messages"])
+				if len(got) != 2 || got[0]["content"] != "首卷的有效请求" || got[1]["content"] != "后卷的请求" {
+					t.Fatalf("分卷消息或顺序错误: %v", got)
+				}
+			}
+		})
+	}
 	writeCollectFixture(t, first, []byte(old), 100)
 	writeCollectFixture(t, second, []byte(next), 101)
 	id := StableID("codex", thread)

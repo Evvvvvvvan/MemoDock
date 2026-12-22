@@ -226,7 +226,7 @@ func (d *continueDraft) instructions() string {
 			return d.sessionReceipt
 		case "hermes":
 			return d.sessionReceipt + tr("。在同一配置中打开会话。列表未刷新时，可复制恢复命令在终端继续。")
-		case "gemini_cli", "opencode", "pi":
+		case "gemini_cli", "opencode", "pi", "omp":
 			return d.sessionReceipt + tr("。复制恢复命令，在已安装该工具的终端中运行。")
 		case "workbuddy":
 			return d.sessionReceipt + tr("。请在原账号下打开。列表未刷新时，请完全退出 WorkBuddy 后重开。")
@@ -282,7 +282,7 @@ func (d *continueDraft) instructions() string {
 		return tr("写入本机历史。登录后在相同项目下查找，办公端和命令行的列表可能不同。")
 	case "hermes":
 		return tr("将正文存入当前 Hermes 配置，保留项目目录，不会自动发送。")
-	case "gemini_cli", "opencode", "pi":
+	case "gemini_cli", "opencode", "pi", "omp":
 		return tr("导入后可复制命令，在终端中从同一条会话继续。不会自动发送。")
 	default:
 		return tr("写入目标项目的本地会话，不发送消息。若已有相同记录，将直接复用。")
@@ -519,8 +519,8 @@ func (d *continueDraft) resumeCommand() string {
 	case "hermes":
 		profile := backend.HermesProfileName(d.sessionPath)
 		return projectCommand(d.info.Cwd, "hermes --resume", d.sessionID, " --profile "+terminalQuote(profile))
-	case "pi":
-		return projectCommand(d.info.Cwd, "pi --session", d.sessionPath, "")
+	case "pi", "omp":
+		return projectCommand(d.info.Cwd, d.target+" --session", d.sessionPath, "")
 	case "gemini_cli":
 		return projectCommand(d.info.Cwd, "gemini --resume", d.sessionID, "")
 	case "opencode":

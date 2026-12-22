@@ -20,7 +20,13 @@ import (
 const stagePrefix = ".memodock-update-"
 const Mode = "--memodock-update"
 
-var ErrDataInApp = errors.New("数据目录位于应用包内，请先移出再升级。")
+var (
+	ErrDataInApp = errors.New("数据目录位于应用包内，请先移出再升级。")
+	ErrReadOnly  = errors.New("应用正在从只读位置运行")
+	ErrDiskFull  = errors.New("暂存更新的磁盘空间不足")
+	ErrStage     = errors.New("无法在应用目录暂存更新")
+	ErrStart     = errors.New("更新助手未能启动")
+)
 
 // 助手与桌面进程之间只传递失败阶段，不传递包含本机路径的错误。
 const (
@@ -79,6 +85,23 @@ func cleanEnv() []string {
 	return env
 }
 
+// 只读镜像和临时挂载的应用无法原地替换。启动时只查文件系统，真正升级前再核对一次。
+func ReadOnlyLocation(exe string) bool {
+	return readOnlyVolume(filepath.Dir(installedPath(exe)))
+}
+
+func stageDirectory(target string) (string, error) {
+	parent := filepath.Dir(target)
+	if readOnlyVolume(parent) {
+		return "", ErrReadOnly
+	}
+	dir, err := os.MkdirTemp(parent, stagePrefix)
+	if err != nil {
+		return "", errors.Join(ErrStage, installError(err))
+	}
+	return dir, nil
+}
+
 // 在程序同一分区准备文件。下载和校验全部完成前，不触碰原程序和归档。
 func Prepare(ctx context.Context, r Release, dataDir, previous string) (func() error, func(), error) {
 	exe, err := os.Executable()
@@ -92,7 +115,7 @@ func Prepare(ctx context.Context, r Release, dataDir, previous string) (func() e
 	if err := checkDataLocation(target, dataDir, false); err != nil {
 		return nil, nil, err
 	}
-	dir, err := os.MkdirTemp(filepath.Dir(target), stagePrefix)
+	dir, err := stageDirectory(target)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -104,12 +127,12 @@ func Prepare(ctx context.Context, r Release, dataDir, previous string) (func() e
 	path, err := Download(ctx, r, dir)
 	if err != nil {
 		discard()
-		return nil, nil, err
+		return nil, nil, installError(err)
 	}
 	helper := filepath.Join(dir, helperName)
 	if err = copyProgram(exe, helper); err != nil {
 		discard()
-		return nil, nil, err
+		return nil, nil, errors.Join(ErrStage, installError(err))
 	}
 	if filepath.Dir(path) != dir || filepath.Base(path) != r.Name {
 		discard()
@@ -129,16 +152,19 @@ func Prepare(ctx context.Context, r Release, dataDir, previous string) (func() e
 		cmd.Env = append(cleanEnv(), "MEMODOCK_DATA_DIR="+dataDir)
 		pipe, err := cmd.StdinPipe()
 		if err != nil {
-			return err
+			return errors.Join(ErrStart, err)
 		}
 		if err := cmd.Start(); err != nil {
 			pipe.Close()
-			return err
+			return errors.Join(ErrStart, installError(err))
 		}
 		_, err = pipe.Write(payload)
 		err = errors.Join(err, pipe.Close())
 		go cmd.Wait()
-		return err
+		if err != nil {
+			return errors.Join(ErrStart, err)
+		}
+		return nil
 	}
 	return start, discard, nil
 }

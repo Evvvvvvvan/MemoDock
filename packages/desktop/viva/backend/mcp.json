@@ -293,7 +293,7 @@
       },
       {
         "name": "sync_and_stats",
-        "description": "同步已启用的本地来源并返回归档统计。支持Antigravity、Codex、Claude Code、Gemini CLI、Cursor、OpenCode、DeepSeek Harness、WorkBuddy、ZCode、千问办公、Hermes、Pi CLI、Trae CN及Grok Bot导出文件。只查统计时将runSync设为false。",
+        "description": "同步已启用的本地来源并返回归档统计。支持Antigravity、Codex、Claude Code、Gemini CLI、Cursor、OpenCode、DeepSeek Harness、WorkBuddy、ZCode、千问办公、Hermes、Pi CLI、oh-my-pi、Trae CN及Grok Bot导出文件。只查统计时将runSync设为false。",
         "inputSchema": {
           "type": "object",
           "properties": {

@@ -70,6 +70,18 @@ func TestCodexImportTranscript(t *testing.T) {
 	if c.id != child || len(c.messages) != 1 || c.messages[0]["content"] != "新问题" {
 		t.Fatal("续聊中的新内容必须正常归档")
 	}
+	var compact []string
+	for _, line := range strings.Split(history, "\n") {
+		var row M
+		if json.Unmarshal([]byte(line), &row) == nil && row["type"] != "event_msg" {
+			compact = append(compact, line)
+		}
+	}
+	c = collectChat{agent: "codex"}
+	c.codex([]byte(strings.Join(compact, "\n")))
+	if c.id != child || len(c.messages) != 1 || c.messages[0]["content"] != "新问题" {
+		t.Fatal("仅保留正文的接力历史应跳过已导入部分，保留新消息")
+	}
 	if _, e := codexTranscript(M{"messages": []M{{"role": "assistant", "content": "缺少提问"}}}, true); e == nil {
 		t.Fatal("无法还原首轮时不能虚构用户输入")
 	}

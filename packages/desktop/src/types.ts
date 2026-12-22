@@ -26,6 +26,7 @@ export type PlatformId =
   | 'qwen_work'
   | 'hermes'
   | 'pi'
+  | 'omp'
   | 'trae_cn'
   | 'grok_bot'
   | 'custom';
@@ -43,6 +44,7 @@ export type LocalAgentId =
   | 'qwen_work'
   | 'hermes'
   | 'pi'
+  | 'omp'
   | 'trae_cn'
   | 'grok_bot';
 
@@ -83,6 +85,7 @@ export const PLATFORM_LIST: PlatformMeta[] = [
   { id: 'qwen_work', name: '千问办公', category: 'agent', color: '#615ced' },
   { id: 'hermes', name: 'Hermes', category: 'agent', color: '#45464b' },
   { id: 'pi', name: 'Pi CLI', category: 'agent', color: '#202124' },
+  { id: 'omp', name: 'oh-my-pi', category: 'agent', color: '#9362f4' },
   { id: 'trae_cn', name: 'Trae CN', category: 'agent', color: '#119657' },
   { id: 'grok_bot', name: 'Grok Bot', category: 'agent', color: '#48738d' },
   { id: 'chatgpt', name: 'ChatGPT', category: 'web', color: '#10a37f', homeUrl: 'https://chatgpt.com' },

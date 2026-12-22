@@ -1,3 +1,43 @@
+## MemoDock 0.0.19
+
+**[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64.exe)**
+
+[Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-macos-arm64.dmg) · [Windows installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/SHA256SUMS.txt)
+
+**Trouble updating on a Mac?** Quit MemoDock, drag the app out of the disk image into Applications, eject the image and reopen it from Applications. If 0.0.15 still shows “Update failed”, back up your archive and install the ZIP above. Keep `~/.memodock`. If you chose a custom data directory inside the app, [move it out first](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.19/docs/guide.md#update-memodock).
+
+- **Codex** picks up compressed and archived sessions. When a chat spans several files, MemoDock uses the links and event boundaries to reconstruct the conversation. Antigravity CLI and IDE logs are included too.
+- **Pi CLI and oh-my-pi** have separate entries under Local agents. Choose the project, import the chat and run the copied command. Sync again to pick up new turns on that branch.
+- **WorkBuddy** hides question wrappers in generated titles and previews. Sync once to repair archived titles, even if the original log has gone. Your messages are unchanged.
+- **Reading** now puts questions on the right. Long prompts start collapsed. Search opens the full text, and jumping from an attachment brings that file into view.
+- **Updates** detect read-only locations before downloading. When you launch from Finder or Start, the updater can use your system’s manual proxy. It distinguishes storage, folder access and updater launch problems.
+
+[Browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-browser-extension.zip) · Reload version 1.2.6 separately to see oh-my-pi in the local source filters.
+
+**Updating from 0.0.2–0.0.18?** Choose **Settings &amp; data → General → Check for updates**. Version 0.0.1 needs a manual install. [Updates and rollback](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.19/docs/guide.md#update-memodock)
+
+The Windows executables are unsigned. The Mac app has an ad hoc signature and no Apple notarization. If macOS only warns about an unverified developer, verify the source and checksum first. If you trust this copy, try opening the app, then choose **System Settings → Privacy &amp; Security → Open Anyway** for MemoDock. Stop if the checksum differs or macOS reports damage or malware. [Apple’s instructions](https://support.apple.com/en-us/102445)
+
+Thanks to [@xiaoyumuxi](https://github.com/xiaoyumuxi) for the [history import](https://github.com/Evvvvvvvan/MemoDock/pull/3) and [reader](https://github.com/Evvvvvvvan/MemoDock/pull/4) contributions.
+
+**[Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-macos-arm64.zip) · [Windows单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64.exe)**
+
+[Mac版DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-macos-arm64.dmg) · [Windows安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64-setup.exe) · [Windows便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/SHA256SUMS.txt)
+
+**Mac上点更新总是失败？** 先退出记忆坞，把应用从DMG拖到「应用程序」，推出磁盘映像，再从「应用程序」打开。0.0.15如果还提示「更新失败」，先备份，再用上面的ZIP手动安装。请保留 `~/.memodock`。如果把数据目录设在应用包内，[先把归档移出来](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.19/docs/guide.zh-CN.md#在应用内升级)。
+
+- **找回早期对话。** 现在能收录Codex的压缩记录和已归档会话。一段对话分成好几个文件时，记忆坞会核对每一卷的来源和截止位置。Antigravity的CLI和IDE目录也会一起检查。
+- **把对话带到Pi或oh-my-pi。** 在「本地Agent」里选好客户端和项目，导入后复制恢复命令，到终端运行。聊完再同步，就能接上这个分支的新消息。
+- **WorkBuddy标题还带着`<user_query>`？** 再同步一次就能清理自动标题和预览里的标签。原日志已经移走也能修复，聊天正文照旧保留。
+- **长提问先看开头。** 提问靠右显示，搜索命中折叠的部分时自动展开。从附件点「查看原文」，对应的文件也会滚到眼前。
+- **升级前检查安装位置。** 从只读位置运行时，记忆坞会说明怎么安装。从访达或开始菜单打开时，更新器也会读取系统的手动代理设置。空间不足、目录没有写入权限或升级助手启动失败时，提示也会告诉你下一步怎么做。
+
+[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-browser-extension.zip) · 如需在扩展的本地来源筛选里看到oh-my-pi，请单独更新到1.2.6。
+
+**从0.0.2至0.0.18升级**，打开「数据与设置 → 常规」，点「检查更新」。0.0.1需要手动安装。[升级与回退说明](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.19/docs/guide.zh-CN.md#在应用内升级)
+
+Windows程序未签名。Mac版采用临时签名，未经Apple公证。如果Mac只提示“无法验证开发者”，先核对下载来源和校验值。确认信任后，尝试打开一次记忆坞，再到「系统设置 → 隐私与安全性」找到MemoDock，点「仍要打开」。校验值不符、应用已损坏或系统提示有害时，请停止打开。[Apple官方说明](https://support.apple.com/zh-cn/102445)
+
 ## MemoDock 0.0.18
 
 **[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-windows-x64.exe)**

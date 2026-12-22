@@ -7,9 +7,34 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 const helperName = "apply.exe"
+
+func readOnlyVolume(dir string) bool {
+	name, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return false
+	}
+	var root [windows.MAX_PATH + 1]uint16
+	if windows.GetVolumePathName(name, &root[0], uint32(len(root))) != nil {
+		return false
+	}
+	var flags uint32
+	return windows.GetVolumeInformation(&root[0], nil, 0, nil, nil, &flags, nil, 0) == nil && flags&windows.FILE_READ_ONLY_VOLUME != 0
+}
+
+func installError(err error) error {
+	switch {
+	case errors.Is(err, windows.ERROR_WRITE_PROTECT), errors.Is(err, windows.ERROR_CLOUD_FILE_READ_ONLY_VOLUME):
+		return errors.Join(ErrReadOnly, err)
+	case errors.Is(err, windows.ERROR_DISK_FULL), errors.Is(err, windows.ERROR_HANDLE_DISK_FULL):
+		return errors.Join(ErrDiskFull, err)
+	}
+	return err
+}
 
 func installedPath(exe string) string { return exe }
 func binaryPath(target string) string { return target }

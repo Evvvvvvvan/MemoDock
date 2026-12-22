@@ -375,6 +375,7 @@ var sourceNotes = map[string]string{
 	"workbuddy":        "读取本地项目中的 JSONL 会话。",
 	"zcode":            "只读查看本地 SQLite 会话库。",
 	"pi":               "按 Pi 会话的当前分支读取问题、回答、思考和内嵌图片。",
+	"omp":              "按 oh-my-pi 会话的当前分支收录正文和内嵌图片，跳过变更日志。",
 	"trae_cn":          "从专用目录读取新问答和手动导出的 Markdown。",
 	"qwen_work":        "读取本地工作区中的历史会话。",
 	"hermes":           "只读同步当前 Hermes 配置中的会话正文、项目目录和内嵌图片。",
@@ -569,7 +570,7 @@ func (m *model) sourceRow(source *adminAgent, busy bool) {
 			state := tr("未检测到")
 			if source.Exists {
 				state = fmt.Sprintf(tr("%d 个"), source.DetectedFiles)
-				if source.DetectedFiles == 0 && (id == "trae_cn" || id == "pi") {
+				if source.DetectedFiles == 0 && (id == "trae_cn" || id == "pi" || id == "omp") {
 					state = tr("已检测")
 				}
 			}

@@ -107,13 +107,13 @@ func (e localSession) checkSessionStore() error {
 		if err != nil {
 			return err
 		}
-	case "pi":
+	case "pi", "omp":
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return err
 		}
-		_, flat := piDirectory(home)
-		if !localTransferDirectory(path) && (flat || !localTransferDirectory(filepath.Dir(path)) && !piInstalled(home)) {
+		_, flat := piSessionDirectory(home, e.target)
+		if !localTransferDirectory(path) && (flat || !localTransferDirectory(filepath.Dir(path)) && !piInstalled(home, e.target)) {
 			return errSessionLayout
 		}
 		return nil
@@ -219,7 +219,7 @@ func (s *service) importSession(ctx context.Context, opts M) (M, error) {
 		return nil, err
 	}
 	// DSH 和 WorkBuddy 按真实目录归属工作区，其他客户端按打开项目时登记的路径查找，必须保留目录别名。
-	if target == "deepseek_harness" || target == "workbuddy" {
+	if target == "deepseek_harness" || target == "workbuddy" || target == "omp" {
 		cwd, err = filepath.EvalSymlinks(cwd)
 		if err != nil {
 			return nil, err
@@ -233,7 +233,7 @@ func (s *service) importSession(ctx context.Context, opts M) (M, error) {
 		return nil, errSessionLayout
 	}
 	root := sessionRoot(target, roots[target])
-	if target != "pi" && !localTransferDirectory(root) && !collectRegular(root) {
+	if target != "pi" && target != "omp" && !localTransferDirectory(root) && !collectRegular(root) {
 		return nil, errSessionLayout
 	}
 	// 同一来源、正文和工作区只分配一个会话，复用前仍须逐条核验目标历史。
@@ -268,7 +268,7 @@ func (s *service) importSession(ctx context.Context, opts M) (M, error) {
 		return entry.installWorkBuddy()
 	case "cursor":
 		return entry.installCursor()
-	case "pi":
+	case "pi", "omp":
 		return entry.installPi()
 	case "hermes":
 		return entry.installHermes()

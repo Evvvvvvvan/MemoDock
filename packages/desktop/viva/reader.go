@@ -44,6 +44,8 @@ type readerSession struct {
 	targetID                                    string
 	jumpMatch                                   bool
 	jumpY                                       float32
+	jumpFile                                    string
+	fileRow                                     ui.Box
 	position                                    readerPosition
 }
 
@@ -202,7 +204,9 @@ func (m *model) readLatest() {
 	r := &m.reading
 	m.seekReader(n - 1)
 	r.list.ScrollToEnd()
-	r.expanded[m.reader.Messages[n-1].ID] = true
+	if last := m.reader.Messages[n-1]; last.Role != "user" {
+		r.expanded[last.ID] = true
+	}
 	r.scrollTop = false
 	r.position.latest = true
 }
@@ -217,7 +221,7 @@ func (m *model) seekReader(start int) {
 	}
 	r.documents = nil
 	r.page = nil
-	r.jumpY = 0
+	r.jumpY, r.jumpFile = 0, ""
 	r.openLatest, r.openCommand = false, false
 	r.scrollTop = true
 	r.position = readerPosition{}
@@ -647,17 +651,65 @@ func readerAdjacent(a, b message) bool {
 	return start.Year() == end.Year() && start.YearDay() == end.YearDay()
 }
 
+// 短提问按字宽收窄；宽屏仍为正文留出左侧空白，窄屏允许自动换行。
+func (m *model) readerQuestion(msg message, index int, now time.Time) {
+	r := &m.reading
+	t := ui.PageTheme()
+	width := float32(readerWidth - 24)
+	preview, clipped := r.page.clipped[msg.ID]
+	if !clipped {
+		preview = msg.Content
+	}
+	if !(clipped && r.expanded[msg.ID]) && len(msg.Attachments) == 0 && !r.thoughts[msg.ID] {
+		width = 660
+		if !strings.ContainsAny(preview, "\n\t") {
+			units := float32(0)
+			for _, ch := range preview {
+				if ch < 128 {
+					units += 0.65
+				} else {
+					units++
+				}
+				if units > 70 {
+					break
+				}
+			}
+			width = min(width, max(130, 52+units*float32(16+m.zoom)))
+		}
+	}
+	bg := t.Muted
+	if index == r.target {
+		bg = t.Selection
+	}
+	ui.Column().FillWidth().MaxWidth(readerWidth).PadX(12).PadTop(4).Gap(3).Children(func() {
+		ui.Row().FillWidth().Justify(ui.End).PadLeft(24).Children(func() {
+			ui.Column().FillWidth().MaxWidth(width).PadX(15).PadY(9).Radius(17).Gap(6).Background(bg).Children(func() {
+				m.readerBody(msg)
+			})
+		})
+		ui.Row().FillWidth().Justify(ui.End).Items(ui.Center).Gap(5).Children(func() {
+			if stamp := localStamp(msg.CreatedAt, now, true); stamp != "" {
+				ui.Text(stamp).Muted().FontSize(11).Ellipsis()
+			}
+			m.readerActions(msg, index, now)
+			m.readerExpansion(msg)
+		})
+	})
+}
+
 func (m *model) readerMessage(first int, now time.Time) {
 	r := &m.reading
 	t := ui.PageTheme()
 	msg := m.reader.Messages[first]
+	if msg.Role == "user" {
+		m.readerQuestion(msg, first, now)
+		return
+	}
 	head := first == 0 || !readerAdjacent(m.reader.Messages[first-1], msg)
 	tail := first+1 == len(m.reader.Messages) || !readerAdjacent(msg, m.reader.Messages[first+1])
 	single := head && tail
 	label, icon := m.platformName(m.reader.Platform), m.reader.Platform
 	switch msg.Role {
-	case "user":
-		label, icon = tr("你"), "person.crop.circle.fill"
 	case "system":
 		label, icon = tr("系统"), "gearshape"
 	default:
@@ -674,14 +726,12 @@ func (m *model) readerMessage(first int, now time.Time) {
 	}
 	if single && first == r.target {
 		box.Background(t.Selection)
-	} else if msg.Role == "user" {
-		box.Background(t.Info.WithAlpha(0.055))
 	}
 	box.Children(func() {
 		if head {
 			ui.Row().FillWidth().Gap(7).Items(ui.Center).Children(func() {
 				m.icon(icon, 19)
-				ui.Text(label).Bold().FontSize(14)
+				ui.Text(label).Muted().FontSize(13)
 				ui.Text(localStamp(msg.CreatedAt, now, true)).Muted().FontSize(12).Width(0).Grow(1).Ellipsis().EllipsisTooltip(true)
 				if single {
 					m.readerActions(msg, first, now)
@@ -753,16 +803,28 @@ func (m *model) readerBody(msg message) {
 	if body != "" {
 		m.readerMarkdown(msg.ID, body, false)
 	}
-	if long {
+	if msg.Role != "user" {
+		m.readerExpansion(msg)
+	}
+	m.readerAttachments(msg)
+}
+
+func (m *model) readerExpansion(msg message) {
+	r := &m.reading
+	if _, long := r.page.clipped[msg.ID]; long {
 		action := tr("展开原文")
 		if r.expanded[msg.ID] {
 			action = tr("收起原文")
 		}
 		if ui.Button(action).Small().Ghost().Clicked() {
 			r.expanded[msg.ID] = !r.expanded[msg.ID]
+			// 收起正在阅读的长消息后，原来的行内偏移可能越过整条预览。
+			if !r.expanded[msg.ID] && r.position.firstID == msg.ID && r.position.offset > 0 {
+				r.list.ScrollTo(r.start, ui.ListStart)
+				r.scrollTop = true
+			}
 		}
 	}
-	m.readerAttachments(msg)
 }
 
 func (m *model) patchReader(patch map[string]any) {

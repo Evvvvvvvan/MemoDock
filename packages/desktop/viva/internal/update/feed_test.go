@@ -171,3 +171,22 @@ func TestLiveRelease(t *testing.T) {
 	}
 	t.Logf("Latest %s, bytes %d, SHA256 %s", r.Version, r.Size, r.SHA256)
 }
+
+func TestFeedProxyExceptions(t *testing.T) {
+	for _, tc := range []struct {
+		host, rule string
+		skip       bool
+	}{
+		{"api.github.com", "localhost,127.0.0.1", false},
+		{"api.github.com", "localhost;*.github.com", true},
+		{"api.github.com", ".github.com", true},
+		{"github.com", "GITHUB.COM:443", true},
+		{"github.com", "github.com:8443", false},
+		{"github.com", "hub.com", false},
+		{"release-assets.githubusercontent.com", "*", true},
+	} {
+		if bypassProxy(tc.host, tc.rule) != tc.skip {
+			t.Errorf("代理例外匹配错误 %s %q", tc.host, tc.rule)
+		}
+	}
+}

@@ -22,6 +22,8 @@ var collectHidden = regexp.MustCompile(`(?is)<EPHEMERAL_MESSAGE>.*?</EPHEMERAL_M
 var collectReminder = regexp.MustCompile(`(?is)<system-reminder>.*?</system-reminder>`)
 var workBuddyPrefix = regexp.MustCompile(`(?is)^\s*<system-reminder(?:\s+[^>]*)?>.*?</system-reminder\s*>`)
 var workBuddyTag = regexp.MustCompile(`(?i)^<system-reminder(?:\s|>|$)`)
+var workBuddyQuery = regexp.MustCompile(`(?i)^<(?:user_query|query)(?:\s+[^>]*)?>`)
+var workBuddyQueryEnd = regexp.MustCompile(`(?i)</(?:user_query|query)\s*>`)
 var collectClaudeHidden = regexp.MustCompile(`(?is)<local-command-caveat>.*?</local-command-caveat>|<task-notification>.*?</task-notification>`)
 var collectBrowser = regexp.MustCompile(`(?is)<in-app-browser-context[^>]*>.*?</in-app-browser-context>`)
 var collectRequest = regexp.MustCompile(`(?ms)^## My request:[ \t]*\r?\n(.*)$`)
@@ -172,19 +174,30 @@ func (c *collectChat) firstUser() string {
 }
 
 // WorkBuddy会把带属性的系统提示拼在问题之前。只提取用于展示的标题，保留原始消息。
-func workBuddyTitle(title string, messages []M) string {
-	plain := func(text string) string {
-		for {
-			end := workBuddyPrefix.FindStringIndex(text)
-			if end == nil {
-				text = strings.TrimSpace(text)
-				if workBuddyTag.MatchString(text) {
-					return ""
-				}
-				return text
+func workBuddyText(raw string) string {
+	text := strings.TrimSpace(raw)
+	for {
+		end := workBuddyPrefix.FindStringIndex(text)
+		if end == nil {
+			if workBuddyTag.MatchString(text) {
+				return ""
 			}
-			text = text[end[1]:]
+			return text
 		}
+		text = strings.TrimSpace(text[end[1]:])
+	}
+}
+
+func workBuddyTitle(title string, messages []M) string {
+	plain := func(raw string) string {
+		text := workBuddyText(raw)
+		if start := workBuddyQuery.FindStringIndex(text); start != nil {
+			text = text[start[1]:]
+			if end := workBuddyQueryEnd.FindStringIndex(text); end != nil {
+				text = text[:end[0]]
+			}
+		}
+		return strings.TrimSpace(text)
 	}
 	if name := plain(title); name != "" {
 		return name
@@ -199,10 +212,31 @@ func workBuddyTitle(title string, messages []M) string {
 	return ""
 }
 
+// 只有与旧版首问自动生成的标题一致时才回填，用户手写的同名标签或示例代码必须保留。
+func workBuddyStaleTitle(title string, messages []M) bool {
+	if workBuddyTag.MatchString(title) {
+		return true
+	}
+	if workBuddyQuery.MatchString(title) {
+		for _, msg := range messages {
+			if msg["role"] == "user" {
+				if old := workBuddyText(str(msg["content"])); old != "" {
+					return title == collectTitle(old, "")
+				}
+			}
+		}
+	}
+	return false
+}
+
+func workBuddyWrapped(text string) bool {
+	return workBuddyTag.MatchString(text) || workBuddyQuery.MatchString(text)
+}
+
 func workBuddyPreview(messages []M) string {
 	for _, msg := range messages {
 		body := str(msg["content"])
-		if msg["role"] == "assistant" && body != "" && !workBuddyTag.MatchString(body) {
+		if msg["role"] == "assistant" && body != "" && !workBuddyWrapped(body) {
 			return storeClip(storeNorm(body), 180)
 		}
 	}
@@ -246,7 +280,7 @@ func (c *collectChat) parse(data []byte) error {
 		c.codex(data)
 	case "deepseek_harness":
 		return c.dsh(data)
-	case "pi":
+	case "pi", "omp":
 		return c.pi(data)
 	case "trae_cn":
 		return c.trae(data)
@@ -426,7 +460,7 @@ func (c *collectChat) codexLines(lines iter.Seq[[]byte]) bool {
 	var pending []string
 	var fallback []M
 	continuous := true
-	imported, remaining := false, 0
+	imported, remaining, visible := false, 0, 0
 	start := 0
 	visitCollectLines(c, lines, func(row codexEvent, line int) {
 		if line == 0 {
@@ -441,16 +475,24 @@ func (c *collectChat) codexLines(lines iter.Seq[[]byte]) bool {
 			if suffix, ok := strings.CutPrefix(str(p.Originator), importOrigin); ok {
 				_, count, _ := strings.Cut(suffix, "-")
 				remaining, _ = strconv.Atoi(count)
-				imported = remaining > 0
+				imported, visible = remaining > 0, remaining
 			}
 		}
 		if imported && line > 0 {
 			if row.Type == "session_meta" {
 				return
 			}
+			// 每条导入正文后都有对应的可见事件，消费完这一对再接收新消息。
+			// Codex 重存历史时可能只保留正文，两类记录须各自计数。
+			if visible > 0 && row.Type == "event_msg" && (p.Type == "user_message" || p.Type == "agent_message") {
+				visible--
+				if visible == 0 {
+					remaining = 0
+				}
+				return
+			}
 			if remaining > 0 {
-				// 每条导入正文后都有对应的可见事件，消费完这一对再接收新消息。
-				if row.Type == "event_msg" && (p.Type == "user_message" || p.Type == "agent_message") {
+				if row.Type == "response_item" && p.Type == "message" && (p.Role == "user" || p.Role == "assistant") {
 					remaining--
 				}
 				return

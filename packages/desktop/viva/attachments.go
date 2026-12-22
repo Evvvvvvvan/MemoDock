@@ -468,6 +468,7 @@ func (m *model) finishAttachmentSource(a *attachment, d detail, err error) {
 	} else {
 		m.showLoadedMessage(d, seq)
 	}
+	m.reading.jumpFile = a.ID
 }
 
 func (m *model) clearImage() {

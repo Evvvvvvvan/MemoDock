@@ -3,8 +3,11 @@ package update
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestUpgradeDataInsideBundle(t *testing.T) {
@@ -89,4 +92,37 @@ func TestUpgradeProbeDoesNotCreateUnrelatedDirectories(t *testing.T) {
 	if !errors.Is(checkDataLocation(app, filepath.Join(app, "alias"), false), ErrDataInApp) {
 		t.Fatal("包内指向外部目录的链接在换包后会消失，也应阻止升级")
 	}
+}
+
+func TestUpgradeReadOnlyDMG(t *testing.T) {
+	if !errors.Is(installError(&os.PathError{Op: "mkdir", Err: unix.EROFS}), ErrReadOnly) ||
+		!errors.Is(installError(unix.ENOSPC), ErrDiskFull) || !errors.Is(installError(unix.EDQUOT), ErrDiskFull) {
+		t.Fatal("卷权限和空间故障应给出不同提示")
+	}
+	root := t.TempDir()
+	dir, err := stageDirectory(filepath.Join(root, "MemoDock.app"))
+	if err != nil || filepath.Dir(dir) != root {
+		t.Fatalf("可写位置不能暂存更新 %v", err)
+	}
+	image := os.Getenv("MEMODOCK_TEST_DMG")
+	if image == "" {
+		return
+	}
+	mount := t.TempDir()
+	if output, err := exec.Command("hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount, image).CombinedOutput(); err != nil {
+		t.Fatalf("挂载安装镜像 %v %s", err, output)
+	}
+	defer func() {
+		if err := exec.Command("hdiutil", "detach", "-quiet", mount).Run(); err != nil {
+			t.Error(err)
+		}
+	}()
+	app := filepath.Join(mount, "MemoDock.app")
+	if !validTarget(app) || !ReadOnlyLocation(binaryPath(app)) {
+		t.Fatal("未识别只读镜像中的应用")
+	}
+	if path, err := stageDirectory(app); !errors.Is(err, ErrReadOnly) || path != "" {
+		t.Fatalf("安装镜像不应进入下载和替换流程 %v", err)
+	}
+	t.Log("只读镜像已阻止原地替换，可写位置允许创建更新目录")
 }

@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import zlib from 'node:zlib';
 import { MemoDockStore } from './db.js';
 import { makeStableId } from './stable-id.js';
-import { workBuddyTitle } from './workbuddy.js';
+import { workBuddyTitle, workBuddyWrapped } from './workbuddy.js';
 import {
   AttachmentInput,
   AgentSyncItem,
@@ -32,6 +32,7 @@ export interface CollectorRoots {
   zcodeDbPath?: string;
   hermesDbPath?: string;
   piSessionsDir?: string;
+  ompSessionsDir?: string;
   traeCnDir?: string;
   qwenWorkDir?: string;
   qwenWorkDirs?: string[];
@@ -51,6 +52,7 @@ export const ALL_LOCAL_AGENTS: readonly LocalAgentId[] = [
   'qwen_work',
   'hermes',
   'pi',
+  'omp',
   'trae_cn',
   'grok_bot',
 ];
@@ -104,8 +106,8 @@ function traeInstalled(home: string): boolean {
 }
 
 interface ResolvedCollectorRoots {
-  antigravityBrainDir: string;
-  codexSessionsDir: string;
+  antigravityBrainDirs: string[];
+  codexSessionsDirs: string[];
   claudeProjectsDir: string;
   geminiCliDir: string;
   cursorStorageDir: string;
@@ -115,6 +117,7 @@ interface ResolvedCollectorRoots {
   zcodeDbPath: string;
   hermesDbPath: string;
   piSessionsDir: string;
+  ompSessionsDir: string;
   traeCnDir: string;
   qwenWorkDirs: string[];
   grokBotDir: string;
@@ -143,9 +146,11 @@ function piSessionsDir(home: string): string {
 
 type AgentEntry = Record<string, unknown>;
 
-function parseAgentFile(filePath: string, platform: 'pi' | 'trae_cn'): UpsertConversationInput | null {
+function parseAgentFile(filePath: string, platform: 'pi' | 'omp' | 'trae_cn'): UpsertConversationInput | null {
   const stat = fs.statSync(filePath);
-  const raw = fs.readFileSync(filePath, 'utf-8');
+  const raw = platform === 'omp' && filePath.endsWith('.jsonl.gz')
+    ? zlib.gunzipSync(fs.readFileSync(filePath), { maxOutputLength: 256 << 20 }).toString()
+    : fs.readFileSync(filePath, 'utf-8');
   const messages: MessageInput[] = [];
   let externalId = path.basename(filePath, '.jsonl');
   let title = '';
@@ -202,9 +207,12 @@ function parseAgentFile(filePath: string, platform: 'pi' | 'trae_cn'): UpsertCon
     }
     if (!entries.length) return null;
     let chain = entries;
-    if (platform === 'pi') {
-      const header = entries.shift()!;
-      if (header.type !== 'session' || !header.id || Number(header.version) > 3) throw new LogGapError('无法识别Pi会话头');
+    const piSession = platform === 'pi' || platform === 'omp';
+    if (piSession) {
+      if (platform === 'omp' && entries[0].type === 'title') title = String(entries.shift()!.title || '');
+      const header = entries.shift();
+      if (header?.type !== 'session' || !header.id || Number(header.version) > 3) throw new LogGapError('无法识别会话头');
+      title ||= String(header.title || '');
       externalId = String(header.id);
       workspaceCwd = String(header.cwd || '');
       createdAt = toIsoTime(header.timestamp);
@@ -223,6 +231,7 @@ function parseAgentFile(filePath: string, platform: 'pi' | 'trae_cn'): UpsertCon
         const parent = String(row.parentId || '');
         if (!firstChild.has(parent)) firstChild.set(parent, id);
         if (row.type === 'session_info') title = String(row.name || '');
+        if (row.type === 'title_change') title = String(row.title || '');
         nodes.set(id, row);
         leaf = id;
       }
@@ -240,12 +249,13 @@ function parseAgentFile(filePath: string, platform: 'pi' | 'trae_cn'): UpsertCon
       }
     }
     for (const [index, row] of chain.entries()) {
-      if (platform === 'pi' && row.type !== 'message') continue;
-      const msg = (platform === 'pi' ? row.message : row) as AgentEntry | undefined;
+      if (piSession && row.type === 'model_change') model = String(row.modelId || row.model || model);
+      if (piSession && row.type !== 'message') continue;
+      const msg = (piSession ? row.message : row) as AgentEntry | undefined;
       if (msg?.role !== 'assistant' && msg?.role !== 'user') continue;
       const { texts, thinkings } = extractDshContentBlocks(msg.content);
       const attachments: AttachmentInput[] = [];
-      if (platform === 'pi' && Array.isArray(msg.content)) {
+      if (piSession && Array.isArray(msg.content)) {
         for (const part of msg.content) {
           if (part?.type === 'image' && /^image\/(png|jpeg|webp|gif)$/.test(part.mimeType) &&
               typeof part.data === 'string' && part.data.length <= 14_000_000 && attachments.length < 32) {
@@ -279,8 +289,12 @@ function resolveRoots(override?: CollectorRoots): ResolvedCollectorRoots {
       : [path.join(home, '.qwenworkcn'), path.join(home, '.qwen')];
 
   return {
-    antigravityBrainDir: override?.antigravityBrainDir || path.join(home, '.gemini', 'antigravity', 'brain'),
-    codexSessionsDir: override?.codexSessionsDir || path.join(home, '.codex', 'sessions'),
+    antigravityBrainDirs: override?.antigravityBrainDir
+      ? [override.antigravityBrainDir]
+      : ['antigravity', 'antigravity-cli', 'antigravity-ide'].map(dir => path.join(home, '.gemini', dir, 'brain')),
+    codexSessionsDirs: override?.codexSessionsDir
+      ? [override.codexSessionsDir]
+      : ['sessions', 'archived_sessions'].map(dir => path.join(home, '.codex', dir)),
     claudeProjectsDir: override?.claudeProjectsDir || path.join(home, '.claude', 'projects'),
     geminiCliDir: override?.geminiCliDir || path.join(home, '.gemini', 'tmp'),
     cursorStorageDir: override?.cursorStorageDir || path.join(appSupportDir(home), 'Cursor', 'User', 'workspaceStorage'),
@@ -290,6 +304,7 @@ function resolveRoots(override?: CollectorRoots): ResolvedCollectorRoots {
     zcodeDbPath: override?.zcodeDbPath || path.join(home, '.zcode', 'cli', 'db', 'db.sqlite'),
     hermesDbPath: override?.hermesDbPath ?? defaultHermesDb(home),
     piSessionsDir: override?.piSessionsDir || piSessionsDir(home),
+    ompSessionsDir: override?.ompSessionsDir || path.join(home, '.omp', 'agent', 'sessions'),
     traeCnDir: override?.traeCnDir || path.join(home, '.trae-cn', 'memodock'),
     qwenWorkDirs: qwenDirs,
     grokBotDir: override?.grokBotDir || path.join(home, '.grokbot', 'exports'),
@@ -615,14 +630,149 @@ export function parseAntigravityTranscript(filePath: string): UpsertConversation
   };
 }
 
+function readCodexData(file: string): Buffer | string {
+  if (!file.endsWith('.zst')) return file;
+  return zlib.zstdDecompressSync(fs.readFileSync(file), { maxOutputLength: 512 << 20 });
+}
+
+const codexRollout = /^rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-([0-9a-f-]{36})(?:_([0-9a-f-]{36}))?\.jsonl(?:\.zst)?$/i;
+
+// 先跨目录归组，读到实际的 history_base 之后再判断各卷是否相连。
+function agentSources(agent: LocalAgentId, files: string[]): (string | string[])[] {
+  if (agent !== 'codex') return files;
+  const groups = new Map<string, string[]>();
+  for (const file of files) {
+    const id = codexRollout.exec(path.basename(file))?.[1] ?? file;
+    const group = groups.get(id);
+    if (group) group.push(file);
+    else groups.set(id, [file]);
+  }
+  return Array.from(groups.values(), group => group.length === 1 ? group[0] : group);
+}
+
+interface CodexPart {
+  file: string;
+  bytes: Buffer | string;
+  thread: string;
+  header: { ordinal: number; type: string; payload: {
+    session_id: string; cwd: string; model_provider?: string; source?: { subagent?: unknown };
+    history_base?: { thread_id: string; end_ordinal_exclusive: number; end_byte_offset: number };
+  } };
+  parent?: CodexPart;
+  linked?: boolean;
+}
+
+function syncCodexGroup(files: string[], store: MemoDockStore, item: AgentSyncItem): void {
+  const mtimes = files.map(file => fs.statSync(file).mtimeMs);
+  if (files.every((file, i) => {
+    const cache = store.getSourceScanRecord(file);
+    return cache?.status === 'synced' && Math.abs(cache.mtimeMs - mtimes[i]) < 1;
+  })) {
+    item.skippedUnchanged += files.length;
+    return;
+  }
+  const gap = new LogGapError('Codex 分卷不完整，已保留原归档');
+  const parts = new Map<string, CodexPart>();
+  for (const file of files) {
+    const [, id, branch] = codexRollout.exec(path.basename(file))!;
+    const bytes = readCodexData(file);
+    const [first] = codexLines([bytes]);
+    if (!first) throw gap;
+    const header = JSON.parse(first) as CodexPart['header'];
+    const thread = branch || id;
+    if (parts.has(thread) || header.type !== 'session_meta' || header.payload?.session_id !== id ||
+        header.payload.source?.subagent || !Number.isSafeInteger(header.ordinal) || header.ordinal < 0) throw gap;
+    parts.set(thread, { file, bytes, thread, header });
+  }
+  for (const part of parts.values()) {
+    const { payload, ordinal } = part.header;
+    const base = payload.history_base;
+    if (!base) continue;
+    const prev = parts.get(base.thread_id);
+    if (!prev || prev.linked || !payload.cwd || prev.header.payload.cwd !== payload.cwd ||
+        ordinal !== base.end_ordinal_exclusive || ordinal <= prev.header.ordinal || !Number.isSafeInteger(base.end_byte_offset)) throw gap;
+    if (typeof prev.bytes === 'string') prev.bytes = fs.readFileSync(prev.bytes);
+    let cut = base.end_byte_offset;
+    if (cut <= 0 || prev.bytes[cut - 1] !== 10) {
+      // 服务商改名可能使第一行长度变化，只有设置回执与序号也对应时才接受修正。
+      const from = prev.header.payload.model_provider, to = payload.model_provider;
+      if (cut <= 0 || !from || !to) throw gap;
+      cut += Buffer.byteLength(from) - Buffer.byteLength(to);
+      if (cut <= 0 || prev.bytes[cut - 1] !== 10) throw gap;
+      const last = JSON.parse(prev.bytes.subarray(prev.bytes.lastIndexOf(10, cut - 2) + 1, cut).toString());
+      if (last.type !== 'event_msg' || last.payload?.type !== 'thread_settings_applied') throw gap;
+    }
+    prev.bytes = prev.bytes.subarray(0, cut);
+    prev.linked = true;
+    part.parent = prev;
+  }
+  const chats: UpsertConversationInput[] = [];
+  for (const leaf of parts.values()) {
+    if (leaf.linked) continue;
+    const chain = [leaf.bytes];
+    let start = leaf;
+    while (start.parent) {
+      start = start.parent;
+      chain.push(start.bytes);
+    }
+    const chat = parseCodexData(leaf.file, chain.reverse(), start.header.ordinal);
+    if (!chat || chat.parseHadBadLines || new Set(chat.messages.map(m => m.externalId)).size !== chat.messages.length) throw gap;
+    if (start.thread !== chat.externalId) chat.externalId += '/thread/' + start.thread;
+    chats.push(chat);
+  }
+  if (files.some((file, i) => fs.statSync(file).mtimeMs !== mtimes[i])) throw gap;
+  for (const chat of chats) store.upsertConversation({ ...chat, sourceKind: 'agent_collector' });
+  files.forEach((file, i) => store.setSourceScanMtime(file, mtimes[i], 'synced'));
+  item.synced += chats.length;
+}
+
+// 未压缩的长会话按块读取，跨块的 UTF-8 字符要等到整行凑齐后再解码。
+function* codexLines(parts: (Buffer | string)[]): Generator<string> {
+  for (const part of parts) {
+    const fd = typeof part === 'string' ? fs.openSync(part, 'r') : undefined;
+    const data = typeof part === 'string' ? Buffer.allocUnsafe(256 << 10) : part;
+    const tail: Buffer[] = [];
+    try {
+      do {
+        const length = fd === undefined ? data.length : fs.readSync(fd, data);
+        if (!length) break;
+        const block = data.subarray(0, length);
+        let pos = 0;
+        while (pos < length) {
+          const end = block.indexOf(10, pos);
+          if (end === -1) {
+            tail.push(Buffer.from(block.subarray(pos)));
+            break;
+          }
+          if (tail.length) {
+            tail.push(block.subarray(pos, end));
+            yield Buffer.concat(tail).toString();
+            tail.length = 0;
+          } else {
+            yield block.toString('utf8', pos, end);
+          }
+          pos = end + 1;
+        }
+      } while (fd !== undefined);
+      if (tail.length) yield Buffer.concat(tail).toString();
+    } finally {
+      if (fd !== undefined) fs.closeSync(fd);
+    }
+  }
+}
+
 export function parseCodexSession(filePath: string): UpsertConversationInput | null {
-  const raw = fs.readFileSync(filePath, 'utf-8');
-  const lines = raw.split('\n');
+  return parseCodexData(filePath, [readCodexData(filePath)]);
+}
+
+function parseCodexData(filePath: string, parts: (Buffer | string)[], ordinal?: number): UpsertConversationInput | null {
+  const lines = codexLines(parts);
+  let imported = false, remaining = 0, visible = 0;
   let parseHadBadLines = false;
   const messages: MessageInput[] = [];
   const fallbackEventMessages: MessageInput[] = [];
   let pendingReasoning: string[] = [];
-  let sessionId = path.basename(filePath, '.jsonl');
+  let sessionId = path.basename(filePath).replace(/\.jsonl(?:\.zst)?$/, '');
   let cwd = '';
   let model = '';
   let firstTime = '';
@@ -647,7 +797,26 @@ export function parseCodexSession(filePath: string): UpsertConversationInput | n
       ? obj.payload
       : {}) as Record<string, unknown>;
 
+    if (ordinal !== undefined && obj.ordinal !== ordinal++) throw new LogGapError('Codex 分卷序号不连续');
+    if (t === 'session_meta' && payload.source && typeof payload.source === 'object' &&
+        'subagent' in payload.source && payload.session_id && payload.id !== payload.session_id) return null;
+    if (imported) {
+      if (t === 'session_meta') continue;
+      if (visible > 0 && t === 'event_msg' && (payload.type === 'user_message' || payload.type === 'agent_message')) {
+        if (--visible === 0) remaining = 0;
+        continue;
+      }
+      if (remaining > 0) {
+        if (t === 'response_item' && payload.type === 'message' && (payload.role === 'user' || payload.role === 'assistant')) remaining--;
+        continue;
+      }
+    }
     if (t === 'session_meta') {
+      if (payload.forked_from_id || payload.memodock_import === true) {
+        const count = /^MemoDock-Import-[0-9a-f]+-(\d+)$/.exec(String(payload.originator || ''));
+        remaining = visible = Number(count?.[1] || 0);
+        imported = remaining > 0;
+      }
       if (typeof payload.session_id === 'string' && payload.session_id) sessionId = payload.session_id;
       else if (typeof payload.id === 'string' && payload.id) sessionId = payload.id;
       if (typeof payload.cwd === 'string' && payload.cwd) cwd = payload.cwd;
@@ -1875,7 +2044,7 @@ export function parseWorkBuddySession(filePath: string): UpsertConversationInput
     return {
       ...parsedClaude,
       platform: 'workbuddy',
-      title: /^<system-reminder\b/i.test(parsedClaude.title)
+      title: workBuddyWrapped(parsedClaude.title)
         ? workBuddyTitle(parsedClaude.messages, '', parsedClaude.externalId)
         : parsedClaude.title.replace(/^Claude Code\s+/, 'WorkBuddy '),
       sourceKind: 'agent_collector',
@@ -2486,10 +2655,14 @@ function findQwenWorkFiles(dirs: string[]): string[] {
   return out;
 }
 
+function isPiSession(file: string): boolean {
+  return file.endsWith('.jsonl') && path.basename(file) !== 'changes.jsonl';
+}
+
 function findFilesByAgent(roots: ResolvedCollectorRoots): Record<LocalAgentId, () => string[]> {
   return {
-    antigravity: () => findAntigravityTranscripts(roots.antigravityBrainDir),
-    codex: () => walkFiles(roots.codexSessionsDir, (p) => p.endsWith('.jsonl'), 5),
+    antigravity: () => roots.antigravityBrainDirs.flatMap(findAntigravityTranscripts),
+    codex: () => roots.codexSessionsDirs.flatMap(dir => walkFiles(dir, p => /\.jsonl(?:\.zst)?$/.test(p), 5)),
     claude_code: () => walkFiles(
       roots.claudeProjectsDir,
       (p) => p.endsWith('.jsonl') && !path.basename(p).startsWith('agent-'),
@@ -2517,7 +2690,9 @@ function findFilesByAgent(roots: ResolvedCollectorRoots): Record<LocalAgentId, (
       4
     ),
     hermes: () => fs.existsSync(roots.hermesDbPath) ? [roots.hermesDbPath] : [],
-    pi: () => walkFiles(roots.piSessionsDir, (p) => p.endsWith('.jsonl'), 4),
+    pi: () => walkFiles(roots.piSessionsDir, isPiSession, 4),
+    omp: () => walkFiles(roots.ompSessionsDir, file => isPiSession(file) ||
+      (file.endsWith('.jsonl.gz') && isPiSession(file.slice(0, -3)) && !fs.existsSync(file.slice(0, -3))), 4),
     trae_cn: () => walkFiles(roots.traeCnDir, (p) => !path.basename(p).startsWith('.') && /\.(md|jsonl)$/i.test(p), 0),
     zcode: () => fs.existsSync(roots.zcodeDbPath) ? [roots.zcodeDbPath] : [],
     qwen_work: () => findQwenWorkFiles(roots.qwenWorkDirs),
@@ -2577,8 +2752,8 @@ export function detectLocalAgents(
 
   const existingQwenRoot = roots.qwenWorkDirs.find((d) => fs.existsSync(d)) || roots.qwenWorkDirs[0];
   const rootByAgent: Record<LocalAgentId, string> = {
-    antigravity: roots.antigravityBrainDir,
-    codex: roots.codexSessionsDir,
+    antigravity: roots.antigravityBrainDirs.find(dir => fs.existsSync(dir)) || roots.antigravityBrainDirs[0],
+    codex: roots.codexSessionsDirs.find(dir => fs.existsSync(dir)) || roots.codexSessionsDirs[0],
     claude_code: roots.claudeProjectsDir,
     gemini_cli: roots.geminiCliDir,
     cursor: roots.cursorStorageDir,
@@ -2587,6 +2762,7 @@ export function detectLocalAgents(
     workbuddy: roots.workbuddyDir,
     zcode: roots.zcodeDbPath,
     pi: roots.piSessionsDir,
+    omp: roots.ompSessionsDir,
     trae_cn: roots.traeCnDir,
     hermes: roots.hermesDbPath,
     qwen_work: existingQwenRoot,
@@ -2683,6 +2859,7 @@ const SINGLE_FILE_PARSERS: Record<
   deepseek_harness: parseDeepSeekHarnessSession,
   workbuddy: parseWorkBuddySession,
   pi: (file) => parseAgentFile(file, 'pi'),
+  omp: (file) => parseAgentFile(file, 'omp'),
   trae_cn: (file) => parseAgentFile(file, 'trae_cn'),
   qwen_work: parseQwenWorkSession,
   grok_bot: (file) => parseLocalChatJson(file, 'grok_bot'),
@@ -2781,17 +2958,22 @@ class DshReader {
 function processOneAgentFile(
   store: MemoDockStore,
   agent: LocalAgentId,
-  file: string,
+  source: string | string[],
   item: AgentSyncItem,
   retryPartial: boolean,
   reader?: DshReader
 ): boolean | Promise<boolean> {
+  const file = Array.isArray(source) ? source[0] : source;
   const fail = (err: unknown) => {
     // Do NOT cache as 'empty' on read/lock/decompress errors so next sync retries cleanly
     item.errors.push(`${path.basename(file)}: ${err instanceof Error ? err.message : String(err)}`);
     return err instanceof LogGapError;
   };
   try {
+    if (Array.isArray(source)) {
+      syncCodexGroup(source, store, item);
+      return false;
+    }
     const mtimeMs = getEffectiveFileMtime(agent, file);
     const cached = store.getSourceScanRecord(file);
     const prevMtime = cached?.mtimeMs ?? store.getSourceMtime(file);
@@ -2900,7 +3082,7 @@ export function syncLocalAgents(
     item.scannedFiles = files.length;
     store.prepareSourceCheck(agent);
     let suspectedGaps = 0;
-    for (const file of files) {
+    for (const file of agentSources(agent, files)) {
       if (processOneAgentFile(store, agent, file, item, Boolean(options?.only))) suspectedGaps += 1;
     }
     store.recordSourceHealth(item, suspectedGaps);
@@ -2953,7 +3135,7 @@ export async function syncLocalAgentsAsync(
     let suspectedGaps = 0;
     const reader = agent === 'deepseek_harness' && dshReaderPath ? new DshReader() : undefined;
     try {
-      for (const file of files) {
+      for (const file of agentSources(agent, files)) {
         if (await processOneAgentFile(store, agent, file, item, Boolean(options?.only), reader)) suspectedGaps += 1;
         await yieldEventLoop();
       }

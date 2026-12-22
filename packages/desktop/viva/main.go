@@ -211,6 +211,7 @@ func run() error {
 	} else if err := m.connect(initial); err != nil {
 		return err
 	}
+	m.adminState.settings.readOnlyApp = update.ReadOnlyLocation(exe)
 	m.applyLayout()
 	for i := range m.platforms {
 		m.platforms[i].Name = tr(m.platforms[i].Name)
@@ -227,6 +228,9 @@ func run() error {
 			return err
 		}
 		m.fail(layoutErr)
+		if layoutErr == nil && updateStatus == "" && m.adminState.settings.readOnlyApp {
+			m.notice(readOnlyHint(true))
+		}
 		if updateStatus != "" {
 			go func() {
 				select {

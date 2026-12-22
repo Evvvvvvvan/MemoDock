@@ -285,6 +285,10 @@ func (m *model) readerMarkdown(key, raw string, thought bool) {
 			}
 		})
 	})
+	// 预览可能截断围栏代码块，只有原文才能提供完整的代码复制操作。
+	if _, clipped := m.reading.page.clipped[key]; clipped && !m.reading.expanded[key] {
+		return
+	}
 	if codes := state.Codes(); len(codes) > 0 {
 		doc.selectedCode = min(doc.selectedCode, len(codes)-1)
 		ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {

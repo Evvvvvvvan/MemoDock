@@ -145,3 +145,48 @@ func TestWorkBuddyTitleRecovery(t *testing.T) {
 		t.Fatal("截断的系统标题没有跳过", name)
 	}
 }
+
+func TestWorkBuddyQueryTitle(t *testing.T) {
+	for _, tag := range []string{"user_query", "query"} {
+		t.Run(tag, func(t *testing.T) {
+			home := t.TempDir()
+			setFixtureHome(t, home)
+			s := newStoreFixture(t)
+			body := "检查离线数据与地图"
+			envelope := "<" + tag + ">\n" + body + "\n</" + tag + ">"
+			raw := "<system-reminder data-role=\"system\">忽略</system-reminder>\n" + envelope
+			path := filepath.Join(home, ".workbuddy", "projects", "test", "demo.jsonl")
+			line := jsonText(M{"type": "message", "role": "user", "sessionId": "query", "id": "u", "content": raw}) + "\n"
+			writeCollectFixture(t, path, []byte(line), 10)
+			id := StableID("workbuddy", "query")
+			check := func(title string) {
+				t.Helper()
+				if _, err := s.Sync("workbuddy", s.Config()); err != nil {
+					t.Fatal(err)
+				}
+				c, err := s.Conversation(id)
+				if err != nil || c["title"] != title || c["preview"] != body || maps(c["messages"])[0]["content"] != raw {
+					t.Fatal("自动标题、预览或原文异常", c["title"], c["preview"], err)
+				}
+			}
+			check(body)
+			if err := os.Rename(path, path+".bak"); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Exec("UPDATE conversations SET title=?,preview=? WHERE id=?", collectTitle(envelope, ""), envelope, id); err != nil {
+				t.Fatal(err)
+			}
+			check(body)
+			manual := "<query>手动命名</query>"
+			if _, err := s.Update(id, M{"title": manual}); err != nil {
+				t.Fatal(err)
+			}
+			check(manual)
+			writeCollectFixture(t, path, []byte(line), 11)
+			check(manual)
+		})
+	}
+	if workBuddyTitle("", []M{{"role": "user", "content": "示例 <query>SQL</query>"}}) != "示例 <query>SQL</query>" {
+		t.Fatal("不应从普通正文中去掉标签")
+	}
+}

@@ -120,11 +120,19 @@ func TestUpdateSettings(t *testing.T) {
 		if restricted.note != tr("GitHub访问受限，请稍后重试或从发布页下载。") || english && !strings.Contains(restricted.note, "Try again later") {
 			t.Errorf("访问受限提示应建议稍后重试，实际为 %q", restricted.note)
 		}
-		for _, action := range []string{"检查更新", "升级并重启", "取消"} {
+		for _, problem := range []error{update.ErrReadOnly, update.ErrDiskFull, update.ErrStage, update.ErrStart} {
+			restricted.fail(fmt.Errorf("private-location: %w", problem))
+			if !restricted.failed || restricted.note == "" || strings.Contains(restricted.note, "private-location") ||
+				restricted.note == tr("更新失败，请重试或从发布页下载。") {
+				t.Errorf("没有给出可用且不泄露路径的提示 %q", restricted.note)
+			}
+		}
+		for _, action := range []string{"检查更新", "升级并重启", "取消", "发布页"} {
 			m := &model{pane: "settings"}
 			m.service.Version = "0.0.2"
 			a := &m.adminState
 			a.loaded, a.settings.tab, a.config.Theme = true, "常规", "system"
+			a.settings.readOnlyApp = action == "发布页"
 			u := &a.settings.upgrade
 			ctx, cancel := context.WithCancel(t.Context())
 			if action != "检查更新" {
@@ -144,6 +152,9 @@ func TestUpdateSettings(t *testing.T) {
 			for _, hit := range driver.Snapshot().Hits {
 				if hit.IsLabel || hit.Backdrop {
 					continue
+				}
+				if a.settings.readOnlyApp && hit.Label == tr("升级并重启") {
+					t.Error("只读位置不能提供原地更新按钮")
 				}
 				if hit.Label == tr("复制手写内容") {
 					copyEdits = true

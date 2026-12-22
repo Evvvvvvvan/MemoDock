@@ -219,13 +219,33 @@ def exercise(home, old, package, previous, *, legacy_bundle=False, new_helper=Fa
                 stop(info["pid"], exe)
 
 
+# 反馈过更新失败的版本需用旧助手实测。PR 环境只下载公开文件，运行前核对固定摘要。
+def verify_legacy(packages):
+    previous = "0.0.15"
+    name = DOWNLOAD.replace(f"-{VERSION}-", f"-{previous}-")
+    digest = ("8004bb3f0b9c0ce07c1a12657c35fbb4d901d21a2bf31533cf02b31d7d9fdf6f" if WINDOWS_HOST else
+              "6d7d3e020d8ee171a63afdc44bf8e91c31a77612827cbc276cd196391609892a")
+    package = checked(packages, DOWNLOAD)
+    with tempfile.TemporaryDirectory(prefix="MemoDock 0.0.15 ") as temp:
+        home = Path(temp).resolve()
+        old = home / name
+        subprocess.run(["curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--retry", "3",
+                        f"https://github.com/Evvvvvvvan/MemoDock/releases/download/v{previous}/{name}",
+                        "-o", old], check=True)
+        require(sha(old) == digest, "Unexpected 0.0.15 package")
+        exercise(home, old, package, previous)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--download", type=Path)
+    parser.add_argument("--legacy", type=Path)
     parser.add_argument("packages", type=Path, nargs="?")
     parser.add_argument("old", type=Path, nargs="?")
     args = parser.parse_args()
-    if args.download:
+    if args.legacy:
+        verify_legacy(args.legacy)
+    elif args.download:
         download_previous(args.download)
     else:
         if not args.packages or not args.old:

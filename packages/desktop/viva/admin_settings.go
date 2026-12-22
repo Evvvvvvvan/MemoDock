@@ -42,6 +42,7 @@ type adminSettings struct {
 	plan         adminPlan
 	port, tab    string
 	upgrade      updateUI
+	readOnlyApp  bool
 }
 
 func (m *model) loadAdminSettings() {

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"memodock/desktop/backend/internal/zstd"
@@ -19,6 +20,10 @@ var codexRollout = regexp.MustCompile(`^rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-(
 
 // 文件名只用于缩小候选范围。同一线程有多个后继分卷时，无法只凭命名判定哪一条分支仍生效。
 func codexPairs(files []string) map[string]string {
+	// 跨目录分卷也要先处理前卷，配对成功后才能跳过后卷。
+	slices.SortStableFunc(files, func(a, b string) int {
+		return strings.Compare(filepath.Base(a), filepath.Base(b))
+	})
 	base := map[string]string{}
 	next := map[string]string{}
 	counts := map[string]int{}
@@ -36,7 +41,7 @@ func codexPairs(files []string) map[string]string {
 	}
 	pairs := map[string]string{}
 	for k, parent := range base {
-		if child := next[k]; counts[k] == 2 && child != "" && parent < child {
+		if child := next[k]; counts[k] == 2 && child != "" && filepath.Base(parent) < filepath.Base(child) {
 			pairs[parent] = child
 		}
 	}
@@ -175,7 +180,11 @@ func (s *Store) codexPair(parent, child string) (handled bool, updated, skipped 
 	if sid == "" || link["thread_id"] != sid || str(meta["cwd"]) == "" || !strings.HasSuffix(strings.TrimSuffix(parent, ".zst"), "-"+sid+".jsonl") {
 		return
 	}
-	if ordinal <= 0 || cut <= 0 || int64(cut) > parentInfo.Size() || link["end_byte_offset"] != float64(cut) || link["end_ordinal_exclusive"] != float64(ordinal) {
+	compressed := strings.HasSuffix(parent, ".zst")
+	if (!compressed && int64(cut) > parentInfo.Size()) || (compressed && cut > 256<<20) {
+		return
+	}
+	if ordinal <= 0 || cut <= 0 || link["end_byte_offset"] != float64(cut) || link["end_ordinal_exclusive"] != float64(ordinal) {
 		return
 	}
 	c := &collectChat{agent: "codex", path: child}
@@ -209,11 +218,7 @@ func (s *Store) codexPair(parent, child string) (handled bool, updated, skipped 
 		defer parentFile.Close()
 		var previous io.ReaderAt = parentFile
 		// 分卷偏移基于解压后的字节，只保留后卷引用的前缀。
-		if strings.HasSuffix(parent, ".zst") {
-			cut := integer(link["end_byte_offset"])
-			if cut <= 0 || cut > 256<<20 {
-				return
-			}
+		if compressed {
 			data, readErr := io.ReadAll(io.LimitReader(zstd.NewReader(parentFile), int64(cut)))
 			if readErr != nil || len(data) != cut {
 				return

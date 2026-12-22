@@ -17,6 +17,8 @@ import chatglm from './platforms/chatglm.ico';
 import google_ai_mode from './platforms/google_ai_mode.png';
 import antigravity from './platforms/antigravity.png';
 import codex from './platforms/codex.png';
+import pi from './platforms/pi.svg';
+import omp from './platforms/omp.svg';
 import claude_code from './platforms/claude_code.png';
 import gemini_cli from './platforms/gemini_cli.png';
 import cursor from './platforms/cursor.svg';
@@ -28,7 +30,7 @@ import qwen_work from './platforms/qwen_work.png';
 import hermes from './platforms/hermes.png';
 import grok_bot from './platforms/grok_bot.png';
 
-export const platformIcons: Record<PlatformId, string> = {
+export const platformIcons: Record<PlatformId | 'pi' | 'omp', string> = {
   chatgpt,
   claude,
   gemini,
@@ -46,6 +48,8 @@ export const platformIcons: Record<PlatformId, string> = {
   google_ai_mode,
   antigravity,
   codex,
+  pi,
+  omp,
   claude_code,
   gemini_cli,
   cursor,

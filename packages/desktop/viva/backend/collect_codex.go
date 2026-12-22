@@ -159,14 +159,18 @@ func codexPrefix(previous io.Reader, header M) (*collectChat, bool) {
 	return earlier, err == nil && continuous && !earlier.bad && lines == want && (used == cut || used == end && settings)
 }
 
+// 分卷缓存须标识上一次验证过的卷头。即使首条消息相同，卷头中的父卷或截点也可能变化。
+const codexVolumePrefix = mediaSynced + ":codex:"
+
 type codexVolume struct {
-	path, thread string
-	info         os.FileInfo
-	mtime        float64
-	synced       bool
-	header       M
-	parent       *codexVolume
-	hasChild     bool
+	path, thread    string
+	cached, current string
+	info            os.FileInfo
+	mtime           float64
+	synced          bool
+	header          M
+	parent          *codexVolume
+	hasChild        bool
 }
 
 func (v *codexVolume) open() (*os.File, io.Reader, error) {
@@ -193,6 +197,7 @@ func (v *codexVolume) connect(volumes map[string]*codexVolume, sid string) error
 		return errLogGap
 	}
 	v.header = header
+	v.current = codexVolumePrefix + hash(string(scan.Bytes()))
 	if meta["history_base"] == nil {
 		return nil
 	}
@@ -283,11 +288,12 @@ func (s *Store) codexGroup(paths []string) (int, int, error) {
 		if err != nil {
 			return 0, 0, err
 		}
-		synced := cache["status"] == mediaSynced && math.Abs(num(cache["mtimeMs"])-mtime) < 1
+		status := str(cache["status"])
+		synced := strings.HasPrefix(status, codexVolumePrefix) && math.Abs(num(cache["mtimeMs"])-mtime) < 1
 		if synced {
 			skipped++
 		}
-		volumes[thread] = &codexVolume{path: path, thread: thread, info: info, mtime: mtime, synced: synced}
+		volumes[thread] = &codexVolume{path: path, thread: thread, cached: status, info: info, mtime: mtime, synced: synced}
 	}
 	if skipped == len(paths) {
 		return 0, skipped, nil
@@ -319,7 +325,7 @@ func (s *Store) codexGroup(paths []string) (int, int, error) {
 		if start.thread != sid {
 			id += "/thread/" + start.thread
 		}
-		c, err := s.codexHistory(leaf, id, unchanged)
+		c, err := s.codexHistory(leaf, id, unchanged && leaf.cached == leaf.current)
 		if err != nil {
 			return 0, 0, err
 		}
@@ -344,7 +350,7 @@ func (s *Store) codexGroup(paths []string) (int, int, error) {
 		}
 		for _, v := range volumes {
 			if !v.synced {
-				if err := tx.SetSourceScanMtime(v.path, v.mtime, mediaSynced); err != nil {
+				if err := tx.SetSourceScanMtime(v.path, v.mtime, v.current); err != nil {
 					return err
 				}
 			}

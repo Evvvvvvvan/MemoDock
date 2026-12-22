@@ -126,9 +126,14 @@ func TestCodexVolumeChain(t *testing.T) {
 	verify(4, 0, true)
 	writeCollectFixture(t, leaf, []byte(last+msg(7, "four")), 107)
 	verify(4, 1, false)
+	// 末卷首条消息没变也不能跳过失效的前卷偏移。
+	writeCollectFixture(t, leaf, []byte(head("local", 5, second, len(middle)-1)+msg(6, "three")+msg(7, "four")+msg(8, "invalid")), 108)
+	verify(4, 0, true)
+	writeCollectFixture(t, leaf, []byte(last+msg(7, "four")), 109)
+	verify(4, 1, false)
 	// 同号、无引用关系的两段真实对话需要各自可查。
 	unrelated := importUUID()
-	writeCollectFixture(t, path("sessions", "03", "_"+unrelated), []byte(head("local", 0, "", 0)+msg(1, "independent")), 108)
+	writeCollectFixture(t, path("sessions", "03", "_"+unrelated), []byte(head("local", 0, "", 0)+msg(1, "independent")), 110)
 	verify(4, 1, false)
 	other, err := store.Conversation(StableID("codex", sid+"/thread/"+unrelated))
 	if err != nil || other["title"] != "independent" {

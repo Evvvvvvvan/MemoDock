@@ -139,7 +139,7 @@ def wait_for_main_window(app, timeout):
     raise RuntimeError(f"{failure} for PID {app.pid}")
 
 
-def verify(executable, launch, standalone=False):
+def verify(executable, launch, standalone=False, open_folder=False):
     resources = executable.parent / "Resources" if os.name == "nt" else executable.parent.parent / "Resources"
     platforms = resources / "assets" / "platforms"
     if standalone:
@@ -188,6 +188,15 @@ def verify(executable, launch, standalone=False):
                 if os.name == "nt":
                     hwnd = wait_for_main_window(app, 30)
                     print(f"Desktop ready, PID {app.pid}, visible MemoDock window {hwnd:#x} responded to WM_NULL")
+                    if open_folder:
+                        # 在安装版的实际窗口中操作，随后用同一进程验证窗口响应和后台读写。
+                        script = Path(__file__).with_name("check-open-folder.ps1").resolve()
+                        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-File", script,
+                                        "-Handle", str(hwnd), "-ProcessId", str(app.pid), "-Directory", data,
+                                        "-SettingsLabel", "数据与设置", "-OpenLabel", "打开目录"], check=True, timeout=60)
+                        if wait_for_main_window(app, 5) != hwnd:
+                            raise RuntimeError("Opening the data folder replaced the desktop window")
+                        print("The same window responded after opening the data folder")
                 atlas = verify_handoff(info["port"])
                 verify_mcp(executable, home, env, info["port"], *atlas)
                 second = subprocess.run([executable], cwd=home, env=env, timeout=10, check=True)
@@ -211,5 +220,6 @@ if __name__ == "__main__":
     parser.add_argument("executable", type=Path)
     parser.add_argument("--launch", action="store_true", help="Check desktop service, Atlas handoff and single instance")
     parser.add_argument("--standalone", action="store_true", help="Check a standalone Windows EXE without Resources")
+    parser.add_argument("--open-folder", action="store_true", help="Exercise the installed Windows Settings button")
     args = parser.parse_args()
-    verify(args.executable.resolve(strict=True), args.launch, args.standalone)
+    verify(args.executable.resolve(strict=True), args.launch, args.standalone, args.open_folder)

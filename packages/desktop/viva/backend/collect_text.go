@@ -20,6 +20,7 @@ var errLogGap = errors.New("日志疑似缺行、序号不连续或尾帧未写�
 var collectMeta = regexp.MustCompile(`(?is)<ADDITIONAL_METADATA>.*?</ADDITIONAL_METADATA>|<USER_SETTINGS_CHANGE>.*?</USER_SETTINGS_CHANGE>|<SYSTEM_MESSAGE>.*?</SYSTEM_MESSAGE>|</?USER_REQUEST>|\x{FFFC}`)
 var collectHidden = regexp.MustCompile(`(?is)<EPHEMERAL_MESSAGE>.*?</EPHEMERAL_MESSAGE>|<HOOK_OUTPUT>.*?</HOOK_OUTPUT>`)
 var collectReminder = regexp.MustCompile(`(?is)<system-reminder>.*?</system-reminder>`)
+var workBuddyPrefix = regexp.MustCompile(`(?is)^\s*<system-reminder(?:\s+[^>]*)?>.*?</system-reminder\s*>`)
 var collectClaudeHidden = regexp.MustCompile(`(?is)<local-command-caveat>.*?</local-command-caveat>|<task-notification>.*?</task-notification>`)
 var collectBrowser = regexp.MustCompile(`(?is)<in-app-browser-context[^>]*>.*?</in-app-browser-context>`)
 var collectRequest = regexp.MustCompile(`(?ms)^## My request:[ \t]*\r?\n(.*)$`)
@@ -168,8 +169,36 @@ func (c *collectChat) firstUser() string {
 	}
 	return first
 }
+
+// WorkBuddy会把带属性的系统提示拼在问题之前。只提取用于展示的标题，保留原始消息。
+func workBuddyTitle(title string, messages []M) string {
+	plain := func(text string) string {
+		for {
+			end := workBuddyPrefix.FindStringIndex(text)
+			if end == nil {
+				return strings.TrimSpace(text)
+			}
+			text = text[end[1]:]
+		}
+	}
+	if name := plain(title); name != "" {
+		return name
+	}
+	for _, msg := range messages {
+		if msg["role"] == "user" {
+			if text := plain(str(msg["content"])); text != "" {
+				return text
+			}
+		}
+	}
+	return ""
+}
+
 func (c *collectChat) record(st fs.FileInfo, mtime float64) M {
 	title := pickText(c.title, c.firstUser(), c.messages[0]["content"])
+	if c.agent == "workbuddy" {
+		title = workBuddyTitle(c.title, c.messages)
+	}
 	fallback := platformName(c.agent) + " " + c.id[:min(8, len(c.id))]
 	return M{"platform": c.agent, "externalId": c.id, "title": collectTitle(title, fallback), "workspaceCwd": c.cwd, "model": c.model,
 		"createdAt": pickText(c.first, collectBirth(st)), "updatedAt": pickText(c.last, iso(st.ModTime())),
@@ -202,6 +231,10 @@ func (c *collectChat) parse(data []byte) error {
 		c.codex(data)
 	case "deepseek_harness":
 		return c.dsh(data)
+	case "pi":
+		return c.pi(data)
+	case "trae_cn":
+		return c.trae(data)
 	case "claude_code", "workbuddy":
 		c.claude(data)
 	case "qwen_work":

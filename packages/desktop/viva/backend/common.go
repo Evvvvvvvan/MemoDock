@@ -226,6 +226,8 @@ var platforms = map[string]M{
 	"zcode":            {"id": "zcode", "name": "ZCode", "category": "agent", "color": "#14b8a6"},
 	"qwen_work":        {"id": "qwen_work", "name": "千问办公", "category": "agent", "color": "#615ced"},
 	"hermes":           {"id": "hermes", "name": "Hermes", "category": "agent", "color": "#45464b"},
+	"pi":               {"id": "pi", "name": "Pi CLI", "category": "agent", "color": "#202124"},
+	"trae_cn":          {"id": "trae_cn", "name": "Trae CN", "category": "agent", "color": "#119657"},
 	"grok_bot":         {"id": "grok_bot", "name": "Grok Bot", "category": "agent", "color": "#48738d"},
 	"custom":           {"id": "custom", "name": "其他导入", "category": "other", "color": "#64748b"},
 }

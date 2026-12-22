@@ -327,6 +327,21 @@ func (s *service) invoke(ctx context.Context, method string, args []any, preview
 		arg = args[0]
 	}
 	switch method {
+	case "traeCapture":
+		var enabled *bool
+		if len(args) > 0 {
+			next, ok := arg.(bool)
+			if !ok {
+				return nil, errTraeHooks
+			}
+			enabled = &next
+		}
+		return traeHookConfig(s.exe, enabled)
+	case "traePreview", "piPreview":
+		if len(args) != 2 {
+			return nil, errors.New("缺少文档")
+		}
+		return s.agentPreview(method, str(arg), str(args[1]))
 	case "documentPreview":
 		if len(args) != 2 {
 			return nil, errors.New("缺少文档")
@@ -357,7 +372,7 @@ func (s *service) invoke(ctx context.Context, method string, args []any, preview
 		return claudeDesktopReady(str(obj(arg)["id"]), str(obj(arg)["cli"]))
 	case "dshTransfer":
 		return s.dshTransfer(obj(arg))
-	case "grokBotDraft":
+	case "grokBotDraft", "traeDraft":
 		return s.handoffText(obj(arg))
 	case "sendToWeb":
 		return s.sendToWeb(ctx, obj(arg), preview)

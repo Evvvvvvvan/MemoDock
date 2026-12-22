@@ -14,9 +14,10 @@ function Assert-ArchiveDigest([string]$Path) {
     Write-Host "$name SHA-256 OK"
 }
 
-function Invoke-DesktopCheck([string]$Path, [switch]$Standalone) {
+function Invoke-DesktopCheck([string]$Path, [switch]$Standalone, [switch]$OpenFolder) {
     $options = @("--launch")
     if ($Standalone) { $options += "--standalone" }
+    if ($OpenFolder) { $options += "--open-folder" }
     python -B scripts/check-desktop.py $Path @options
     if ($LASTEXITCODE) { throw "Desktop test failed for $Path" }
 }
@@ -99,7 +100,7 @@ function Test-Install([string]$Stage) {
 }
 
 function Test-LaunchAndUninstall {
-    Invoke-DesktopCheck "$install\MemoDock.exe"
+    Invoke-DesktopCheck "$install\MemoDock.exe" -OpenFolder
     $uninstallers = @(Get-ChildItem -LiteralPath $install -Filter "unins*.exe" -File)
     if ($uninstallers.Count -ne 1) { throw "Expected a single uninstaller" }
     Invoke-Setup $uninstallers[0].FullName

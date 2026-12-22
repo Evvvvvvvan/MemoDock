@@ -24,6 +24,8 @@ func openProjectApp(target, cwd string) bool {
 		return exec.Command("/usr/bin/open", "-b", "com.deepseek.dsh").Run() == nil
 	case "qwen_work":
 		return exec.Command("/usr/bin/open", "-b", "cn.qwenwork.desktop.mac").Run() == nil
+	case "trae_cn":
+		return exec.Command("/usr/bin/open", "-b", "cn.trae.app").Run() == nil
 	case "cursor":
 		return exec.Command("/usr/bin/open", "-b", "com.todesktop.230313mzl4w4u92", cwd).Run() == nil
 	}

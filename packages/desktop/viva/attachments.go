@@ -620,11 +620,11 @@ func (m *model) imagePage() {
 					}
 					ui.Text(strings.Join(details, "  ·  ")).FillWidth().Ellipsis().EllipsisTooltip(true).FontSize(12).Muted()
 				})
-				if !html && a.SourceURL != "" && ui.Button(tr("打开来源链接")).Ghost().Small().Clicked() && !openPath(a.SourceURL, true) {
-					m.notice(tr("无法打开来源链接"))
+				if !html && a.SourceURL != "" && ui.Button(tr("打开来源链接")).Ghost().Small().Clicked() {
+					m.openAfterLayout(a.SourceURL, true, tr("无法打开来源链接"))
 				}
-				if !html && a.LocalPath != "" && ui.Button(tr("用默认应用查看")).Small().Outline().Clicked() && !openPath(a.LocalPath, false) {
-					m.notice(tr("无法打开文件"))
+				if !html && a.LocalPath != "" && ui.Button(tr("用默认应用查看")).Small().Outline().Clicked() {
+					m.openAfterLayout(a.LocalPath, false, tr("无法打开文件"))
 				}
 			})
 			if a.LocalPath == "" {

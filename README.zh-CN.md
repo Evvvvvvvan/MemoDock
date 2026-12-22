@@ -19,9 +19,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="下载macOS版ZIP，6.47 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="下载Windows安装包，7.64 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="下载Chrome和Edge扩展，0.33 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="下载macOS版ZIP，6.47 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="下载Windows安装包，7.64 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="下载Chrome和Edge扩展，0.33 MiB"></a>
   <a href="https://docs.qq.com/doc/DUFpJcFBHdWNkVm9G" title="记忆坞微信交流群，在腾讯文档查看进群二维码"><img src="docs/readme/wechat-zh.svg" width="156" height="46" alt="记忆坞微信交流群，在腾讯文档查看进群二维码"></a>
 </p>
 
@@ -69,7 +69,7 @@
 
 后来我用记忆坞把这段问答导进了Codex。**重开Codex，那段对话就在历史列表里。** 我在Mac上核对了4轮、32条消息，逐条都对得上。点进去又聊了一轮，记忆坞只同步了新增的一问一答。
 
-记忆坞能按11种本机客户端各自的格式写入问答。导入后，可以直接打开、按标题查找，或用会话编号恢复，具体取决于目标客户端。
+记忆坞能按12种本机客户端各自的格式写入问答。导入后，可以直接打开、按标题查找，或用会话编号恢复，具体取决于目标客户端。
 
 <details>
 <summary>查看迁移过程 · 从记忆坞写入，在Hermes打开</summary>
@@ -156,13 +156,13 @@ AI厂商之间的竞争越激烈，对我们越有利。今天这家好用就用
 
 ## 快速开始
 
-| 平台 | 下载v0.0.17 | 其他格式 |
+| 平台 | 下载v0.0.18 | 其他格式 |
 | --- | --- | --- |
-| macOS 14+ · Apple芯片 | [应用ZIP · 6.47 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-macos-arm64.dmg) |
-| Windows x64 | [安装包 · 7.64 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-windows-x64-setup.exe) | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-windows-x64.exe) · [便携ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-windows-x64.zip) |
-| Chrome / Edge 116+ | [浏览器扩展](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-browser-extension.zip) | [安装与配对](docs/guide.zh-CN.md#浏览器扩展) |
+| macOS 14+ · Apple芯片 | [应用ZIP · 6.47 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-macos-arm64.dmg) |
+| Windows x64 | [安装包 · 7.64 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-windows-x64-setup.exe) | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-windows-x64.exe) · [便携ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-windows-x64.zip) |
+| Chrome / Edge 116+ | [浏览器扩展](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-browser-extension.zip) | [安装与配对](docs/guide.zh-CN.md#浏览器扩展) |
 
-上表列的是下载大小。Mac版采用临时签名，未经Apple公证，Windows版未签名。打开前请按[安装指南](docs/guide.zh-CN.md#安装桌面应用)核对[SHA-256](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/SHA256SUMS.txt)。
+上表列的是下载大小。Mac版采用临时签名，未经Apple公证，Windows版未签名。打开前请按[安装指南](docs/guide.zh-CN.md#安装桌面应用)核对[SHA-256](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/SHA256SUMS.txt)。
 
 1. **打开桌面端。** 首次启动会自动同步支持的本机历史。在「本地同步」里可以逐个开关来源。如果只想看示例，请使用没有个人历史的独立系统账号。
 2. **按需配对浏览器扩展。** 解压扩展，在浏览器的扩展管理页开启开发者模式，加载解压后的目录。在桌面端「数据与设置 → 配对与安全」生成6位配对码，填到扩展侧栏。打开网页对话，回复结束后扩展就会收录页面上可读的消息。
@@ -203,7 +203,7 @@ ChatGPT、Claude、Gemini、DeepSeek、Kimi、豆包、通义千问、腾讯元�
 
 扩展收录已打开页面里能读取的内容。未打开的历史可用平台导出包补充。网页续聊只填草稿，不会在云端重建逐条历史。[网站与域名](docs/guide.zh-CN.md#浏览器扩展)
 
-### 12个本机来源
+### 14个本地Agent来源
 
 <p>
   <img src="packages/shared/platforms/codex.png" alt="Codex" title="Codex" width="26" height="26"> &nbsp;
@@ -213,6 +213,8 @@ ChatGPT、Claude、Gemini、DeepSeek、Kimi、豆包、通义千问、腾讯元�
   <img src="packages/shared/platforms/opencode.svg" alt="OpenCode" title="OpenCode" width="26" height="26"> &nbsp;
   <img src="packages/shared/platforms/deepseek_harness.png" alt="DeepSeek Harness" title="DeepSeek Harness" width="26" height="26"> &nbsp;
   <img src="packages/shared/platforms/hermes.png" alt="Hermes" title="Hermes" width="26" height="26"> &nbsp;
+  <img src="packages/shared/platforms/pi.svg" alt="Pi CLI" title="Pi CLI" width="26" height="26"> &nbsp;
+  <img src="packages/shared/platforms/trae_cn.png" alt="Trae CN" title="Trae CN" width="26" height="26"> &nbsp;
   <img src="packages/shared/platforms/workbuddy.svg" alt="WorkBuddy" title="WorkBuddy" width="26" height="26"> &nbsp;
   <img src="packages/shared/platforms/zcode.png" alt="ZCode" title="ZCode" width="26" height="26"> &nbsp;
   <img src="packages/shared/platforms/qwen_work.png" alt="千问办公" title="千问办公" width="26" height="26"> &nbsp;
@@ -220,9 +222,11 @@ ChatGPT、Claude、Gemini、DeepSeek、Kimi、豆包、通义千问、腾讯元�
   <img src="packages/shared/platforms/grok_bot.png" alt="Grok Bot" title="Grok Bot" width="26" height="26">
 </p>
 
-Codex、Claude Code、Gemini CLI、Cursor、OpenCode、DeepSeek Harness、Hermes、WorkBuddy、ZCode、千问办公、Antigravity、Grok Bot。
+Codex、Claude Code、Gemini CLI、Cursor、OpenCode、DeepSeek Harness、Hermes、Pi CLI、Trae CN、WorkBuddy、ZCode、千问办公、Antigravity、Grok Bot。
 
-其中11种支持写入本机会话。Antigravity写入为实验功能。Grok Bot只读取指定目录的导出文件，续聊时只填草稿。[同步目录](docs/guide.zh-CN.md#本地来源) · [导入与恢复](docs/guide.zh-CN.md#导入会话)
+**12种支持写入本机会话。** 比如把一段Codex对话[带到Pi CLI](docs/guide.zh-CN.md#pi-cli)，运行复制出的命令就能接着聊。下次同步，新问答会追加到原来的分支。Antigravity写入为实验功能。
+
+**另两种用草稿续聊。** [Trae CN](docs/guide.zh-CN.md#trae-cn)支持导入Markdown，也可自行开启本机钩子收录后续问答。续聊时复制草稿，在Trae CN中粘贴。Grok Bot只读取指定目录的导出文件，续聊时只填草稿。[同步目录](docs/guide.zh-CN.md#本地来源) · [导入与恢复](docs/guide.zh-CN.md#导入会话)
 
 ## MCP接入
 

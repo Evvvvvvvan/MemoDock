@@ -398,8 +398,8 @@ func (m *model) adminPlayground() {
 				if id == "" {
 					return tr("全部来源")
 				}
-				return m.platformName(id)
-			}).Width(185).Small().Height(28).Disabled(busy).Changed() {
+				return m.sourceLabel(id)
+			}).Width(224).Small().Height(28).Disabled(busy).Changed() {
 				changed = true
 			}
 			if !s.basic && ui.Select(&s.budget, []int{4800, 9600, 16000}, func(n int) string { return fmt.Sprintf("%d tokens", n) }).Width(134).Small().Height(28).Disabled(busy).Changed() {

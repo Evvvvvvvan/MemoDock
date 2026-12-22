@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-var LocalAgents = []string{"antigravity", "codex", "claude_code", "gemini_cli", "cursor", "opencode", "deepseek_harness", "workbuddy", "zcode", "qwen_work", "hermes", "grok_bot"}
+var LocalAgents = []string{"antigravity", "codex", "claude_code", "gemini_cli", "cursor", "opencode", "deepseek_harness", "workbuddy", "zcode", "qwen_work", "hermes", "pi", "trae_cn", "grok_bot"}
 
 func IsLocalAgent(id string) bool { return slices.Contains(LocalAgents, id) }
 
@@ -50,6 +50,19 @@ func collectRoots() (map[string][]string, error) {
 			codex = ""
 		}
 	}
+	pi, _ := piDirectory(home)
+	// 第一个目录是唯一的收录来源，其余路径只用来判断是否装过客户端。
+	trae := []string{
+		filepath.Join(home, ".trae-cn", "memodock"),
+		filepath.Join(home, ".trae-cn"),
+		filepath.Join(cursor, "Trae CN", "ModularData", "ai-agent", "database.db"),
+		filepath.Join(cursor, "TRAE SOLO CN", "ModularData", "ai-agent", "database.db"),
+	}
+	if runtime.GOOS == "darwin" {
+		trae = append(trae, "/Applications/Trae CN.app", filepath.Join(home, "Applications", "Trae CN.app"))
+	} else if local := os.Getenv("LOCALAPPDATA"); runtime.GOOS == "windows" && local != "" {
+		trae = append(trae, filepath.Join(local, "Programs", "Trae CN", "Trae CN.exe"))
+	}
 	return map[string][]string{
 		"antigravity":      {filepath.Join(home, ".gemini/antigravity/brain")},
 		"codex":            {codex},
@@ -62,6 +75,8 @@ func collectRoots() (map[string][]string, error) {
 		"zcode":            {filepath.Join(home, ".zcode/cli/db/db.sqlite")},
 		"qwen_work":        {filepath.Join(home, ".qwenworkcn"), filepath.Join(home, ".qwen")},
 		"hermes":           {hermesDatabase(home)},
+		"pi":               {pi},
+		"trae_cn":          trae,
 		"grok_bot":         {filepath.Join(home, ".grokbot/exports")},
 	}, nil
 }
@@ -81,6 +96,9 @@ func collectFiles(agent string, roots []string) ([]string, error) {
 		return nil, nil
 	}
 	switch agent {
+	case "trae_cn":
+		// 仅采集专用交接目录，不尝试读取客户端受保护的会话库。
+		return traeFiles(root)
 	case "zcode", "hermes":
 		add(root)
 		return paths, nil
@@ -143,7 +161,7 @@ func collectFiles(agent string, roots []string) ([]string, error) {
 			}
 			accept := false
 			switch agent {
-			case "codex":
+			case "codex", "pi":
 				accept = strings.HasSuffix(base, ".jsonl")
 			case "claude_code", "workbuddy":
 				accept = strings.HasSuffix(base, ".jsonl") && !strings.HasPrefix(base, "agent-")
@@ -224,9 +242,16 @@ func (s *Store) Detect() ([]M, error) {
 				continue
 			}
 			if _, e := os.Stat(dir); e == nil {
-				root = dir
+				if id != "trae_cn" {
+					root = dir
+				}
 				exists = true
 				break
+			}
+		}
+		if id == "pi" && !exists {
+			if home, e := os.UserHomeDir(); e == nil {
+				exists = piInstalled(home)
 			}
 		}
 		files, scanErr := collectFiles(id, dirs)
@@ -369,7 +394,8 @@ func (s *Store) collectOne(agent, path string, retry bool) (int, bool, bool, err
 	recheck := same && cached["status"] == "recheck"
 	media := collectsMedia(agent)
 	backfill := same && media && (cached["status"] == "synced" || cached["status"] == nil || recheck)
-	checkEmpty := same && media && cached["status"] == "empty"
+	// 曾按旧表结构扫描过的ZCode库即使未改动，也需要重新识别一次。
+	checkEmpty := same && (media || agent == "zcode") && cached["status"] == "empty"
 	if same && !recheck && !backfill && !checkEmpty && !(partial && retry) {
 		if partial {
 			return 0, true, true, errors.New("日志仍有疑似缺口，可单独重试")
@@ -427,7 +453,8 @@ func (s *Store) collectOne(agent, path string, retry bool) (int, bool, bool, err
 			inputs = []M{input.record(info, mtime)}
 		}
 	}
-	if err != nil {
+	dbGap := agent == "zcode" && errors.Is(err, errLogGap)
+	if err != nil && !dbGap {
 		return 0, false, errors.Is(err, errLogGap), err
 	}
 	if agent == "deepseek_harness" {
@@ -436,6 +463,9 @@ func (s *Store) collectOne(agent, path string, retry bool) (int, bool, bool, err
 		}
 	}
 	status := "empty"
+	if agent == "zcode" {
+		status = "empty-zcode-v2"
+	}
 	if media {
 		status = mediaEmpty
 	}
@@ -476,6 +506,9 @@ func (s *Store) collectOne(agent, path string, retry bool) (int, bool, bool, err
 		if bad {
 			status = "partial"
 		}
+	}
+	if dbGap {
+		status = "partial"
 	}
 	if err = s.SetSourceScanMtime(path, mtime, status); err != nil {
 		return count, false, false, err

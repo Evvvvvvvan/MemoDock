@@ -156,7 +156,7 @@ jobs:
             'TestReaderReloadErrors', 'TestRelayDraftRecovery', 'TestRelayDetachDuringSync',
             'TestUpdateSettings', 'TestUpdateRestartGuard', 'TestWindowsEmbeddedResources', 'TestWindowsMathJSRT', 'TestWindowsMathUntrustedScript',
             'TestOfflineMathLayout', 'TestReaderFormulaBoundaries', 'TestReaderFormulaAndLinks',
-            'TestDesktopLanguage', 'TestArchiveLayoutFile', 'TestArchivePreview',
+            'TestDesktopLanguage', 'TestArchiveLayoutFile', 'TestArchiveLayout', 'TestArchivePreview', 'TestDataDirectoryAfterLayout',
             'TestSyncKeepsEditedDraft', 'TestDraftChangesNeedReview', 'TestReopenTransfer', 'TestResumeDestination', 'TestLocalSessionLinks',
             'TestTransferScope', 'TestCommandResultNavigation', 'TestCommandPreview',
             'TestDraftSyncAndSourceJump', 'TestDraftSyncOptionsOnly', 'TestHandoffNavigation',
@@ -194,6 +194,8 @@ jobs:
             'TestDraftMasksBeforeClipping', 'TestDraftLanguagePreservesConversation', 'TestProjectHandoffLanguage',
             'TestNativeImport', 'TestNativeImportStores', 'TestNativeImportClientHistory', 'TestNativeImportTransaction', 'TestClaudeDesktopImport',
             'TestNativeAntigravity', 'TestWebHandoff',
+            'TestPiNativeSession', 'TestPiHistory', 'TestTraeCapture', 'TestTraeHistory',
+            'TestWorkBuddyTitleRecovery', 'TestZCodeSplitHistory',
             'TestHermesHistory', 'TestHermesImport', 'TestHermesProfileOwner', 'TestHermesIndexCompatibility', 'TestHermesImportRollback'
           )
           $pattern = '^(TestWindows.*|TestDSHTransfer.*|' + ($cases -join '|') + ')$'

@@ -252,7 +252,36 @@ func (s *Store) SetSourceScanMtime(path string, mtimeMs float64, status string) 
 		ON CONFLICT(source_path) DO UPDATE SET mtime_ms=excluded.mtime_ms,status=excluded.status,updated_at=excluded.updated_at`, path, mtimeMs, status, now())
 }
 
+// 旧标题可能在系统提示中间就被截断。用归档的完整发言回填，避免依赖原文件仍在或时间戳变化。
+func (s *Store) repairWorkBuddyTitles() error {
+	rows, err := s.Query("SELECT id FROM conversations WHERE platform='workbuddy' AND title LIKE '<system-reminder%'")
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if err := s.Transaction(func(tx *Store) error {
+			id := str(row["id"])
+			msgs, err := tx.Query("SELECT role,content FROM messages WHERE conversation_id=? AND role='user' ORDER BY seq", id)
+			if err != nil {
+				return err
+			}
+			title := collectTitle(workBuddyTitle("", msgs), "WorkBuddy "+id[:min(8, len(id))])
+			n, err := tx.Changes("UPDATE conversations SET title=? WHERE id=? AND title LIKE '<system-reminder%'", title, id)
+			if err != nil || n == 0 {
+				return err
+			}
+			return tx.rebuildOne(id, true)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Store) PrepareSourceCheck(agent string) error {
+	if agent == "workbuddy" {
+		return s.repairWorkBuddyTitles()
+	}
 	if agent != "antigravity" && agent != "deepseek_harness" {
 		return nil
 	}

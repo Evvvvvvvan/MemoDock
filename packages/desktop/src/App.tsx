@@ -70,6 +70,8 @@ const FALLBACK_CONFIG: MemoDockConfig = {
     zcode: true,
     qwen_work: true,
     hermes: true,
+    pi: true,
+    trae_cn: true,
     grok_bot: true,
   },
   theme: 'system',

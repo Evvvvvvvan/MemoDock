@@ -19,9 +19,9 @@ I built **MemoDock** to keep my chats on my computer. I can [take a few messages
 </p>
 
 <p align="center">
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="Download macOS ZIP, 6.47 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="Download Windows installer, 7.64 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="Download Chrome and Edge extension, 0.33 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="Download macOS ZIP, 6.47 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="Download Windows installer, 7.64 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="Download Chrome and Edge extension, 0.33 MiB"></a>
   <a href="https://docs.qq.com/doc/DUFpJcFBHdWNkVm9G" title="Join the MemoDock WeChat group. View the QR code in Tencent Docs."><img src="docs/readme/wechat-en.svg" width="156" height="46" alt="Join the MemoDock WeChat group. View the QR code in Tencent Docs."></a>
 </p>
 
@@ -69,7 +69,7 @@ Halfway through building MemoDock, I ran out of quota in Antigravity and switche
 
 I used MemoDock to import that conversation into Codex. **When I reopened Codex, the thread was right there in its history.** On my Mac, all 32 messages across four turns matched. I kept going for one more turn, and MemoDock synced just the two new messages.
 
-MemoDock writes conversations in the native formats of 11 local clients. Depending on the client, you can open the session directly, find it by title or resume by ID.
+MemoDock writes conversations in the native formats of 12 local clients. Depending on the client, you can open the session directly, find it by title or resume by ID.
 
 <details>
 <summary>See both sides of a transfer to Hermes</summary>
@@ -152,13 +152,13 @@ I like seeing AI companies compete. I can use whichever tool works best today an
 
 ## Quick start
 
-| Platform | Download v0.0.17 | Other options |
+| Platform | Download v0.0.18 | Other options |
 | --- | --- | --- |
-| macOS 14+ · Apple silicon | [App ZIP · 6.47 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-macos-arm64.dmg) |
-| Windows x64 | [Installer · 7.64 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-windows-x64-setup.exe) | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-windows-x64.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-windows-x64.zip) |
-| Chrome or Edge 116+ | [Browser extension](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-browser-extension.zip) | [Install and pair](docs/guide.md#browser-extension) |
+| macOS 14+ · Apple silicon | [App ZIP · 6.47 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-macos-arm64.dmg) |
+| Windows x64 | [Installer · 7.64 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-windows-x64-setup.exe) | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-windows-x64.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-windows-x64.zip) |
+| Chrome or Edge 116+ | [Browser extension](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-browser-extension.zip) | [Install and pair](docs/guide.md#browser-extension) |
 
-Sizes refer to downloads. The Mac app has an ad hoc signature and no Apple notarization. Windows executables are unsigned. [Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/SHA256SUMS.txt) before opening it.
+Sizes refer to downloads. The Mac app has an ad hoc signature and no Apple notarization. Windows executables are unsigned. [Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/SHA256SUMS.txt) before opening it.
 
 1. **Launch the desktop app.** MemoDock syncs supported local histories on first launch. Adjust individual sources under **Local sync**. To try only the samples, use a separate computer account with no personal history.
 2. **Pair the extension if you use web chats.** Unzip the extension, enable developer mode in your browser’s extension manager and choose **Load unpacked**. Enter the six-digit code from the app’s pairing settings in the extension side panel. The extension saves the visible conversation when a reply finishes.
@@ -199,7 +199,7 @@ ChatGPT, Claude, Gemini, DeepSeek, Kimi, Doubao, Qwen, Yuanbao, Grok, Perplexity
 
 The extension saves content it can read on open pages. Import provider exports for older conversations. Web transfers fill a draft and do not create a multi-turn history on the site. [Sites and domains](docs/guide.md#browser-extension)
 
-### 12 local sources
+### 14 local agent sources
 
 <p>
   <img src="packages/shared/platforms/codex.png" alt="Codex" title="Codex" width="26" height="26"> &nbsp;
@@ -209,6 +209,8 @@ The extension saves content it can read on open pages. Import provider exports f
   <img src="packages/shared/platforms/opencode.svg" alt="OpenCode" title="OpenCode" width="26" height="26"> &nbsp;
   <img src="packages/shared/platforms/deepseek_harness.png" alt="DeepSeek Harness" title="DeepSeek Harness" width="26" height="26"> &nbsp;
   <img src="packages/shared/platforms/hermes.png" alt="Hermes" title="Hermes" width="26" height="26"> &nbsp;
+  <img src="packages/shared/platforms/pi.svg" alt="Pi CLI" title="Pi CLI" width="26" height="26"> &nbsp;
+  <img src="packages/shared/platforms/trae_cn.png" alt="Trae CN" title="Trae CN" width="26" height="26"> &nbsp;
   <img src="packages/shared/platforms/workbuddy.svg" alt="WorkBuddy" title="WorkBuddy" width="26" height="26"> &nbsp;
   <img src="packages/shared/platforms/zcode.png" alt="ZCode" title="ZCode" width="26" height="26"> &nbsp;
   <img src="packages/shared/platforms/qwen_work.png" alt="Qwen Work" title="Qwen Work" width="26" height="26"> &nbsp;
@@ -216,9 +218,11 @@ The extension saves content it can read on open pages. Import provider exports f
   <img src="packages/shared/platforms/grok_bot.png" alt="Grok Bot" title="Grok Bot" width="26" height="26">
 </p>
 
-Codex, Claude Code, Gemini CLI, Cursor, OpenCode, DeepSeek Harness, Hermes, WorkBuddy, ZCode, Qwen Work, Antigravity, Grok Bot.
+Codex, Claude Code, Gemini CLI, Cursor, OpenCode, DeepSeek Harness, Hermes, Pi CLI, Trae CN, WorkBuddy, ZCode, Qwen Work, Antigravity, Grok Bot.
 
-Eleven clients support session writes. Writing to Antigravity is experimental. Grok Bot reads exported files from a designated folder and accepts drafts only. [Source folders](docs/guide.md#local-sources) · [Import and resume](docs/guide.md#import-chat)
+**12 clients accept native session writes.** For example, [move a Codex chat to Pi CLI](docs/guide.md#pi-cli), run the copied command and ask your next question. Sync picks up the new turns on the same branch. Writing to Antigravity is experimental.
+
+**Two clients use drafts.** [Trae CN](docs/guide.md#trae-cn) supports Markdown imports and optional local hooks for new chats. To continue, paste the draft in Trae CN.  Grok Bot reads exported files from a designated folder and accepts drafts only. [Source folders](docs/guide.md#local-sources) · [Import and resume](docs/guide.md#import-chat)
 
 ## MCP integration
 

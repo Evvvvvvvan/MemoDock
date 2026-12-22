@@ -370,7 +370,7 @@ func (s *Store) Upsert(in M) (M, error) {
 		}
 	}
 	err := s.Transaction(func(tx *Store) error {
-		existing, err := tx.One("SELECT starred,tags_json,created_at FROM conversations WHERE id=?", id)
+		existing, err := tx.One("SELECT starred,tags_json,created_at,title FROM conversations WHERE id=?", id)
 		if err != nil {
 			return err
 		}
@@ -394,6 +394,24 @@ func (s *Store) Upsert(in M) (M, error) {
 				return err
 			}
 			old = maps(detail["messages"])
+		}
+		// Pi日志只追加。旧文件或同编号的其他正文不能覆盖已经收录的新一轮对话。
+		if platform == "pi" && len(old) > 0 {
+			for i, prev := range old {
+				if i >= len(clean) || clean[i]["externalId"] != prev["externalId"] || clean[i]["role"] != prev["role"] || clean[i]["content"] != prev["content"] {
+					return errors.New("Pi 会话较旧或正文冲突，已保留原归档")
+				}
+			}
+			if in["sourceKind"] == "import" {
+				if len(old) == len(clean) {
+					return nil
+				}
+				in = gomaps.Clone(in)
+				delete(in, "starred")
+				delete(in, "tags")
+				delete(in, "forceReplace")
+				in["sourceKind"] = "agent_collector"
+			}
 		}
 		messages := clean
 		if len(old) > 0 && !truth(in["forceReplace"]) {
@@ -461,6 +479,13 @@ func (s *Store) Upsert(in M) (M, error) {
 		created := storeFirst(str(in["createdAt"]), str(existing["created_at"]), str(prior["created_at"]), str(first["createdAt"]), synced)
 		updated := storeFirst(str(in["updatedAt"]), str(last["createdAt"]), created)
 		title := storeClip(strings.TrimSpace(storeFirst(str(in["title"]), "未命名对话")), 200)
+		if platform == "workbuddy" && in["sourceKind"] == "agent_collector" && existing != nil {
+			// 只允许重新生成自动标题，用户在本机改过的名字优先。
+			saved := str(existing["title"])
+			if saved != "" && saved != collectTitle(workBuddyTitle("", old), "") && !strings.HasPrefix(strings.ToLower(saved), "<system-reminder") {
+				title = saved
+			}
+		}
 		preview := storeClip(storeNorm(str(first["content"])), 180)
 		tags := storeTags(prior["tags_json"])
 		if in["tags"] != nil {

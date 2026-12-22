@@ -321,7 +321,7 @@ function renderShell(): void {
           </div>
           <button id="btn-star-filter" class="md-star-filter" title="${ui('onlyStarred')}">${ICON_STAR}</button>
         </div>
-        <div id="platform-chips" class="md-chips"></div>
+        <div id="platform-chips" class="md-platform-groups"></div>
       </section>
 
       <div id="pairing-banner" class="md-pairing-banner hidden">
@@ -538,6 +538,13 @@ function updateCurrentTabBar(): void {
   sub.textContent = `${stateText}${countText}${timeText}`;
 }
 
+function sourceLabel(platform: PlatformId): string {
+  const meta = PLATFORM_META[platform];
+  const name = platformLabel(meta.name);
+  if (meta.category === 'other') return name;
+  return ui(meta.category === 'agent' ? 'localAgents' : 'webApps') + ' · ' + name;
+}
+
 function renderPlatformChips(): void {
   const container = document.getElementById('platform-chips');
   if (!container) return;
@@ -547,27 +554,27 @@ function renderPlatformChips(): void {
   const withoutCount = PLATFORM_ORDER.filter((p) => (state.byPlatform[p] || 0) === 0 && p !== 'custom');
   const ordered = [...withCount, ...withoutCount];
 
-  const chipsHtml: string[] = [
-    `<button class="md-chip ${state.platform === 'all' ? 'active' : ''}" data-platform="all">
-      <span>${ui('all')}</span>
-      ${totalCount > 0 ? `<span class="md-chip-count">${totalCount}</span>` : ''}
-    </button>`,
-  ];
-
-  for (const pid of ordered) {
-    const meta = PLATFORM_META[pid];
-    const count = state.byPlatform[pid] || 0;
-    const isActive = state.platform === pid;
-    chipsHtml.push(
-      `<button class="md-chip ${isActive ? 'active' : ''}" data-platform="${pid}">
-        ${renderPlatformIcon(meta.id)}
-        <span>${escapeHtml(platformLabel(meta.shortName))}</span>
-        ${count > 0 ? `<span class="md-chip-count">${count}</span>` : ''}
-      </button>`
-    );
-  }
-
-  container.innerHTML = chipsHtml.join('');
+  const chip = (pid: PlatformId | 'all') => {
+    const meta = pid === 'all' ? null : PLATFORM_META[pid];
+    const count = pid === 'all' ? totalCount : state.byPlatform[pid] || 0;
+    const active = state.platform === pid;
+    return `<button class="md-chip ${active ? 'active' : ''}" data-platform="${pid}" aria-pressed="${active}">
+      ${meta ? renderPlatformIcon(meta.id) : ''}
+      <span>${meta ? escapeHtml(platformLabel(meta.shortName)) : ui('all')}</span>
+      ${count > 0 ? `<span class="md-chip-count">${count}</span>` : ''}
+    </button>`;
+  };
+  const previous = Array.from(container.querySelectorAll('.md-chips'), (row) => row.scrollLeft);
+  const groups = (['web', 'agent'] as const).map((category) => {
+    const label = ui(category === 'agent' ? 'localAgents' : 'webApps');
+    const chips = ordered.filter((id) => PLATFORM_META[id].category === category).map(chip);
+    return `<span class="md-source-label">${label}</span>
+      <div class="md-chips" role="group" aria-label="${label}">${chips.join('')}</div>`;
+  });
+  container.innerHTML = `<div class="md-source-general">${chip('all')}${ordered.includes('custom') ? chip('custom') : ''}</div>${groups.join('')}`;
+  container.querySelectorAll('.md-chips').forEach((row, index) => {
+    row.scrollLeft = previous[index] || 0;
+  });
 }
 
 function renderResults(): void {
@@ -623,7 +630,7 @@ function renderResults(): void {
             <div class="md-card-badges">
               <span class="md-plat-tag">
                 ${renderPlatformIcon(meta.id)}
-                <span>${escapeHtml(platformLabel(meta.name))}</span>
+                <span>${escapeHtml(sourceLabel(meta.id))}</span>
               </span>
               <button type="button" class="md-card-star ${item.starred ? 'active' : ''}" data-act="toggle-star" title="${item.starred ? ui('unstar') : ui('star')}">${item.starred ? '★' : '☆'}</button>
               ${item.isLocalOnly ? `<span class="md-local-tag">${ui('localOnly')}</span>` : ''}
@@ -790,7 +797,7 @@ function renderDetailView(): void {
         <div class="md-card-badges">
           <span class="md-plat-tag">
             ${renderPlatformIcon(meta.id)}
-            <span>${escapeHtml(platformLabel(meta.name))}</span>
+            <span>${escapeHtml(sourceLabel(meta.id))}</span>
           </span>
           ${conv.model ? `<span class="md-model-tag">${escapeHtml(conv.model)}</span>` : ''}
           ${conv.isLocalOnly ? `<span class="md-local-tag">${ui('localOnly')}</span>` : ''}
@@ -1290,8 +1297,9 @@ function bindShellEvents(): void {
 
   // Smooth horizontal wheel scroll for chips
   chips?.addEventListener('wheel', (e) => {
-    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-      chips.scrollLeft += e.deltaY;
+    const row = (e.target as HTMLElement).closest('.md-chips');
+    if (row && row.scrollWidth > row.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      row.scrollLeft += e.deltaY;
       e.preventDefault();
     }
   });

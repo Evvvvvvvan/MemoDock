@@ -42,6 +42,11 @@ func collectDatabase(agent, path string, mtime float64) (result []M, err error) 
 	}
 	seen := map[string]bool{}
 	for _, c := range chats {
+		if agent == "zcode" && c.bad {
+			// 单个损坏会话保留旧归档，其他完整会话仍可以进入同步队列。
+			err = errLogGap
+			continue
+		}
 		if len(c.messages) == 0 || seen[c.id] {
 			continue
 		}
@@ -49,7 +54,7 @@ func collectDatabase(agent, path string, mtime float64) (result []M, err error) 
 		c.agent, c.path = agent, path
 		result = append(result, c.record(info, mtime))
 	}
-	return result, nil
+	return result, err
 }
 
 func cursorBubbleText(b M) string {
@@ -364,6 +369,12 @@ func zcodeRows(db *Store, tables map[string]bool, names string, aliases map[stri
 }
 
 func collectZCode(db *Store, tables map[string]bool) ([]*collectChat, error) {
+	if tables["session"] && tables["message"] && tables["part"] {
+		return collectZCodeParts(db)
+	}
+	if !tables["messages"] && !tables["chat_messages"] && !tables["turns"] && !tables["session_messages"] {
+		return nil, errZCodeFormat
+	}
 	meta, err := zcodeRows(db, tables, "sessions conversations chats", map[string]string{
 		"id": "id session_id conversation_id uuid", "title": "title name summary", "cwd": "cwd workspace workspace_cwd project_path directory", "model": "model model_name",
 		"created": "created_at createdAt timestamp", "updated": "updated_at updatedAt last_active_at",

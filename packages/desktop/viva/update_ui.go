@@ -50,9 +50,7 @@ func (m *model) updateLine() {
 			return
 		}
 		if (available || u.failed) && ui.Button(tr("发布页")).Small().Height(28).Ghost().Clicked() {
-			if !openPath("https://github.com/Evvvvvvvan/MemoDock/releases/latest", true) {
-				m.notice(tr("无法打开发布页"))
-			}
+			m.openAfterLayout("https://github.com/Evvvvvvvan/MemoDock/releases/latest", true, tr("无法打开发布页"))
 		}
 		if available {
 			if ui.Button(tr("升级并重启")).Small().Height(28).Primary().Disabled(busy).Clicked() {

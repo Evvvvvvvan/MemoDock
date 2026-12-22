@@ -97,6 +97,16 @@ const LOCAL_AGENTS: Array<{
     fallbackPath: '~/.hermes/state.db',
   },
   {
+    id: 'pi',
+    desc: '按当前分支同步Pi CLI会话和原文',
+    fallbackPath: '~/.pi/agent/sessions',
+  },
+  {
+    id: 'trae_cn',
+    desc: '读取主动收录的事件和手动导出的Markdown，保留受保护的原库',
+    fallbackPath: '~/.trae-cn/memodock',
+  },
+  {
     id: 'grok_bot',
     desc: '读取本地导出的JSON对话，每个文件一段会话',
     fallbackPath: '~/.grokbot/exports',

@@ -1,4 +1,6 @@
 {
+  "localAgents": {"message": "Local agents"},
+  "webApps": {"message": "Web apps"},
   "all": {"message": "All"},
   "attachmentAccess": {"message": "Only the extension panel or popup can read local attachments."},
   "attachmentFailed": {"message": "Could not load local attachment."},

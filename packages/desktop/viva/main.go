@@ -43,6 +43,17 @@ func stdioMode(args []string, resources string) bool {
 }
 
 func main() {
+	// 由Trae的本机钩子启动时不初始化窗口、后台服务或HTTP监听。
+	if len(os.Args) == 2 && os.Args[1] == backend.TraeHookFlag {
+		exe, err := os.Executable()
+		if err == nil {
+			err = backend.CaptureTrae(exe, os.Stdin)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "MemoDock could not archive the local Trae event.")
+		}
+		return
+	}
 	if err := run(); err != nil {
 		if errors.Is(err, context.Canceled) {
 			return

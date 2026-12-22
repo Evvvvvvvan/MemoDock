@@ -252,3 +252,38 @@ func continuation(conv, opts M) M {
 	}
 	return result
 }
+
+func (s *service) agentPreview(method, name, encoded string) (M, error) {
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil || len(data) > 32<<20 || !utf8.Valid(data) {
+		return nil, errors.New("无法读取会话文件")
+	}
+	c := collectChat{agent: "trae_cn", path: filepath.Base(name)}
+	label := "Trae CN"
+	if method == "piPreview" {
+		c.agent, label = "pi", "Pi CLI"
+	}
+	if err := c.parse(data); err != nil {
+		return nil, err
+	}
+	if len(c.messages) == 0 {
+		return nil, errors.New("没有可读的问答正文")
+	}
+	title := collectTitle(pickText(c.title, c.firstUser()), name)
+	conv := M{"externalId": c.id, "platform": c.agent, "title": title, "workspaceCwd": c.cwd, "model": c.model, "messages": c.messages}
+	if c.first != "" {
+		conv["createdAt"] = c.first
+	}
+	if c.last != "" {
+		conv["updatedAt"] = c.last
+	}
+	var preview strings.Builder
+	for _, line := range c.messages {
+		if preview.Len() > 12000 {
+			preview.WriteString("\n…")
+			break
+		}
+		preview.WriteString(str(line["role"]) + "\n" + storeClip(str(line["content"]), 12000) + "\n\n")
+	}
+	return M{"text": preview.String(), "format": fmt.Sprintf("%s · %d", label, len(c.messages)), "archive": M{"format": "memodock-backup", "conversations": []M{conv}}}, nil
+}

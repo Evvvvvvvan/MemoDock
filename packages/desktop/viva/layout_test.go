@@ -91,6 +91,58 @@ func TestLayoutResumeReading(t *testing.T) {
 	}
 }
 
+// 在真实设置行点击，观察系统调用是否跨过布局边界，随后验证页面仍能绘制。
+func TestDataDirectoryAfterLayout(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	m := &model{delivery: new(app.Delivery)}
+	directory := filepath.Join(t.TempDir(), "本地 数据")
+	m.service.DataDir = directory
+	duringLayout := false
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		old := m.toast
+		ui.Column().Fill().Children(m.dataDirectoryLine)
+		if m.toast != old {
+			duringLayout = true
+		}
+	}})
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 700, Height: 300, Delivery: m.delivery, Invalidator: &m.wake}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+	click := func() {
+		t.Helper()
+		for _, h := range driver.Snapshot().Hits {
+			if h.Label == tr("打开目录") && !h.IsLabel {
+				if err := driver.Click(h.Bounds.X+8, h.Bounds.Y+8); err != nil {
+					t.Fatal(err)
+				}
+				if err := driver.Paint(); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+		}
+		t.Fatal("未找到打开目录按钮")
+	}
+	click()
+	if duringLayout || m.toast != tr("无法打开数据目录") {
+		t.Fatal("打开目录在绘制中执行或错误没有反馈", m.toast)
+	}
+	if runtime.GOOS == "windows" && os.Getenv("MEMODOCK_TEST_ASSETS") != "" {
+		// Windows验收机实际调用系统目录打开接口，其他测试不弹出系统窗口。
+		if err := os.Mkdir(directory, 0700); err != nil {
+			t.Fatal(err)
+		}
+		m.toast = ""
+		click()
+		if m.toast != "" || duringLayout {
+			t.Fatal("Windows未接受打开目录请求", m.toast)
+		}
+	}
+}
+
 func TestLayoutResumeDefaults(t *testing.T) {
 	dir := t.TempDir()
 	read := func(data string) *model {

@@ -16,7 +16,7 @@ func (d *continueDraft) webTarget() bool {
 
 func (d *continueDraft) targetState(id string) string {
 	switch {
-	case id == "grok_bot":
+	case id == "grok_bot" || id == "trae_cn":
 		return tr("桌面草稿")
 	case !backend.IsLocalAgent(id):
 		return tr("网页填入")
@@ -47,6 +47,11 @@ func (d *continueDraft) chooseTarget(id string) {
 	if id == d.target || d.busy {
 		return
 	}
+	if d.webTarget() {
+		d.lastWeb = d.target
+	} else if d.target != "" {
+		d.lastAgent = d.target
+	}
 	d.target, d.problem, d.sessionPath, d.sessionReceipt, d.webStatus = id, "", "", "", ""
 	d.claudeID, d.claudeStatus, d.sessionID, d.sessionTitle = "", "", "", ""
 }
@@ -71,12 +76,17 @@ func (m *model) destinationSwitch(d *continueDraft) {
 	}
 	if ui.Choice(&category, []string{"agent", "web"}, func(id string) string {
 		if id == "web" {
-			return fmt.Sprintf(tr("网页 AI · %d"), web)
+			return fmt.Sprintf(tr("网页AI · %d"), web)
 		}
-		return fmt.Sprintf(tr("本机工具 · %d"), local)
+		return fmt.Sprintf(tr("本地Agent · %d"), local)
 	}).Width(224).Height(29).FontSize(12).Disabled(d.busy).Changed() {
 		if category == "web" {
-			d.chooseTarget("chatgpt")
+			if d.lastWeb == "" {
+				d.lastWeb = "chatgpt"
+			}
+			d.chooseTarget(d.lastWeb)
+		} else if d.lastAgent != "" {
+			d.chooseTarget(d.lastAgent)
 		} else {
 			d.chooseTarget(d.info.preferredTarget())
 		}
@@ -95,7 +105,7 @@ func (info transferInfo) preferredTarget() string {
 	return "deepseek_harness"
 }
 
-func (m *model) transferTargets(d *continueDraft, wide bool) {
+func (m *model) transferTargets(d *continueDraft, width float32) {
 	// 宽窗并排比较三种导入方式，窄窗保留完整名称和各自的状态。
 	category := d.destinationGroup()
 	var items []platform
@@ -127,18 +137,22 @@ func (m *model) transferTargets(d *continueDraft, wide bool) {
 	}
 	t := ui.PageTheme()
 	titleSize, iconSize, pad := float32(12), float32(18), float32(6)
-	if wide {
-		titleSize, iconSize, pad = 13, 23, 10
+	columns := 3
+	if width >= 690 {
+		columns = 4
 	}
-	height := float32(52)
+	if width >= 780 || columns == 3 && width >= 620 {
+		titleSize, iconSize, pad = 13, 21, 8
+	}
+	height := float32(46)
 	if ui.PageBounds().Height < 700 {
-		height = 43
+		height = 42
 	}
 	ui.Column().FillWidth().Gap(6).Children(func() {
-		for i := 0; i < len(items); i += 3 {
+		for i := 0; i < len(items); i += columns {
 			ui.KeyInt(i)
 			ui.Row().FillWidth().Gap(6).Children(func() {
-				for j := i; j < i+3; j++ {
+				for j := i; j < i+columns; j++ {
 					if j >= len(items) {
 						ui.Column().Width(0).Grow(1)
 						continue

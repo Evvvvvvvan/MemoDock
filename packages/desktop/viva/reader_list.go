@@ -160,7 +160,7 @@ func (m *model) listTools() {
 				if v == "" {
 					return tr("全部来源")
 				}
-				return m.platformName(v)
+				return m.sourceLabel(v)
 			}).FillWidth().Small().Changed() {
 				m.searchList(false)
 			}

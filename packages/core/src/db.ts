@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { workBuddyTitle } from './workbuddy.js';
 import { RELAY_SCHEMA } from './relay.js';
 import { buildFtsMatchQuery, extractHighlightSnippet, tokenizeForFts } from './tokenizer.js';
 import {
@@ -767,6 +768,25 @@ export class MemoDockStore {
 
   /** 首次检查旧归档时，只回读缺少项目目录的转录和未检查事件序号的 DSH 会话。 */
   public prepareSourceCheck(agent: LocalAgentId): void {
+    if (agent === 'workbuddy') {
+      const bad = this.db.prepare("SELECT id, title FROM conversations WHERE platform='workbuddy' AND title LIKE '<system-reminder%'").all();
+      for (const row of bad) {
+        const id = String(row.id);
+        const messages = this.db.prepare("SELECT role,content FROM messages WHERE conversation_id=? AND role='user' ORDER BY seq")
+          .all(id) as { role: string; content: string }[];
+        this.db.exec('BEGIN IMMEDIATE');
+        try {
+          const saved = this.db.prepare('UPDATE conversations SET title=? WHERE id=? AND title=?')
+            .run(workBuddyTitle(messages, '', id), id, row.title);
+          if (saved.changes) this.rebuildConversationFts(id);
+          this.db.exec('COMMIT');
+        } catch (error) {
+          this.db.exec('ROLLBACK');
+          throw error;
+        }
+      }
+      return;
+    }
     if (agent !== 'antigravity' && agent !== 'deepseek_harness') return;
     if (this.db.prepare('SELECT 1 FROM source_sync_health WHERE agent = ?').get(agent)) return;
     this.db.prepare(
@@ -1122,6 +1142,13 @@ export class MemoDockStore {
 
     const existingDetail = existing ? this.getConversation(id) : prevExisting ? this.getConversation(prevId) : null;
 
+    if (input.platform === 'pi' && existingDetail?.messages.some((old, i) => {
+      const next = rawCleanMessages[i];
+      return !next || old.externalId !== next.externalId || old.role !== next.role || old.content !== next.content;
+    })) {
+      throw new Error('Pi 会话较旧或正文冲突，已保留原归档');
+    }
+
     let finalMessages: InternalMessageInput[] = rawCleanMessages;
     // Non-destructive guard for local agent collectors: if a file has corrupt/partial lines or drops message count sharply, preserve existing complete messages!
     if (input.sourceKind === 'agent_collector' && !input.forceReplace && existingDetail?.messages.length) {
@@ -1166,7 +1193,12 @@ export class MemoDockStore {
       syncedAt;
     const updatedAt =
       input.updatedAt || finalMessages[finalMessages.length - 1]?.createdAt || createdAt;
-    const title = (input.title || '未命名对话').trim().slice(0, 200);
+    let title = (input.title || '未命名对话').trim().slice(0, 200);
+    if (input.platform === 'workbuddy' && input.sourceKind === 'agent_collector' && existingDetail?.title &&
+        !/^<system-reminder\b/i.test(existingDetail.title) &&
+        existingDetail.title !== workBuddyTitle(existingDetail.messages, '', externalId)) {
+      title = existingDetail.title;
+    }
     const firstPreview = finalMessages[0]?.content?.replace(/\s+/g, ' ').trim().slice(0, 180) || '';
 
     const prevTags = safeParseJson<string[]>(prevExisting?.tags_json, []);

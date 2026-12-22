@@ -27,6 +27,7 @@ type transferInfo struct {
 
 type transferState struct {
 	tab, target, problem        string
+	lastAgent, lastWeb          string
 	checking, busy, quoteIntro  bool
 	reviewing                   bool
 	reviewText                  string
@@ -128,11 +129,10 @@ func (m *model) transferPanel(d *continueDraft) {
 	if !m.readerOnly() {
 		width -= m.listSplit.Pos
 	}
-	wide := width >= 642
 	ui.Key(d.destinationGroup())
 	ui.Scroll().FillWidth().Grow(1).Gap(10).PadX(4).Scrollbars().Children(func() {
-		m.transferTargets(d, wide)
-		if !d.webTarget() && d.target != "grok_bot" && (d.target != "codex" || info.Codex) {
+		m.transferTargets(d, width)
+		if !d.webTarget() && d.target != "grok_bot" && d.target != "trae_cn" && (d.target != "codex" || info.Codex) {
 			ui.Row().FillWidth().Height(44).PadX(10).Items(ui.Center).Gap(10).Radius(8).Background(t.Muted).Children(func() {
 				ui.Text(tr("目标项目")).FontSize(12).Muted()
 				project := tr("尚未选择")
@@ -211,6 +211,9 @@ func (d *continueDraft) instructions() string {
 	if issue := d.info.Issues[d.target]; issue != "" {
 		return tr(issue)
 	}
+	if d.target == "trae_cn" {
+		return tr("复制已核对的问答并打开 Trae CN，粘贴后再发送。不会写入受保护的历史库。")
+	}
 	if d.target == "grok_bot" {
 		return tr("将正文交给 Grok Bot 默认机器人的空输入框，最多 1,000 字符。需要已登录并设置默认机器人。仅填草稿，不发送或创建历史。")
 	}
@@ -223,7 +226,7 @@ func (d *continueDraft) instructions() string {
 			return d.sessionReceipt
 		case "hermes":
 			return d.sessionReceipt + tr("。在同一配置中打开会话。列表未刷新时，可复制恢复命令在终端继续。")
-		case "gemini_cli", "opencode":
+		case "gemini_cli", "opencode", "pi":
 			return d.sessionReceipt + tr("。复制恢复命令，在已安装该工具的终端中运行。")
 		case "workbuddy":
 			return d.sessionReceipt + tr("。请在原账号下打开。列表未刷新时，请完全退出 WorkBuddy 后重开。")
@@ -279,7 +282,7 @@ func (d *continueDraft) instructions() string {
 		return tr("写入本机历史。登录后在相同项目下查找，办公端和命令行的列表可能不同。")
 	case "hermes":
 		return tr("将正文存入当前 Hermes 配置，保留项目目录，不会自动发送。")
-	case "gemini_cli", "opencode":
+	case "gemini_cli", "opencode", "pi":
 		return tr("导入后可复制命令，在终端中从同一条会话继续。不会自动发送。")
 	default:
 		return tr("写入目标项目的本地会话，不发送消息。若已有相同记录，将直接复用。")
@@ -328,6 +331,16 @@ func (m *model) transferActions(d *continueDraft) {
 		ui.Button(tr("请先确认引用")).Small().Disabled(true)
 		return
 	}
+	if d.target == "trae_cn" {
+		if ui.Button(tr("编辑短稿")).Small().Outline().Clicked() {
+			d.tab, d.destination = "续聊稿", "Trae CN"
+		}
+		ui.Spacer()
+		if ui.Button(tr("复制并打开 Trae CN")).Primary().Small().Clicked() {
+			m.runTransfer(d, "traeDraft")
+		}
+		return
+	}
 	if d.target == "grok_bot" {
 		if ui.Button(tr("编辑短稿")).Small().Outline().Clicked() {
 			d.tab, d.destination = "续聊稿", "Grok Bot"
@@ -352,8 +365,8 @@ func (m *model) transferActions(d *continueDraft) {
 		m.transferExport(d)
 	}
 	if d.target == "claude_code" && d.sessionPath != "" {
-		if ui.Button(tr("会话位置")).Small().Outline().Tooltip(d.sessionPath).Clicked() && !revealPath(d.sessionPath) {
-			d.problem = tr("无法显示会话文件")
+		if ui.Button(tr("会话位置")).Small().Outline().Tooltip(d.sessionPath).Clicked() {
+			m.revealAfterLayout(d.sessionPath, tr("无法显示会话文件"))
 		}
 		ui.Spacer()
 		id := strings.TrimSuffix(filepath.Base(d.sessionPath), ".jsonl")
@@ -410,8 +423,8 @@ func (m *model) transferActions(d *continueDraft) {
 			}
 			return
 		}
-		if ui.Button(tr("会话位置")).Small().Outline().Tooltip(d.sessionPath).Clicked() && !revealPath(d.sessionPath) {
-			d.problem = tr("无法显示会话文件")
+		if ui.Button(tr("会话位置")).Small().Outline().Tooltip(d.sessionPath).Clicked() {
+			m.revealAfterLayout(d.sessionPath, tr("无法显示会话文件"))
 		}
 		if cmd := d.resumeCommand(); cmd != "" {
 			if ui.Button(tr("复制恢复命令")).Small().Primary().Clicked() {
@@ -454,8 +467,8 @@ func (m *model) transferExport(d *continueDraft) {
 		path, label = d.jsonlPath, tr("保存 JSONL…")
 	}
 	if path != "" {
-		if ui.Button(fmt.Sprintf(tr("在%s显示"), tr(fileManagerName))).Small().Outline().Tooltip(path).Clicked() && !revealPath(path) {
-			d.problem = tr("无法显示文件，请重新保存")
+		if ui.Button(fmt.Sprintf(tr("在%s显示"), tr(fileManagerName))).Small().Outline().Tooltip(path).Clicked() {
+			m.revealAfterLayout(path, tr("无法显示文件，请重新保存"))
 		}
 		if d.target == "claude_code" && ui.Button(tr("复制命令")).Small().Outline().Clicked() {
 			m.copyReaderText(claudeResumeCommand(d.info.Cwd, path, true))
@@ -506,6 +519,8 @@ func (d *continueDraft) resumeCommand() string {
 	case "hermes":
 		profile := backend.HermesProfileName(d.sessionPath)
 		return projectCommand(d.info.Cwd, "hermes --resume", d.sessionID, " --profile "+terminalQuote(profile))
+	case "pi":
+		return projectCommand(d.info.Cwd, "pi --session", d.sessionPath, "")
 	case "gemini_cli":
 		return projectCommand(d.info.Cwd, "gemini --resume", d.sessionID, "")
 	case "opencode":
@@ -594,7 +609,7 @@ func (m *model) startTransfer(d *continueDraft) {
 
 func (m *model) runTransfer(d *continueDraft, method string) {
 	params := map[string]any{"id": m.reader.ID, "syncedAt": m.reader.SyncedAt, "cwd": d.info.Cwd, "quoteIntro": d.quoteIntro, "target": d.target}
-	if method == "grokBotDraft" {
+	if method == "grokBotDraft" || method == "traeDraft" {
 		params["english"] = useEnglish.Load()
 	}
 	d.busy, d.problem = true, ""
@@ -616,7 +631,7 @@ func (m *model) runTransfer(d *continueDraft, method string) {
 			return
 		}
 		d.busy = false
-		if method == "grokBotDraft" {
+		if method == "grokBotDraft" || method == "traeDraft" {
 			d.webStatus = ""
 			var text string
 			if err == nil {
@@ -624,8 +639,12 @@ func (m *model) runTransfer(d *continueDraft, method string) {
 			}
 			if err != nil {
 				d.problem = tr(err.Error())
-			} else if m.reading.panel == "continue" && d.tab == "导入会话" && d.target == "grok_bot" && m.pane == "" {
-				d.webStatus, d.problem = openBotDraft(text)
+			} else if m.reading.panel == "continue" && d.tab == "导入会话" && d.target == params["target"] && m.pane == "" {
+				if method == "traeDraft" {
+					m.openTraeDraft(text)
+				} else {
+					d.webStatus, d.problem = openBotDraft(text)
+				}
 			}
 			return
 		}

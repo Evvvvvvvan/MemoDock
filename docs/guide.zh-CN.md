@@ -12,21 +12,21 @@
 
 ## 安装桌面应用
 
-打开[MemoDock 0.0.17](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.17)，按系统选一个文件。下载地址已公开，无需登录GitHub。
+打开[MemoDock 0.0.18](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.18)，按系统选一个文件。下载地址已公开，无需登录GitHub。
 
-**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.17。以后可以[在应用内升级](#在应用内升级)。
+**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.18。以后可以[在应用内升级](#在应用内升级)。
 
 | 系统 | 免安装 | 其他下载 |
 | --- | --- | --- |
-| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-macos-arm64.dmg) |
-| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-windows-x64.zip) |
+| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-macos-arm64.dmg) |
+| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-windows-x64.zip) |
 
 GitHub自动生成的 **Source code** 只包含源码，想直接运行应用，请选上表里的文件。
 
-**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
+**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
 
-- macOS终端用 `shasum -a 256 MemoDock-0.0.17-macos-arm64.zip`
-- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.17-windows-x64.exe).Hash`
+- macOS终端用 `shasum -a 256 MemoDock-0.0.18-macos-arm64.zip`
+- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.18-windows-x64.exe).Hash`
 
 Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即使校验值一致，系统也可能拦截首次启动。请保持安全防护开启。
 
@@ -40,7 +40,7 @@ Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即�
 
 首次启动时，记忆坞会自动读取支持的本地历史。如果只想试样例，避免收录个人对话，可以使用没有个人历史的独立系统账号。单独更改归档目录不会改变读取来源。
 
-在「数据与设置 → 常规」确认版本号是 `0.0.17`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
+在「数据与设置 → 常规」确认版本号是 `0.0.18`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
 
 桌面端默认跟随系统首选语言，也可以指定简体中文或英文，重启后生效。程序位置有变动时，请核对[Stdio客户端配置](mcp.md)里的启动路径。
 
@@ -103,13 +103,23 @@ Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即�
 | Cursor | `~/Library/Application Support/Cursor/User/` | `workspaceStorage/` 下各工作区和 `globalStorage/` 中的 `state.vscdb`，包括 `composerData` 和 `aichat.chatdata`。 |
 | OpenCode | `~/.local/share/opencode/storage/` | `session/` 中的JSON，支持单文件和拆分存储的会话。 |
 | DeepSeek Harness | `~/.dsh/sessions/` | JSONL会话日志，包括带版本号的文件和多帧Zstd压缩日志。 |
-| WorkBuddy | `~/.workbuddy/projects/` | Claude风格或按角色记录的JSONL。 |
-| ZCode | `~/.zcode/cli/db/db.sqlite` | 本地数据库里的会话和消息。 |
+| WorkBuddy | `~/.workbuddy/projects/` | Claude风格或按角色记录的JSONL。标题跳过开头的系统提示。旧标题会在同步时修复，消息原文保留。 |
+| ZCode | `~/.zcode/cli/db/db.sqlite` | 兼容扁平消息表和按会话、消息、片段分开的数据库。旧版扫到0条时，再同步一次即可重新检查。 |
 | 千问办公 | `~/.qwenworkcn/`、`~/.qwen/` | JSON和JSONL格式的对话记录。 |
 | Hermes | `~/.hermes/state.db` | 当前配置的可读问答、时间、项目目录和内嵌图片。隐藏、撤回、工具调用和模型内部摘要不进入正文。 |
+| Pi CLI | `~/.pi/agent/sessions/` | 当前分支的问答、内嵌图片和模型信息。支持自定义目录。[导入和续聊](#pi-cli) |
+| Trae CN | `~/.trae-cn/memodock/` | [手动导入历史或开启新对话收录](#trae-cn)。检测到应用不代表已读取历史库。 |
 | Grok Bot | `~/.grokbot/exports/` | 只读你放在这里的导出文件，每个JSON一段对话，不从账号拉取历史。 |
 
 Grok Bot支持两种结构。一种用 `id`、`title`、`messages[{role,content}]`，另一种用 `conversationId`、`responses[{sender,message}]`。如果有对话没同步进来，先看对应来源的检查结果。原工具还在写日志时，可以等写完再试。
+
+### Trae CN
+
+- **旧对话**　在Trae CN中导出Markdown，再到「导入到记忆坞 → Trae CN导出文件…」打开。检查角色和正文再确认。无法区分角色时，整篇保留为一条原文。直接把Markdown拖进通用导入区会存成文档。
+- **新对话**　「本地同步 → Trae CN → 开启新对话收录」默认关闭。确认后，记忆坞先备份已有的 `~/.trae-cn/hooks.json`，再登记[两个本机钩子](https://docs.trae.cn/ide_hook-configuration-reference)。Windows的用户目录是 `%USERPROFILE%`。请在Trae CN里确认启用。钩子对当前用户的所有项目生效，提问与最终回复会以明文写入上表目录，记忆坞退出后仍会收录。暂停同步只暂停入库。要停写，请点「关闭新对话收录」。关闭不会删除已保存的记录。
+- **带回Trae CN**　选择「导入会话 → 本地Agent → Trae CN」，核对内容后点「复制并打开Trae CN」。在目标窗口自行粘贴、确认并发送。记忆坞不读写受保护的历史库。
+
+![Trae CN的桌面草稿入口](images/trae-draft-zh.png)
 
 ## 导入文件
 
@@ -126,7 +136,7 @@ Grok Bot支持两种结构。一种用 `id`、`title`、`messages[{role,content}
 
 ## 浏览器扩展
 
-下载[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.17/MemoDock-0.0.17-browser-extension.zip)，解压到准备长期保留的文件夹，确认里面有 `manifest.json`。Chrome和Edge需为116或更高版本。扩展跟随浏览器语言，支持英文和简体中文。对话原文和导出的内容保持原样。
+下载[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-browser-extension.zip)，解压到准备长期保留的文件夹，确认里面有 `manifest.json`。Chrome和Edge需为116或更高版本。扩展跟随浏览器语言，支持英文和简体中文。对话原文和导出的内容保持原样。
 
 如果你想从源码构建，可以在仓库根目录用Node.js 24运行以下命令。
 
@@ -242,6 +252,14 @@ macOS版会在 `/Applications` 下的ChatGPT或Codex应用中找兼容的可执�
 
 要把独立文件带到另一台电脑，先选「保存JSONL…」。文件包含项目路径。点「复制命令」，核对命令中的项目目录和文件名，再在终端或Windows PowerShell中执行。文件恢复使用 `--fork-session`，会创建新会话。
 
+#### Pi CLI
+
+1. 在「本地同步」里同步Pi CLI，或在「导入到记忆坞」点「Pi会话文件…」选择[Pi JSONL](https://docs.pi.dev/latest/session-format)。单个Pi或Trae CN会话文件最多32 MiB。同步优先使用 `PI_CODING_AGENT_SESSION_DIR`，其次是Pi设置中的 `sessionDir`。默认目录随 `PI_CODING_AGENT_DIR` 变化，桌面进程要能读到这些环境变量。
+2. 打开一段对话，选择「导入会话 → 本地Agent → Pi CLI」，核对目标项目，点「一键导入」。点「复制恢复命令」，在装好Pi的终端里运行 `pi --session` 对应的完整命令。记忆坞不会替你发出下一条消息。
+3. 续聊后再同步，同一分支会追加新问答。每次读取文件的当前分支。换分支后，已归档的旧分支仍可查看。导入较旧的文件不会覆盖新一轮消息。
+
+![写入Pi后的会话文件及恢复命令入口](images/pi-import-zh.png)
+
 #### Hermes
 
 1. **从Hermes带出对话。** 打开「本地同步」，找到Hermes并同步。在左侧点Hermes，搜一句你记得的话。打开结果，可以回到原文，也可以点「导入与续聊」，选Codex等其他工具。
@@ -260,6 +278,7 @@ macOS版会在 `/Applications` 下的ChatGPT或Codex应用中找兼容的可执�
 
 | 目标 | 可写入的本地格式与使用条件 |
 | --- | --- |
+| Pi CLI | 在对应项目中运行复制出的恢复命令。[操作步骤](#pi-cli) |
 | Hermes | 选择同一份Hermes配置，点「打开会话」或复制恢复命令。[查看步骤](#hermes) |
 | Gemini CLI | 支持 `.gemini/tmp` 下的项目会话。点「复制恢复命令」，在终端执行 `gemini --resume` 命令。命令会先切到目标目录。客户端把JSON转成JSONL后仍能复用同一条会话。 |
 | OpenCode | 先在项目里创建会话并选好模型。导入后用「复制恢复命令」取得带会话编号的 `opencode --session` 命令。 |
@@ -278,7 +297,7 @@ macOS版会在 `/Applications` 下的ChatGPT或Codex应用中找兼容的可执�
 **桌面草稿和网页草稿**
 
 - **Grok Bot** 需要登录并设置默认机器人。点「填入Grok Bot」，通过[官方链接](https://docs.grok.com/grok-bot/deep-links)把最多1,000字符交给客户端。已有草稿时请自行处理。内容过长可以点「编辑短稿」。要切换到网站，先选「Grok网页」，再单独确认填入。
-- **网页AI** 请在默认浏览器[安装并配对扩展](#浏览器扩展)。扩展需要单独更新，本页提供的是1.2.4版。点「填入网页」，让新标签保留在前台。扩展会等输入框就绪，再核对草稿是否完整保留。网站要求登录、验证身份或限制访问时，先在网站上处理。没收到确认时请先检查是否已有草稿，避免重复粘贴。
+- **网页AI** 请在默认浏览器[安装并配对扩展](#浏览器扩展)。扩展需要单独更新，本页提供的是1.2.5版。点「填入网页」，让新标签保留在前台。扩展会等输入框就绪，再核对草稿是否完整保留。网站要求登录、验证身份或限制访问时，先在网站上处理。没收到确认时请先检查是否已有草稿，避免重复粘贴。
 
 这两种操作只填入一份待发送的草稿。客户端或网站在填入时就能读取内容，发送前请再核对一次。云端不会因此新增一段逐轮历史。
 

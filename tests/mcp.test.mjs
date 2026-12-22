@@ -176,8 +176,10 @@ describe('MCP Stdio JSON-RPC 2.0 & Install Script E2E Suite', () => {
     assert.ok(fs.existsSync(MCP_ENTRY), `MCP dist entry must exist at ${MCP_ENTRY}`);
     const entryHead = fs.readFileSync(MCP_ENTRY, 'utf-8').slice(0, 64);
     assert.ok(entryHead.startsWith('#!/usr/bin/env node'), 'MCP dist entry must include node shebang');
-    const mode = fs.statSync(MCP_ENTRY).mode;
-    assert.ok((mode & 0o111) !== 0, 'MCP dist entry must have executable permission');
+    if (process.platform !== 'win32') {
+      const mode = fs.statSync(MCP_ENTRY).mode;
+      assert.ok((mode & 0o111) !== 0, 'MCP dist entry must have executable permission');
+    }
 
     tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'memodock-mcp-test-'));
     dataDir = path.join(tmpRoot, 'data');
@@ -259,6 +261,8 @@ describe('MCP Stdio JSON-RPC 2.0 & Install Script E2E Suite', () => {
     client.notify('notifications/initialized');
 
     const toolsList = await client.request('tools/list', {});
+    const contract = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'packages/desktop/viva/backend/mcp.json'), 'utf8'));
+    assert.deepEqual(toolsList.tools, contract['tools/list'].tools, 'TypeScript与桌面端MCP工具定义必须一致');
     const toolNames = toolsList.tools.map((t) => t.name);
     assert.equal(toolNames.length, 10, `expected 10 MCP tools, got ${toolNames.join(', ')}`);
     for (const requiredTool of [
@@ -287,6 +291,22 @@ describe('MCP Stdio JSON-RPC 2.0 & Install Script E2E Suite', () => {
       resourcesList.resources.some((r) => r.uri === 'memodock://stats'),
       'missing MCP resource memodock://stats'
     );
+  });
+
+  it('MCP参数校验保留数量上限、整数约束和默认值', async () => {
+    const call = (name, args) => client.request('tools/call', { name, arguments: args });
+    for (const [name, args] of [
+      ['recall', { query: 'Redis', alternatives: Array(9).fill('库存') }],
+      ['list_conversations', { offset: -1 }],
+      ['get_conversation', { conversationId: convId, startIndex: 0.5 }],
+      ['search_conversations', { limit: 51 }],
+    ]) {
+      assert.equal((await call(name, args)).isError, true, name);
+    }
+    const result = await call('get_conversation', { conversationId: convId });
+    const original = JSON.parse(result.content[0].text);
+    assert.equal(original.messages.length, original.totalMessages);
+    assert.ok(original.messages.every((m) => !m.thinking));
   });
 
   it('Stdio 项目记忆须经桌面审核，只返回核定摘要和出处', async () => {

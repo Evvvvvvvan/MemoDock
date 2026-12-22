@@ -16,6 +16,15 @@ const entry = path.join(resources, 'backend.cjs');
 before(() => buildBackend(resources));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
+test('桌面离线公式脚本和许可与锁定安装的KaTeX一致', () => {
+  const upstream = new URL('../node_modules/katex/', import.meta.url);
+  const shipped = new URL('../packages/desktop/assets/math/', import.meta.url);
+  for (const name of ['katex.min.js', 'LICENSE']) {
+    const original = new URL(name === 'LICENSE' ? name : 'dist/' + name, upstream);
+    assert.ok(fs.readFileSync(original).equals(fs.readFileSync(new URL(name, shipped))), name);
+  }
+});
+
 async function start(t, initial = false, empty = false) {
   const home = fs.mkdtempSync(path.join(root, 'home-'));
   const dataDir = path.join(home, 'data');

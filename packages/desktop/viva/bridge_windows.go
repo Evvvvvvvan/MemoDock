@@ -168,8 +168,8 @@ func panel(kind int, title string) string {
 
 // Windows没有系统JavaScriptCore，系统缺少Chakra或排版失败时保留原始公式文本。
 func mathLayout(assets string, data []byte) []byte {
-	// 便携包的资源可被替换，只运行随包发布的KaTeX 0.16.47。
-	const katexSHA256 = "a29d2961d3146de5949d78ac7c1a9d93ae54955bad22a6db4fbe836e88e8bf48"
+	// 便携包的资源可被替换，只运行随包发布的KaTeX 0.19.1。
+	const katexSHA256 = "fa140498b8cfc8302cbe5e7cb1bdbc1f952bc38b3fa258ede09e73edbf9a74bc"
 	script, err := bundle.ReadFile(filepath.Join(assets, "katex.min.js"))
 	if err != nil || fmt.Sprintf("%x", sha256.Sum256(script)) != katexSHA256 {
 		return nil

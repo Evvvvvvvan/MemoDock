@@ -31,10 +31,11 @@ jobs:
         run: |
           tag=$(python3 -B scripts/release.py check)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          # 仅改首页、配图或本工作流时仍跑双端测试，按整次推送的差异决定是否跳过发包。
+          # 仅改首页、配图、社区文档或本工作流时仍跑双端测试，按整次推送的差异决定是否跳过发包。
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]] &&
              git diff --quiet "$BEFORE" "$GITHUB_SHA" -- . ':(exclude)README.md' ':(exclude)README.zh-CN.md' \
-               ':(exclude)docs/readme/' ':(exclude).github/workflows/ci.yml'; then
+               ':(exclude)docs/readme/' ':(exclude).github/workflows/ci.yml' \
+               ':(exclude)CONTRIBUTING.md' ':(exclude)SECURITY.md' ':(exclude)CODE_OF_CONDUCT.md'; then
             echo "skip_publish=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Package, mount and verify the Mac disk image
@@ -116,6 +117,16 @@ jobs:
         with:
           name: windows-tests
           path: tests-bin
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Verify TypeScript MCP schemas, validation and Stdio on Windows
+        shell: bash
+        run: |
+          npm ci --ignore-scripts
+          npm run build:core
+          node node_modules/typescript/bin/tsc -p packages/mcp
+          node --test --test-name-pattern='completes JSON-RPC|MCP参数校验|executes recall' tests/mcp.test.mjs
       - name: Download the original 0.0.1 installer for upgrade testing
         id: windows_baseline
         if: github.event_name != 'pull_request' && github.repository == 'Evvvvvvvan/MemoDock' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/windows-parity')
@@ -143,7 +154,8 @@ jobs:
           $cases = @(
             'TestEditedDraftPrivacy', 'TestBlankMessageActions', 'TestUpdateOfferRefresh',
             'TestReaderReloadErrors', 'TestRelayDraftRecovery', 'TestRelayDetachDuringSync',
-            'TestUpdateSettings', 'TestUpdateRestartGuard', 'TestWindowsEmbeddedResources', 'TestOfflineMathLayout', 'TestReaderFormulaBoundaries', 'TestReaderFormulaAndLinks',
+            'TestUpdateSettings', 'TestUpdateRestartGuard', 'TestWindowsEmbeddedResources', 'TestWindowsMathJSRT', 'TestWindowsMathUntrustedScript',
+            'TestOfflineMathLayout', 'TestReaderFormulaBoundaries', 'TestReaderFormulaAndLinks',
             'TestDesktopLanguage', 'TestArchiveLayoutFile', 'TestArchivePreview',
             'TestSyncKeepsEditedDraft', 'TestDraftChangesNeedReview', 'TestReopenTransfer', 'TestResumeDestination', 'TestLocalSessionLinks',
             'TestTransferScope', 'TestCommandResultNavigation', 'TestCommandPreview',
@@ -174,6 +186,7 @@ jobs:
           $test = Resolve-Path ./tests-bin/backend.test.exe
           Set-Location packages/desktop/viva/backend
           $cases = @(
+            'TestNativeMCPClients', 'TestNativeStdio', 'TestNativeSecurityAndPairing',
             'TestWindowsCodexImportLive', 'TestSearchLiteral', 'TestSearchPrefersCompleteSnippet',
             'TestDesktopListWindow', 'TestFirstPageResume',
             'TestCodexStream', 'TestCollectCodexActiveHistory', 'TestCollectMediaCodexArchive',

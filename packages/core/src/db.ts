@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { makeStableId } from './stable-id.js';
 import { workBuddyPreview, workBuddyTitle } from './workbuddy.js';
 import { RELAY_SCHEMA } from './relay.js';
 import { buildFtsMatchQuery, extractHighlightSnippet, tokenizeForFts } from './tokenizer.js';
@@ -118,10 +119,6 @@ function normalizeMessageText(text: string): string {
 
 export function resolveDefaultDataDir(): string {
   return process.env.MEMODOCK_DATA_DIR || path.join(os.homedir(), '.memodock');
-}
-
-function makeStableId(platform: string, externalId: string): string {
-  return crypto.createHash('sha256').update(`${platform}::${externalId}`).digest('hex').slice(0, 24);
 }
 
 function nowIso(): string {

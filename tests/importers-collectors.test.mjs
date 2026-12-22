@@ -539,7 +539,8 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
       store.updateConversation(chat.id, { title: '<system-reminder data-role="system">fixture' });
       fs.renameSync(file, file + '.bak');
       db.exec(`UPDATE part SET data='{"type":"text","text":"recovered"}' WHERE id='p5'`);
-      sync();
+      assert.equal(sync().totalSynced, 1);
+      assert.equal(store.getConversation(z.id).syncedAt, z.syncedAt);
       assert.equal(store.getConversation(chat.id).title, '要离线地图');
       assert.equal(store.getConversation(chat.id).messages[0].content, raw);
       assert.equal(store.search({ platform: 'zcode' }).total, 2);

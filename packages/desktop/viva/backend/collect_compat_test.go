@@ -76,9 +76,29 @@ func TestZCodeSplitHistory(t *testing.T) {
 	if err != nil || readErr != nil || report["totalSynced"] != 1 || cache["status"] != "partial" {
 		t.Fatal("一个损坏会话阻塞了整个库或未报告缺口", err, readErr, report)
 	}
+	otherID := StableID("zcode", "zcode-valid")
+	other, err := s.Conversation(otherID)
+	if err != nil || other == nil {
+		t.Fatal("正常会话未被收录", err)
+	}
 	kept, err := s.Conversation(str(detail["id"]))
 	if err != nil || maps(kept["messages"])[0]["content"] != "one\ntwo" {
 		t.Fatal("不完整的会话覆盖了原归档", err)
+	}
+	if err := db.Exec(`UPDATE part SET data='{"type":"text","text":"fixed"}' WHERE id='2'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSourceScanMtime(path, stamp-1000, "partial"); err != nil {
+		t.Fatal(err)
+	}
+	report, err = s.Sync("zcode", s.Config())
+	check, readErr := s.Conversation(otherID)
+	if err != nil || readErr != nil || report["totalSynced"] != 1 || check["syncedAt"] != other["syncedAt"] {
+		t.Fatal("只修改一条会话不应重写整库", err, readErr, report)
+	}
+	fixed, err := s.Conversation(str(detail["id"]))
+	if err != nil || maps(fixed["messages"])[0]["content"] != "one\nfixed" {
+		t.Fatal("同长度的会话修改未同步", err)
 	}
 }
 

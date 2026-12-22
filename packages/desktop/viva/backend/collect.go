@@ -495,6 +495,15 @@ func (s *Store) collectOne(agent, path string, retry bool) (int, bool, bool, err
 			n, err = s.backfillMedia(input)
 			count = max(count, n)
 		} else if !recheck && !(same && partial && bad) {
+			if agent == "zcode" {
+				sameHistory, checkErr := s.sameZCodeHistory(input)
+				if checkErr != nil {
+					return count, false, bad, checkErr
+				}
+				if sameHistory {
+					continue
+				}
+			}
 			_, err = s.Upsert(input)
 			if err == nil {
 				count++

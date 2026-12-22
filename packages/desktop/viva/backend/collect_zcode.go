@@ -91,3 +91,26 @@ func collectZCodeParts(db *Store) ([]*collectChat, error) {
 	}
 	return chats, nil
 }
+
+// 一个数据库共用一个修改时间。只比较实际会展示的会话和消息字段，避免另一个会话的写入使续聊稿失效。
+func (s *Store) sameZCodeHistory(in M) (bool, error) {
+	id := StableID("zcode", str(in["externalId"]))
+	rows := maps(in["messages"])
+	found, err := s.One(`SELECT id FROM conversations WHERE id=? AND source_path=? AND title=?
+		AND workspace_cwd=? AND model=? AND message_count=?`, id, in["sourcePath"], in["title"], in["workspaceCwd"], in["model"], len(rows))
+	if err != nil || found == nil {
+		return false, err
+	}
+	old, err := s.Query(`SELECT external_id,role,content,thinking,created_at FROM messages WHERE conversation_id=? ORDER BY seq`, id)
+	if err != nil || len(old) != len(rows) {
+		return false, err
+	}
+	for i, row := range rows {
+		prev := old[i]
+		if prev["external_id"] != row["externalId"] || prev["role"] != row["role"] || prev["content"] != row["content"] ||
+			str(prev["thinking"]) != str(row["thinking"]) || row["createdAt"] != nil && prev["created_at"] != row["createdAt"] {
+			return false, nil
+		}
+	}
+	return true, nil
+}

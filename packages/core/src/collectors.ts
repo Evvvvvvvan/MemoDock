@@ -6,6 +6,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import zlib from 'node:zlib';
 import { MemoDockStore } from './db.js';
+import { makeStableId } from './stable-id.js';
 import { workBuddyTitle } from './workbuddy.js';
 import {
   AttachmentInput,
@@ -2688,10 +2689,22 @@ const SINGLE_FILE_PARSERS: Record<
 };
 
 function syncSessionDb(convs: UpsertConversationInput[], store: MemoDockStore): number {
+  let count = 0;
   for (const conv of convs) {
+    if (conv.platform === 'zcode') {
+      const prior = store.getConversation(makeStableId(conv.platform, conv.externalId));
+      if (prior && prior.sourcePath === conv.sourcePath && prior.title === conv.title &&
+          prior.workspaceCwd === (conv.workspaceCwd || '') && prior.model === (conv.model || '') &&
+          prior.messages.length === conv.messages.length && prior.messages.every((old, i) => {
+            const row = conv.messages[i];
+            return old.externalId === row.externalId && old.role === row.role && old.content === row.content &&
+              (old.thinking || '') === (row.thinking || '') && (!row.createdAt || old.createdAt === row.createdAt);
+          })) continue;
+    }
     store.upsertConversation({ ...conv, sourceKind: 'agent_collector' });
+    count++;
   }
-  return convs.length;
+  return count;
 }
 
 // Electron主进程连续解压大量独立Zstd帧可能触发原生进程退出，JS异常捕获无法恢复。

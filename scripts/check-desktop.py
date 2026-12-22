@@ -61,6 +61,49 @@ def verify_handoff(port, seed=True):
         raise RuntimeError("Draft selection, order or goal changed")
     action = "import and reuse" if seed else "retained without reimport"
     print(f"Atlas OK, {action}, search, source #3, attachment bytes, selected draft #3-4")
+    return chat, file["filename"], [m["content"] for m in source]
+
+
+def stdio_results(executable, home, env, requests):
+    output = subprocess.run([executable, "--stdio"], cwd=home, env=env, capture_output=True,
+                            input="".join(json.dumps(r) + "\n" for r in requests).encode(),
+                            timeout=30, check=True)
+    return {r["id"]: r["result"] for r in map(json.loads, output.stdout.splitlines())}
+
+
+def verify_mcp(executable, home, env, port, chat, filename, expected):
+    # 两种传输读取同一份临时归档，同时检查参数错误和浏览器配对边界。
+    calls = [
+        ("search_conversations", {"query": filename}),
+        ("get_conversation", {"conversationId": chat}),
+        ("get_conversation", {"conversationId": chat, "startIndex": -1}),
+    ]
+    requests = [{"jsonrpc": "2.0", "id": i, "method": "tools/call",
+                 "params": {"name": name, "arguments": args}} for i, (name, args) in enumerate(calls, 1)]
+    stdio = stdio_results(executable, home, env, requests)
+    for i, request in enumerate(requests + [requests[0]], 1):
+        headers = {"Content-Type": "application/json"}
+        browser = i > len(requests)
+        if browser:
+            headers["Sec-Fetch-Site"] = "cross-site"
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=12)
+        try:
+            conn.request("POST", "/mcp", json.dumps(request), headers)
+            response = conn.getresponse()
+            if browser:
+                if response.status != 401:
+                    raise RuntimeError("Unpaired browser MCP request was not rejected")
+                continue
+            result = json.loads(response.read())
+            if response.status != 200 or result["id"] != i or result["result"] != stdio[i]:
+                raise RuntimeError(f"HTTP and Stdio differ on {request['params']['name']}")
+        finally:
+            conn.close()
+    match, = json.loads(stdio[1]["content"][0]["text"])["items"]
+    messages = json.loads(stdio[2]["content"][0]["text"])["messages"]
+    if match["id"] != chat or [m["content"] for m in messages] != expected or not stdio[3].get("isError"):
+        raise RuntimeError("MCP search, message content or input validation failed")
+    print("MCP OK, Stdio and HTTP agree on search, original messages and invalid offset. Browser pairing enforced.")
 
 
 def wait_for_main_window(app, timeout):
@@ -115,10 +158,7 @@ def verify(executable, launch, standalone=False):
                    CODEX_HOME=str(home / ".codex"))
         requests = [{"jsonrpc": "2.0", "id": i, "method": method, "params": {}}
                     for i, method in enumerate(("initialize", "tools/list"), 1)]
-        output = subprocess.run([executable, "--stdio"], cwd=home, env=env, capture_output=True,
-                                input="".join(json.dumps(r) + "\n" for r in requests).encode(),
-                                timeout=30, check=True)
-        results = {r["id"]: r["result"] for r in map(json.loads, output.stdout.splitlines())}
+        results = stdio_results(executable, home, env, requests)
         tools = {tool["name"] for tool in results[2]["tools"]}
         if not results[1]["protocolVersion"] or not {"read_project_memory", "propose_project_memory"} <= tools:
             raise RuntimeError("Incomplete MCP handshake or tool list")
@@ -148,7 +188,8 @@ def verify(executable, launch, standalone=False):
                 if os.name == "nt":
                     hwnd = wait_for_main_window(app, 30)
                     print(f"Desktop ready, PID {app.pid}, visible MemoDock window {hwnd:#x} responded to WM_NULL")
-                verify_handoff(info["port"])
+                atlas = verify_handoff(info["port"])
+                verify_mcp(executable, home, env, info["port"], *atlas)
                 second = subprocess.run([executable], cwd=home, env=env, timeout=10, check=True)
                 time.sleep(3)
                 if app.poll() is not None or json.loads(state.read_text(encoding="utf-8"))["pid"] != app.pid:

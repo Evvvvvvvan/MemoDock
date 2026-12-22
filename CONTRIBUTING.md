@@ -2,13 +2,30 @@
 
 Use a short branch and open a draft pull request against `main`. Describe the user action you changed, how to reproduce the previous behavior and what you verified. Keep screenshots and test inputs synthetic. English and Chinese reports are welcome.
 
+[中文贡献流程](#中文贡献流程) · [Code of conduct](CODE_OF_CONDUCT.md) · [Bug reports and feature requests](https://github.com/Evvvvvvvan/MemoDock/issues/new/choose) · [Private security reports](SECURITY.md)
+
+## First contribution
+
+1. Check existing issues and pull requests for the same problem. Fork the repository, branch from the latest `main` and keep each pull request focused.
+2. Include steps to reproduce the problem and a small test using invented data. List the platforms you checked and any you could not run.
+3. First-time contributors may need a maintainer to authorize the test run. Update the same branch when responding to feedback. Request review when the change is ready.
+
+## 中文贡献流程
+
+先查已有Issue和PR，避免重复工作。请遵守[社区行为准则](CODE_OF_CONDUCT.md#中文)。漏洞请按[安全说明](SECURITY.md#中文说明)私下报告。
+
+1. 从最新的`main`创建分支，外部贡献者先Fork。一个PR集中解决一个问题，先开草稿，说明复现步骤、验证结果和未验证平台。
+2. 用虚构资料写回归测试。桌面端会扫描本机聊天目录，手测请使用隔离账号。涉及权限、文件格式、迁移或公开接口时，先和维护者讨论。
+3. 首次贡献可能需要维护者放行CI。请在原分支补交修改，处理所有审查讨论，再申请合并。主分支要求更新到最新基线并通过`desktop`和`windows`检查。
+4. 应用发版由维护者协调版本号。普通贡献者无需自行打标签或上传安装包。
+
 ## Desktop
 
 Build on an Apple silicon Mac with macOS 14 or later, Xcode Command Line Tools, Python 3.9+ and Go 1.26+. Run from the repository root.
 
 ```sh
 /usr/bin/python3 -B packages/desktop/build-mac.py package
-python3 -B scripts/check-desktop.py packages/desktop/release/viva/mac-arm64/MemoDock.app/Contents/MacOS/MemoDock
+python3 -B scripts/check-desktop.py packages/desktop/release/viva/mac-arm64/MemoDock.app/Contents/MacOS/MemoDock --launch
 (
   cd packages/desktop/viva
   go vet ./...
@@ -17,7 +34,7 @@ python3 -B scripts/check-desktop.py packages/desktop/release/viva/mac-arm64/Memo
 )
 ```
 
-The build prepares the platform icons and packages the app without Viva’s optional web host. `scripts/check-desktop.py` uses a disposable profile, checks packaged resources and asks the Stdio server for its tools. The Viva driver imports both Atlas examples into temporary archives, checks the attachment jump and reimport, then exercises the handoff panel at several window sizes. To regenerate the guide images, export `MEMODOCK_DOC_IMAGES="$PWD/docs/images"` from the repository root before running the driver test.
+The build prepares the platform icons and packages the app without Viva’s optional web host. `scripts/check-desktop.py` uses a disposable profile, checks packaged resources and asks the Stdio server for its tools. With `--launch`, it also compares Stdio and HTTP search results, original messages and invalid input, then checks that unpaired browser requests fail. The Viva driver imports both Atlas examples into temporary archives, checks the attachment jump and reimport, then exercises the handoff panel at several window sizes. To regenerate the guide images, export `MEMODOCK_DOC_IMAGES="$PWD/docs/images"` from the repository root before running the driver test.
 
 The desktop reads local histories on launch. For manual tests, use a separate OS user with sample histories. Changing `MEMODOCK_DATA_DIR` moves the archive but does not isolate the source folders.
 
@@ -44,16 +61,22 @@ See the [browser setup guide](docs/guide.md#browser-extension) to load the unpac
 - Call out changes to permissions, file formats, migration behavior or client configuration. Ask the maintainer before changing a public interface.
 - Keep local databases, chat exports, credentials, build output and personal paths out of commits. Follow [SECURITY.md](SECURITY.md) for sensitive reports.
 
+## Merge checks
+
+The protected `main` branch requires a pull request, resolved review conversations and passing `desktop` and `windows` checks against the latest base. Maintainers review the diff and merge through GitHub. Direct pushes, force pushes and branch deletion are blocked. Do not merge a release change while the package version still points to a different published commit.
+
+For MCP changes, compare the tools and parameter limits returned by the TypeScript server with the Go contract. For KaTeX updates, keep the locked package, offline script, license and Windows digest together. Test a fraction, a root, superscripts and malformed input with packaged assets on both platforms.
+
 ## Desktop releases
 
-Each completed change ships as a public GitHub release. The series starts at `v0.0.1`. Keep the same version while fixing issues found before publication. Downloads and update checks must work without a GitHub account.
+Maintainers prepare the version on the release branch before merging. A push limited to the root READMEs, `docs/readme/`, this guide, the code of conduct, the security policy or `.github/workflows/ci.yml` runs both platform checks and skips publication. Other changes follow the release path. The series starts at `v0.0.1`. Keep the same version while fixing issues found before publication. Downloads and update checks must work without a GitHub account.
 
 1. Run `python3 -B scripts/release.py bump` once. It increments the patch version in the root and desktop manifests, updates the lockfile, increments `buildNumber`, updates the download links and adds a heading to [CHANGELOG.md](CHANGELOG.md). Fill in the English and Chinese release notes. Put direct links to the Mac app ZIP and standalone Windows EXE first. Describe the change the user will notice and any steps needed to upgrade.
 2. Run `python3 -B scripts/release.py check` and review the tag it prints. For a local Mac release build, use `python3 -B packages/desktop/build-mac.py release` in a clean checkout. The build mounts the DMG read-only, checks the Applications link, compares the executable and verifies the signature.
-3. Wait for [Build and test](.github/workflows/ci.yml) on `codex/windows-parity`. On Mac and Windows, [test the previous release](scripts/check-upgrade.py) in an isolated profile. Use the shipped helper from the previous build. Verify rejection of a corrupt download, rollback after a startup failure and a successful upgrade without reimporting the sample. For a Mac baseline of 0.0.2, also verify recovery when the archive is inside the app bundle. On Windows check fresh installation, reinstallation, launch, uninstallation and data retention. Run the standalone EXE alone in an empty folder and compare it with the one in the portable ZIP. Build the extension with `npm run build:extension` and package it with `python3 -B scripts/release.py extension packages/desktop/release/viva`. The final artifact contains five desktop packages, a browser extension ZIP and `SHA256SUMS.txt`.
-4. Fast-forward `main` to the tested commit. Both platforms run again. Only the publish job can write a release. It stages the tested files in a draft, checks GitHub's SHA-256 digests and publishes the release as **Latest**. Confirm the release tag points to the commit on `main` and wait for [both platforms to download and run the published packages](.github/workflows/windows-preview.yml).
+3. Open a release pull request against `main` and wait for [Build and test](.github/workflows/ci.yml). The `codex/windows-parity` branch also runs the upgrade checks before merge. On Mac and Windows, [test the previous release](scripts/check-upgrade.py) in an isolated profile. Use the shipped helper from the previous build. Verify rejection of a corrupt download, rollback after a startup failure and a successful upgrade without reimporting the sample. For a Mac baseline of 0.0.2, also verify recovery when the archive is inside the app bundle. On Windows check fresh installation, reinstallation, launch, uninstallation and data retention. Run the standalone EXE alone in an empty folder and compare it with the one in the portable ZIP. Build the extension with `npm run build:extension` and package it with `python3 -B scripts/release.py extension packages/desktop/release/viva`. The final artifact contains five desktop packages, a browser extension ZIP and `SHA256SUMS.txt`.
+4. Mark the tested pull request ready and merge through GitHub after resolving review threads and rechecking the head commit. Both platforms run again. Only the publish job can write a release. It stages the tested files in a draft, checks GitHub's SHA-256 digests and publishes the release as **Latest**. Confirm the release tag points to the commit on `main` and wait for [both platforms to download and run the published packages](.github/workflows/windows-preview.yml).
 5. **Verify the local installation for every release.** Download the published files and [check their checksums](docs/guide.md#install-the-desktop-app). Save unfinished work and [back up the archive](docs/guide.md#backup-and-restore). On the machine you use every day, follow the [in-app upgrade steps](docs/guide.md#update-memodock) when available. Keep a copy of the previous app for rollback. Confirm **Settings &amp; data → General** reports the published version, open a familiar chat and check that its attachments still open. Record the running app path, version and result without including private chat content.
 
 For a manual upgrade from 0.0.1 on the maintainer’s Mac, place the published DMG, Mac app ZIP and `SHA256SUMS.txt` in the same download directory. After quitting the old app, run `python3 -B scripts/release.py activate-mac <download-directory>` from the matching checkout, replacing `<download-directory>` with that path. The command backs up the previous app, activates the release at the project's usual local path and checks the running version. This step is specific to the maintainer's machine. Users start an update from settings.
 
-For an interrupted upload, rerun the failed job at the same commit. A draft from another commit or a tag owned by another build stops publication. If a published version needs a fix, ship the next patch. Never replace a published download. To retest an existing release, run **Check published packages** with its tag. Keep earlier downloads available for rollback.
+For an interrupted upload, rerun the failed job at the same commit. A draft from another commit or a tag owned by another build stops publication. If a published version needs a fix, ship the next patch. Never replace a published download or move or delete a `v*` tag. To retest an existing release, run **Check published packages** with its tag. Keep earlier downloads available for rollback.

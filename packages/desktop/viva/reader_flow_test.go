@@ -75,6 +75,87 @@ func TestReaderListMarkers(t *testing.T) {
 	t.Fatal("未显示有序列表序号")
 }
 
+func TestReaderPromptPreview(t *testing.T) {
+	for _, tc := range []struct{ name, code string }{
+		{"lines", "one\ntwo\nthree\nfour\nfive\nsix\nseven\nlast"},
+		{"characters", strings.Repeat("x", 300) + "\nlast"},
+		{"latest", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runtime.LockOSThread()
+			defer runtime.UnlockOSThread()
+			m := &model{platforms: []platform{{ID: "codex", Name: "Codex"}}}
+			m.reader.summary = summary{ID: "chat", Platform: "codex", Title: "预览"}
+			raw := "```text\n" + tc.code + "\n```"
+			if tc.name == "latest" {
+				raw = strings.Repeat("提问\n", 49) + "末行"
+			}
+			m.reader.Messages = []message{{ID: "q", Role: "user", Content: raw}}
+			if tc.name != "latest" {
+				m.reader.Messages = append(m.reader.Messages, message{ID: "a", Seq: 1, Role: "assistant", Content: "回复"})
+			}
+			m.reading.openLatest = tc.name == "latest"
+			theme := ui.LightTheme()
+			page := ui.NewPage(ui.PageConfig{Theme: &theme, View: func() { ui.Row().Fill().Children(m.read) }})
+			d, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 780, Height: 900, Invalidator: &m.wake}), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			paint := func() {
+				t.Helper()
+				for range 3 {
+					if err := d.Paint(); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			button := func(label string, click bool) bool {
+				for _, hit := range d.Snapshot().Hits {
+					if !hit.IsLabel && hit.Label == label {
+						if click {
+							b := hit.Bounds
+							if err := d.Click(b.X+b.Width/2, b.Y+b.Height/2); err != nil {
+								t.Fatal(err)
+							}
+						}
+						return true
+					}
+				}
+				return false
+			}
+			paint()
+			if m.reading.documents["q"].raw != readerPreview(m.reader.Messages[0]) || !button("展开原文", false) {
+				t.Fatal("未默认折叠长提问")
+			}
+			if button("复制代码", false) {
+				t.Fatal("预览提供了截断代码的复制入口")
+			}
+			if tc.name == "latest" {
+				view := &m.reading.documents["q"].view
+				pos := strings.Index(view.PlainText(), "…")
+				if caret, ok := view.CaretAt(pos); pos < 0 || !ok || caret.Y <= 0 || caret.Y >= 900 || m.reading.position.latest {
+					t.Fatalf("未完成末条预览定位: %+v", caret)
+				}
+				m.jumpReader(0)
+			} else {
+				button("展开原文", true)
+			}
+			paint()
+			doc := m.reading.documents["q"]
+			if doc.raw != raw {
+				t.Fatal("未恢复全文")
+			}
+			if tc.code != "" {
+				codes := doc.view.Codes()
+				if !button("复制代码", false) || len(codes) != 1 || codes[0].Text != tc.code {
+					t.Fatalf("完整代码不可复制: %v", codes)
+				}
+			}
+		})
+	}
+}
+
 func TestReaderMessageFlow(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

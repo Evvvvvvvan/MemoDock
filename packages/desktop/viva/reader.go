@@ -202,7 +202,9 @@ func (m *model) readLatest() {
 	r := &m.reading
 	m.seekReader(n - 1)
 	r.list.ScrollToEnd()
-	r.expanded[m.reader.Messages[n-1].ID] = true
+	if last := m.reader.Messages[n-1]; last.Role != "user" {
+		r.expanded[last.ID] = true
+	}
 	r.scrollTop = false
 	r.position.latest = true
 }

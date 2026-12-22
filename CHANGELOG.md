@@ -10,7 +10,7 @@
 - **Pi CLI and oh-my-pi** have separate entries under Local agents. Choose the project, import the chat and run the copied command. Sync again to pick up new turns on that branch.
 - **WorkBuddy** hides question wrappers in generated titles and previews. Sync once to repair archived titles, even if the original log has gone. Your messages are unchanged.
 - **Reading** now puts questions on the right. Long prompts start collapsed. Search opens the full text, and jumping from an attachment brings that file into view.
-- **Updates** detect read-only locations before downloading. A failed update now distinguishes storage, folder access and updater launch problems.
+- **Updates** detect read-only locations before downloading. When you launch from Finder or Start, the updater can use your system’s manual proxy. It distinguishes storage, folder access and updater launch problems.
 
 [Browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-browser-extension.zip) · Reload version 1.2.6 separately to see oh-my-pi in the local source filters.
 
@@ -30,7 +30,7 @@ Thanks to [@xiaoyumuxi](https://github.com/xiaoyumuxi) for the [history import](
 - **把对话带到Pi或oh-my-pi。** 在「本地Agent」里选好客户端和项目，导入后复制恢复命令，到终端运行。聊完再同步，就能接上这个分支的新消息。
 - **WorkBuddy标题还带着`<user_query>`？** 再同步一次就能清理自动标题和预览里的标签。原日志已经移走也能修复，聊天正文照旧保留。
 - **长提问先看开头。** 提问靠右显示，搜索命中折叠的部分时自动展开。从附件点「查看原文」，对应的文件也会滚到眼前。
-- **升级前检查安装位置。** 从只读位置运行时，记忆坞会说明怎么安装。空间不足、目录没有写入权限或升级助手启动失败时，提示也会告诉你下一步怎么做。
+- **升级前检查安装位置。** 从只读位置运行时，记忆坞会说明怎么安装。从访达或开始菜单打开时，更新器也会读取系统的手动代理设置。空间不足、目录没有写入权限或升级助手启动失败时，提示也会告诉你下一步怎么做。
 
 [浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-browser-extension.zip) · 如需在扩展的本地来源筛选里看到oh-my-pi，请单独更新到1.2.6。
 

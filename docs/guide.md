@@ -48,6 +48,8 @@ The app follows your system language. Select English or Simplified Chinese and r
 
 **“Update failed” on an older Mac version?** First check which copy you opened. In the Dock, right-click MemoDock and choose **Options → Show in Finder**. If it’s on a disk image, quit MemoDock, drag the app to Applications, eject the image and reopen MemoDock from Applications. A read-only copy can check for updates but can’t replace itself.
 
+If MemoDock can’t reach GitHub, check whether your browser can download the release. Starting with 0.0.19, the updater checks the HTTPS proxy in the launch environment first, then the system’s manual proxy settings. It honors bypass rules, leaves your settings alone and does not run automatic proxy scripts.
+
 If the update still fails, [back up your archive](#backup-and-restore) and quit. Download the app ZIP above, verify its checksum, extract it and replace the app. Keep `~/.memodock`. Move any custom data directory out of the app bundle first. On Windows, run the new installer under the same account you used to install MemoDock.
 
 1. Open **Settings &amp; data → General** and choose **Check for updates**. In 0.0.3 and later, look under **Software update**. MemoDock checks the **Latest** public release on GitHub without signing in or sending your chats, attachments or project paths.

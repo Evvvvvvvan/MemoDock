@@ -8,7 +8,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -74,7 +76,37 @@ func (r Release) valid() bool {
 		r.URL == assetBase+"v"+r.Version+"/"+r.Name && r.Size > 0 && r.Size <= 128<<20
 }
 
-var feedHTTP = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+// 仅更新器读取系统代理。桌面从访达或开始菜单打开时通常没有终端的环境变量。
+// 代理选择只需要主机名，不能把重定向后的临时下载参数交给系统解析。
+func updateTransport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = func(req *http.Request) (*url.URL, error) {
+		if os.Getenv("HTTPS_PROXY") != "" || os.Getenv("https_proxy") != "" {
+			return http.ProxyFromEnvironment(req)
+		}
+		host := req.URL.Hostname()
+		if bypassProxy(host, os.Getenv("NO_PROXY")) || bypassProxy(host, os.Getenv("no_proxy")) {
+			return nil, nil
+		}
+		return systemProxy(host), nil
+	}
+	return t
+}
+
+func bypassProxy(host, exceptions string) bool {
+	for _, rule := range strings.FieldsFunc(strings.ToLower(exceptions), func(r rune) bool { return r == ';' || r == ',' || r == ' ' }) {
+		rule = strings.TrimSuffix(rule, ":443")
+		if rule == "*" || rule == host || strings.HasSuffix(host, "."+rule) {
+			return true
+		}
+		if ok, _ := path.Match(rule, host); ok || strings.HasPrefix(rule, ".") && strings.HasSuffix(host, rule) {
+			return true
+		}
+	}
+	return false
+}
+
+var feedHTTP = &http.Client{Transport: updateTransport(), CheckRedirect: func(req *http.Request, via []*http.Request) error {
 	// 只允许本项目版本化下载地址跳转到GitHub官方文件服务。
 	req.Header = make(http.Header)
 	if len(via) > 3 || !strings.HasPrefix(via[0].URL.String(), assetBase) ||

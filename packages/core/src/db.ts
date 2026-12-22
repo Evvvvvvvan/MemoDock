@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { makeStableId } from './stable-id.js';
-import { workBuddyPreview, workBuddyTitle } from './workbuddy.js';
+import { workBuddyPreview, workBuddyStaleTitle, workBuddyTitle, workBuddyWrapped } from './workbuddy.js';
 import { RELAY_SCHEMA } from './relay.js';
 import { buildFtsMatchQuery, extractHighlightSnippet, tokenizeForFts } from './tokenizer.js';
 import {
@@ -767,15 +767,18 @@ export class MemoDockStore {
   public prepareSourceCheck(agent: LocalAgentId): void {
     if (agent === 'workbuddy') {
       const bad = this.db.prepare(`SELECT id, title, preview FROM conversations WHERE platform='workbuddy'
-        AND (title LIKE '<system-reminder%' OR preview LIKE '<system-reminder%')`).all();
+        AND (title LIKE '<system-reminder%' OR preview LIKE '<system-reminder%'
+          OR title LIKE '<user_query%' OR preview LIKE '<user_query%'
+          OR title LIKE '<query%' OR preview LIKE '<query%')`).all();
       for (const row of bad) {
         const id = String(row.id);
         const messages = this.db.prepare('SELECT role,content FROM messages WHERE conversation_id=? ORDER BY seq')
           .all(id) as { role: string; content: string }[];
+        const title = workBuddyStaleTitle(String(row.title), messages) ? workBuddyTitle(messages, '', id) : row.title;
+        const preview = workBuddyWrapped(String(row.preview)) ? workBuddyPreview(messages) : row.preview;
+        if (title === row.title && preview === row.preview) continue;
         this.db.exec('BEGIN IMMEDIATE');
         try {
-          const title = /^<system-reminder/i.test(String(row.title)) ? workBuddyTitle(messages, '', id) : row.title;
-          const preview = /^<system-reminder/i.test(String(row.preview)) ? workBuddyPreview(messages) : row.preview;
           const saved = this.db.prepare('UPDATE conversations SET title=?,preview=? WHERE id=? AND title=? AND preview=?')
             .run(title, preview, id, row.title, row.preview);
           if (saved.changes && title !== row.title) this.rebuildConversationFts(id);
@@ -1195,12 +1198,12 @@ export class MemoDockStore {
       input.updatedAt || finalMessages[finalMessages.length - 1]?.createdAt || createdAt;
     let title = (input.title || '未命名对话').trim().slice(0, 200);
     if (input.platform === 'workbuddy' && input.sourceKind === 'agent_collector' && existingDetail?.title &&
-        !/^<system-reminder\b/i.test(existingDetail.title) &&
+        !workBuddyStaleTitle(existingDetail.title, existingDetail.messages) &&
         existingDetail.title !== workBuddyTitle(existingDetail.messages, '', externalId)) {
       title = existingDetail.title;
     }
     let firstPreview = finalMessages[0]?.content?.replace(/\s+/g, ' ').trim().slice(0, 180) || '';
-    if (input.platform === 'workbuddy' && /^<system-reminder/i.test(firstPreview)) {
+    if (input.platform === 'workbuddy' && workBuddyWrapped(firstPreview)) {
       firstPreview = workBuddyPreview(finalMessages);
     }
 

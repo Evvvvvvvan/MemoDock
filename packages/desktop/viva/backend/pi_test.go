@@ -3,13 +3,16 @@ package backend
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPiNativeSession(t *testing.T) {
@@ -253,5 +256,119 @@ func TestOmpNativeSession(t *testing.T) {
 	writeCollectFixture(t, path+".gz", archive.Bytes()[:archive.Len()-1], 204)
 	if _, err := readOmpArchive(path + ".gz"); !errors.Is(err, errLogGap) {
 		t.Fatal("损坏的压缩会话未被拒绝", err)
+	}
+}
+
+// 客户端只能读取隔离项目里的示例，协议不发送提问，不加载用户配置或扩展。
+func TestPiClientResume(t *testing.T) {
+	for _, agent := range []string{"pi", "omp"} {
+		t.Run(agent, func(t *testing.T) {
+			exe := os.Getenv("MEMODOCK_TEST_" + strings.ToUpper(agent) + "_EXE")
+			if exe == "" {
+				t.Skip("未指定官方 CLI 的测试路径")
+			}
+			if !filepath.IsAbs(exe) || !collectRegular(exe) {
+				t.Fatal("需要本地客户端的绝对路径")
+			}
+			s, opts, home := nativeFixture(t)
+			opts["target"] = agent
+			temp := filepath.Join(home, "tmp")
+			for _, folder := range []string{temp, filepath.Join(home, "."+agent, "agent", "sessions")} {
+				if err := os.MkdirAll(folder, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, key := range []string{"TMPDIR", "TEMP", "TMP"} {
+				t.Setenv(key, temp)
+			}
+			want, err := s.transferSource(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			receipt, err := s.importSession(t.Context(), opts)
+			if err != nil || receipt["existing"] != false {
+				t.Fatal("无法建立示例会话", err)
+			}
+			for _, mode := range [][]string{{"--continue"}, {"--session", str(receipt["id"])}, {"--session", str(receipt["path"])}} {
+				readPiClient(t, agent, exe, home, str(opts["cwd"]), mode, want.lines)
+			}
+			again, err := s.importSession(t.Context(), opts)
+			if err != nil || !truth(again["existing"]) || again["id"] != receipt["id"] {
+				t.Fatal("客户端打开后重复导入未复用原会话", err)
+			}
+		})
+	}
+}
+
+func readPiClient(t *testing.T, agent, exe, home, cwd string, mode []string, want []codexText) {
+	t.Helper()
+	args := []string{"--mode", "rpc", "--offline", "--no-tools", "--no-extensions", "--no-skills", "--no-context-files"}
+	env := []string{"HOME=" + home, "USERPROFILE=" + home, "APPDATA=" + home, "LOCALAPPDATA=" + home,
+		"TMPDIR=" + os.TempDir(), "TEMP=" + os.TempDir(), "TMP=" + os.TempDir(), "PI_OFFLINE=1",
+		"LANG=en_US.UTF-8", "NO_COLOR=1", "USER=fixture"}
+	if system := os.Getenv("SystemRoot"); system != "" {
+		env = append(env, "SystemRoot="+system, "WINDIR="+system, "PATH="+filepath.Join(system, "System32"))
+	} else {
+		env = append(env, "PATH=/usr/bin:/bin")
+	}
+	if agent == "pi" {
+		args = append(args, "--no-mcp", "--no-prompt-templates", "--no-themes", "--no-approve")
+	} else {
+		// omp 的无界面模式要求有可选模型。使用无效占位值和本机地址，不依赖账号。
+		args = append(args, "--no-rules", "--no-lsp", "--no-title", "--no-ui", "--no-prewalk")
+		env = append(env, "OPENAI_API_KEY=offline-test-no-service", "OPENAI_BASE_URL=http://127.0.0.1:9/v1")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, append(args, mode...)...)
+	cmd.Dir, cmd.Env = cwd, env
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var diagnostic bytes.Buffer
+	cmd.Stderr = &diagnostic
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stop := context.AfterFunc(ctx, func() { in.Close(); out.Close() })
+	defer func() {
+		stop()
+		in.Close()
+		out.Close()
+		cancel()
+		cmd.Wait()
+		if t.Failed() {
+			t.Log(strings.ReplaceAll(string(diagnostic.Bytes()[:min(diagnostic.Len(), 480)]), home, "<test>"))
+		}
+	}()
+	if err := json.NewEncoder(in).Encode(M{"id": "check", "type": "get_messages"}); err != nil {
+		t.Fatal(err)
+	}
+	decoder := json.NewDecoder(out)
+	for {
+		var event M
+		if err := decoder.Decode(&event); err != nil {
+			t.Fatalf("客户端未返回消息 %s %v", mode[0], err)
+		}
+		if event["id"] != "check" || event["type"] != "response" {
+			continue
+		}
+		messages := maps(obj(event["data"])["messages"])
+		if !truth(event["success"]) || len(messages) != len(want) {
+			t.Fatalf("客户端恢复消息数错误 %s %d/%d", mode[0], len(messages), len(want))
+		}
+		for i, msg := range messages {
+			body, _ := collectBlocks(msg["content"])
+			if msg["role"] != want[i].role || strings.Join(body, "\n") != want[i].text {
+				t.Fatalf("客户端第 %d 条消息有误", i+1)
+			}
+		}
+		t.Logf("%s %s 已逐条核对 %d 条消息", agent, mode[0], len(messages))
+		return
 	}
 }

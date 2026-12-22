@@ -522,7 +522,7 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
           ('p5','B','b','{',1);
       `);
       fs.mkdirSync(workbuddyDir);
-      const raw = '<system-reminder data-role="system">fixture</system-reminder>\n要离线地图';
+      const raw = '<system-reminder data-role="system">fixture</system-reminder>\n<user_query>\n要离线地图\n</user_query>';
       const file = path.join(workbuddyDir, 'example.jsonl');
       fs.writeFileSync(file, JSON.stringify({ sessionId: 'demo', role: 'user', content: raw }) + '\n');
       store.setSourceScanMtime(zcodeDbPath, fs.statSync(zcodeDbPath).mtimeMs, 'empty');
@@ -536,6 +536,12 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
       const chat = store.search({ platform: 'workbuddy' }).items[0];
       assert.equal(chat.title, '要离线地图');
       assert.equal(chat.preview, '要离线地图');
+      store.updateConversation(chat.id, { title: '<user_query> 要离线地图 </user_query>' });
+      sync();
+      assert.equal(store.getConversation(chat.id).title, '要离线地图');
+      store.updateConversation(chat.id, { title: '<query>手动命名</query>' });
+      sync();
+      assert.equal(store.getConversation(chat.id).title, '<query>手动命名</query>');
       store.updateConversation(chat.id, { title: '<system-reminder data-role="system">fixture' });
       fs.renameSync(file, file + '.bak');
       db.exec(`UPDATE part SET data='{"type":"text","text":"recovered"}' WHERE id='p5'`);

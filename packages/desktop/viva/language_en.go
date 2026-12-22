@@ -2,6 +2,14 @@ package main
 
 // 词条只用于界面和内置提示，不翻译用户的标题、消息和文件名。
 var englishText = map[string]string{
+	"应用位置只读。请退出，将 MemoDock 拖到“应用程序”，推出磁盘映像后从“应用程序”重新打开。": "This copy is read-only. Quit, drag MemoDock to Applications, eject the disk image, then open it from Applications.",
+	"应用位置只读。请退出后将程序复制到可写文件夹，或从发布页下载安装版。": "This copy is read-only. Quit and copy it to a writable folder, or download the installer from Releases.",
+	"磁盘空间不足。请腾出更新和备份所需的空间再试。": "Not enough disk space. Free up space for the update and its backup, then try again.",
+	"更新助手无法启动。请退出后从发布页手动升级。": "The updater could not start. Quit and install the download from Releases.",
+	"无法在应用目录暂存更新。请检查文件夹权限或从发布页手动升级。": "Could not stage the update beside the app. Check folder permissions or install it from Releases.",
+	"应用位于只读位置，请先拖到“应用程序”再打开。": "This copy is read-only. Drag MemoDock to Applications and open it there.",
+	"应用位于只读位置，请从可写文件夹打开。": "This copy is read-only. Open it from a writable folder.",
+
 	"oh-my-pi 会话文件…": "oh-my-pi JSONL…",
 	"oh-my-pi 会话较旧或正文冲突，已保留原归档": "This oh-my-pi session is older or conflicts with the archive. The existing chat was kept.",
 	"按 oh-my-pi 会话的当前分支收录正文和内嵌图片，跳过变更日志。": "Read messages and embedded images on the current oh-my-pi branch. Skip change logs.",

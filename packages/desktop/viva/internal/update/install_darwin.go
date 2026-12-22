@@ -13,6 +13,21 @@ import (
 
 const helperName = "apply"
 
+func readOnlyVolume(dir string) bool {
+	var fs unix.Statfs_t
+	return unix.Statfs(dir, &fs) == nil && fs.Flags&unix.MNT_RDONLY != 0
+}
+
+func installError(err error) error {
+	switch {
+	case errors.Is(err, unix.EROFS):
+		return errors.Join(ErrReadOnly, err)
+	case errors.Is(err, unix.ENOSPC), errors.Is(err, unix.EDQUOT):
+		return errors.Join(ErrDiskFull, err)
+	}
+	return err
+}
+
 func installedPath(exe string) string { return filepath.Dir(filepath.Dir(filepath.Dir(exe))) }
 func binaryPath(target string) string { return filepath.Join(target, "Contents", "MacOS", "MemoDock") }
 func validTarget(target string) bool {

@@ -12,21 +12,21 @@
 
 ## Install the desktop app
 
-Open [MemoDock 0.0.18](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.18) and choose one file for your system. Downloads are public. You don’t need a GitHub account.
+Open [MemoDock 0.0.19](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.19) and choose one file for your system. Downloads are public. You don’t need a GitHub account.
 
-**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.18 once. For future releases, [update from settings](#update-memodock).
+**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.19 once. For future releases, [update from settings](#update-memodock).
 
 | System | Run without an installer | Other downloads |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-macos-arm64.dmg) |
-| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-windows-x64.zip) |
+| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-macos-arm64.dmg) |
+| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64.zip) |
 
 Skip GitHub’s **Source code** archives. They contain source files for developers.
 
-**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
+**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
 
-- macOS Terminal — `shasum -a 256 MemoDock-0.0.18-macos-arm64.zip`
-- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.18-windows-x64.exe).Hash`
+- macOS Terminal — `shasum -a 256 MemoDock-0.0.19-macos-arm64.zip`
+- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.19-windows-x64.exe).Hash`
 
 The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch, even if the checksum matches. Leave its protections enabled.
 
@@ -40,11 +40,15 @@ If macOS only warns that it cannot verify the developer, check the source and SH
 
 On first launch MemoDock reads supported local histories automatically. To try the sample without collecting personal chats, use a separate OS account with no personal histories. Changing the archive location alone still leaves the source folders in scope.
 
-Check **Settings &amp; data → General** for `0.0.18` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
+Check **Settings &amp; data → General** for `0.0.19` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
 
 The app follows your system language. Select English or Simplified Chinese and restart MemoDock to override it. If the executable moved, check the path in any [Stdio client configuration](mcp.md).
 
 ### Update MemoDock
+
+**“Update failed” on an older Mac version?** First check which copy you opened. In the Dock, right-click MemoDock and choose **Options → Show in Finder**. If it’s on a disk image, quit MemoDock, drag the app to Applications, eject the image and reopen MemoDock from Applications. A read-only copy can check for updates but can’t replace itself.
+
+If the update still fails, [back up your archive](#backup-and-restore) and quit. Download the app ZIP above, verify its checksum, extract it and replace the app. Keep `~/.memodock`. Move any custom data directory out of the app bundle first. On Windows, run the new installer under the same account you used to install MemoDock.
 
 1. Open **Settings &amp; data → General** and choose **Check for updates**. In 0.0.3 and later, look under **Software update**. MemoDock checks the **Latest** public release on GitHub without signing in or sending your chats, attachments or project paths.
 2. Save unfinished drafts elsewhere and wait for imports and syncs to finish. Close programs that are using the executable, including Stdio sessions. The app’s folder must be writable. On Mac, copy the app out of the mounted DMG first.
@@ -96,18 +100,19 @@ In local sync, select a tool name to inspect its paths and last check. A source 
 
 | Source | Default location on macOS | What to look for |
 | --- | --- | --- |
-| Antigravity | `~/.gemini/antigravity/brain/` | Session logs in `.system_generated/logs/`. MemoDock uses `transcript_full.jsonl` to supplement `transcript.jsonl` or on its own. |
-| Codex | `~/.codex/sessions/` | JSONL with messages and working directory. Reimported history is skipped when collecting later turns. |
+| Antigravity | `~/.gemini/antigravity/brain/`, `antigravity-cli/brain/`, `antigravity-ide/brain/` | Session logs in `.system_generated/logs/`. MemoDock uses `transcript_full.jsonl` to supplement `transcript.jsonl` or on its own. |
+| Codex | `~/.codex/sessions/`, `~/.codex/archived_sessions/` | JSONL and Zstandard-compressed `.jsonl.zst`. MemoDock checks linked segments and their cutoffs, skips injected instructions and collects only new turns after a handoff. |
 | Claude Code | `~/.claude/projects/` | Project JSONL, excluding `agent-*` files. |
 | Gemini CLI | `~/.gemini/tmp/` | `session-*.json` files with timestamps and model information. |
 | Cursor | `~/Library/Application Support/Cursor/User/` | `state.vscdb` in each workspace under `workspaceStorage/` and in `globalStorage/`. |
 | OpenCode | `~/.local/share/opencode/storage/` | JSON in session directories, including split records. |
 | DeepSeek Harness | `~/.dsh/sessions/` | Session JSONL, also versioned files and concatenated Zstd frames. |
-| WorkBuddy | `~/.workbuddy/projects/` | Claude-style and role-based JSONL. Sync skips system reminders in automatic titles and repairs affected titles without editing messages. |
+| WorkBuddy | `~/.workbuddy/projects/` | Claude-style and role-based JSONL. Sync clears system reminders and `<user_query>` or `<query>` wrappers from generated titles and previews. Your original messages stay intact. |
 | ZCode | `~/.zcode/cli/db/db.sqlite` | Flat message tables and databases with separate session, message and part tables. Sync once to recheck databases previously marked empty. |
 | Qwen Work | `~/.qwenworkcn/`, `~/.qwen/` | JSON and JSONL chat records. |
 | Hermes | `~/.hermes/state.db` | Visible messages, timestamps, project folders and embedded images in the active profile. Skips hidden and withdrawn messages, tool calls and internal summaries. |
 | Pi CLI | `~/.pi/agent/sessions/` | Messages and embedded images on the active branch. [Import and continue](#pi-cli) |
+| oh-my-pi | `~/.omp/agent/sessions/` | Active branch and embedded images, including `.jsonl.gz` archives. Change logs are skipped. [Import and continue](#oh-my-pi) |
 | Trae CN | `~/.trae-cn/memodock/` | [Import older chats or enable capture](#trae-cn). Detection alone does not give access to the protected history. |
 | Grok Bot | `~/.grokbot/exports/` | One JSON conversation per file you place here. There is no account sync. |
 
@@ -136,7 +141,7 @@ Drop a file on the import page or select it there. ZIP and JSON archives import 
 
 ## Browser extension
 
-Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.18/MemoDock-0.0.18-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
+Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
 
 To build the extension from source instead, run the following commands from the repository root with Node.js 24.
 
@@ -250,11 +255,19 @@ For a separate file, choose **Save JSONL…** before importing. The file include
 
 #### Pi CLI
 
-1. Sync Pi CLI under **Local sync** or select **Import to MemoDock → Pi JSONL…** to preview a [Pi session file](https://docs.pi.dev/latest/session-format). Manual Pi and Trae CN imports accept up to 32 MiB per file. Sync checks `PI_CODING_AGENT_SESSION_DIR`, then Pi’s `sessionDir` setting. The default follows `PI_CODING_AGENT_DIR`. The desktop process must see these variables.
+1. Sync Pi CLI under **Local sync** or select **Import to MemoDock → Pi JSONL…** to preview a [Pi session file](https://docs.pi.dev/latest/session-format). Manual Pi, oh-my-pi and Trae CN imports accept up to 32 MiB per file. Sync checks `PI_CODING_AGENT_SESSION_DIR`, then Pi’s `sessionDir` setting. The default follows `PI_CODING_AGENT_DIR`. The desktop process must see these variables.
 2. Open a chat, choose **Import chat → Local agents → Pi CLI**, confirm the project and click **Import now**. Copy the resume command and run the full command with `pi --session` in a terminal where Pi is installed. MemoDock does not send a prompt.
 3. Sync again after continuing. New turns on the same branch extend the chat. Sync reads the active branch each time. Previously archived branches remain separate. An older file cannot replace later messages.
 
 ![Pi import receipt with the resume command](images/pi-import-en.png)
+
+#### oh-my-pi
+
+Select **oh-my-pi** in **Local sync**. Pi CLI and oh-my-pi sessions stay separate even when they share an ID. For JSONL outside the default directory, choose **Import to MemoDock → oh-my-pi JSONL…**. Dragging an older file without a title line may identify it as Pi.
+
+To continue a chat, choose **Import chat → Local agents → oh-my-pi**. Confirm the project and click **Import now**. Run the copied command in a terminal with omp installed. MemoDock writes the conversation text and leaves the next message to you. The client uses its own model settings. If the client has compressed this session into an archive, restore it in the client first.
+
+![Copy the command to resume a chat in oh-my-pi](images/omp-import-en.png)
 
 #### Hermes
 
@@ -275,6 +288,7 @@ Back up the target app’s data before using a new format. MemoDock backups cove
 | Destination | Compatible local store |
 | --- | --- |
 | Pi CLI | Run the copied resume command in the target project. [Instructions](#pi-cli) |
+| oh-my-pi | Run the copied `omp --session` command in the target project. [Instructions](#oh-my-pi) |
 | Hermes | Use the same profile. Click **Open chat** or copy the resume command. [Step by step](#hermes) |
 | Gemini CLI | Uses the project chats under `.gemini/tmp`. Click **Copy resume command** and run it in a terminal. It changes to the project folder and runs `gemini --resume` with the session ID. MemoDock can still find the session after Gemini converts it to JSONL. |
 | OpenCode | Create a session in the project and select a model. Use **Copy resume command** to get the exact `opencode --session` command. |
@@ -293,7 +307,7 @@ If 0.0.9 saved several chats from the same project in the wrong WorkBuddy folder
 **Desktop and web drafts**
 
 - **Grok Bot** requires sign-in and a primary Bot. Choose **Fill Grok Bot** to pass up to 1,000 characters to the app through its [official deep link](https://docs.grok.com/grok-bot/deep-links). Check for an existing draft first. Use **Shorten draft** for longer chats. To use the website instead, select **Grok web** and confirm the fill there.
-- **Web apps** require the [paired extension](#browser-extension) in your default browser. Update the extension separately. The download above includes version 1.2.5. Click **Fill web chat** and keep the new tab active. The extension waits for an empty composer and checks that the complete draft stays in place. Complete any sign-in or verification on the site. If confirmation fails, check for a draft before trying again.
+- **Web apps** require the [paired extension](#browser-extension) in your default browser. Update the extension separately. The download above includes version 1.2.6. Click **Fill web chat** and keep the new tab active. The extension waits for an empty composer and checks that the complete draft stays in place. Complete any sign-in or verification on the site. If confirmation fails, check for a draft before trying again.
 
 Both routes prepare a single unsent draft. The app or site can read the text as soon as it arrives. Review it before sending. This does not recreate individual turns in your online history.
 

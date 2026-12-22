@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import zlib from 'node:zlib';
 import { MemoDockStore } from './db.js';
 import { makeStableId } from './stable-id.js';
-import { workBuddyTitle } from './workbuddy.js';
+import { workBuddyTitle, workBuddyWrapped } from './workbuddy.js';
 import {
   AttachmentInput,
   AgentSyncItem,
@@ -2044,7 +2044,7 @@ export function parseWorkBuddySession(filePath: string): UpsertConversationInput
     return {
       ...parsedClaude,
       platform: 'workbuddy',
-      title: /^<system-reminder\b/i.test(parsedClaude.title)
+      title: workBuddyWrapped(parsedClaude.title)
         ? workBuddyTitle(parsedClaude.messages, '', parsedClaude.externalId)
         : parsedClaude.title.replace(/^Claude Code\s+/, 'WorkBuddy '),
       sourceKind: 'agent_collector',

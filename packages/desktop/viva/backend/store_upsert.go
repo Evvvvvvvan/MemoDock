@@ -485,12 +485,12 @@ func (s *Store) Upsert(in M) (M, error) {
 		if platform == "workbuddy" && in["sourceKind"] == "agent_collector" && existing != nil {
 			// 只允许重新生成自动标题，用户在本机改过的名字优先。
 			saved := str(existing["title"])
-			if saved != "" && saved != collectTitle(workBuddyTitle("", old), "") && !workBuddyTag.MatchString(saved) {
+			if saved != "" && saved != collectTitle(workBuddyTitle("", old), "") && !workBuddyStaleTitle(saved, old) {
 				title = saved
 			}
 		}
 		preview := storeClip(storeNorm(str(first["content"])), 180)
-		if platform == "workbuddy" && workBuddyTag.MatchString(preview) {
+		if platform == "workbuddy" && workBuddyWrapped(preview) {
 			preview = workBuddyPreview(messages)
 		}
 		tags := storeTags(prior["tags_json"])

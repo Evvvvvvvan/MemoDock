@@ -22,6 +22,8 @@ var collectHidden = regexp.MustCompile(`(?is)<EPHEMERAL_MESSAGE>.*?</EPHEMERAL_M
 var collectReminder = regexp.MustCompile(`(?is)<system-reminder>.*?</system-reminder>`)
 var workBuddyPrefix = regexp.MustCompile(`(?is)^\s*<system-reminder(?:\s+[^>]*)?>.*?</system-reminder\s*>`)
 var workBuddyTag = regexp.MustCompile(`(?i)^<system-reminder(?:\s|>|$)`)
+var workBuddyQuery = regexp.MustCompile(`(?i)^<(?:user_query|query)(?:\s+[^>]*)?>`)
+var workBuddyQueryEnd = regexp.MustCompile(`(?i)</(?:user_query|query)\s*>`)
 var collectClaudeHidden = regexp.MustCompile(`(?is)<local-command-caveat>.*?</local-command-caveat>|<task-notification>.*?</task-notification>`)
 var collectBrowser = regexp.MustCompile(`(?is)<in-app-browser-context[^>]*>.*?</in-app-browser-context>`)
 var collectRequest = regexp.MustCompile(`(?ms)^## My request:[ \t]*\r?\n(.*)$`)
@@ -172,19 +174,30 @@ func (c *collectChat) firstUser() string {
 }
 
 // WorkBuddy会把带属性的系统提示拼在问题之前。只提取用于展示的标题，保留原始消息。
-func workBuddyTitle(title string, messages []M) string {
-	plain := func(text string) string {
-		for {
-			end := workBuddyPrefix.FindStringIndex(text)
-			if end == nil {
-				text = strings.TrimSpace(text)
-				if workBuddyTag.MatchString(text) {
-					return ""
-				}
-				return text
+func workBuddyText(raw string) string {
+	text := strings.TrimSpace(raw)
+	for {
+		end := workBuddyPrefix.FindStringIndex(text)
+		if end == nil {
+			if workBuddyTag.MatchString(text) {
+				return ""
 			}
-			text = text[end[1]:]
+			return text
 		}
+		text = strings.TrimSpace(text[end[1]:])
+	}
+}
+
+func workBuddyTitle(title string, messages []M) string {
+	plain := func(raw string) string {
+		text := workBuddyText(raw)
+		if start := workBuddyQuery.FindStringIndex(text); start != nil {
+			text = text[start[1]:]
+			if end := workBuddyQueryEnd.FindStringIndex(text); end != nil {
+				text = text[:end[0]]
+			}
+		}
+		return strings.TrimSpace(text)
 	}
 	if name := plain(title); name != "" {
 		return name
@@ -199,10 +212,31 @@ func workBuddyTitle(title string, messages []M) string {
 	return ""
 }
 
+// 只有与旧版首问自动生成的标题一致时才回填，用户手写的同名标签或示例代码必须保留。
+func workBuddyStaleTitle(title string, messages []M) bool {
+	if workBuddyTag.MatchString(title) {
+		return true
+	}
+	if workBuddyQuery.MatchString(title) {
+		for _, msg := range messages {
+			if msg["role"] == "user" {
+				if old := workBuddyText(str(msg["content"])); old != "" {
+					return title == collectTitle(old, "")
+				}
+			}
+		}
+	}
+	return false
+}
+
+func workBuddyWrapped(text string) bool {
+	return workBuddyTag.MatchString(text) || workBuddyQuery.MatchString(text)
+}
+
 func workBuddyPreview(messages []M) string {
 	for _, msg := range messages {
 		body := str(msg["content"])
-		if msg["role"] == "assistant" && body != "" && !workBuddyTag.MatchString(body) {
+		if msg["role"] == "assistant" && body != "" && !workBuddyWrapped(body) {
 			return storeClip(storeNorm(body), 180)
 		}
 	}

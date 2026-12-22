@@ -46,6 +46,8 @@ jobs:
         working-directory: packages/desktop/viva
         run: |
           go vet ./...
+          export MEMODOCK_TEST_DMG="$(find "$GITHUB_WORKSPACE/packages/desktop/release/viva" -maxdepth 1 -name '*-macos-arm64.dmg')"
+          test -f "$MEMODOCK_TEST_DMG"
           MEMODOCK_TEST_APP="$GITHUB_WORKSPACE/packages/desktop/release/viva/mac-arm64/MemoDock.app/Contents/MacOS/MemoDock" go test -race -count=1 ./...
           go test -tags vivahead -count=1 -run '^TestHandoffScreens$' .
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -75,6 +77,9 @@ jobs:
           cd packages/desktop/release/viva
           shasum -a 256 MemoDock-*.dmg MemoDock-*.zip MemoDock-*.exe | LC_ALL=C sort -k2 > SHA256SUMS.txt
           shasum -a 256 -c SHA256SUMS.txt
+      - name: Test Mac upgrades and rollback from 0.0.15
+        if: github.repository == 'Evvvvvvvan/MemoDock'
+        run: python3 -B scripts/check-upgrade.py --legacy packages/desktop/release/viva
       - name: Download the previous Mac release for upgrade testing
         id: mac_baseline
         if: github.event_name != 'pull_request' && github.repository == 'Evvvvvvvan/MemoDock' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/windows-parity')
@@ -127,6 +132,9 @@ jobs:
           npm run build:core
           node node_modules/typescript/bin/tsc -p packages/mcp
           node --test --test-name-pattern='completes JSON-RPC|MCP参数校验|executes recall' tests/mcp.test.mjs
+      - name: Test Windows upgrades and rollback from 0.0.15
+        if: github.repository == 'Evvvvvvvan/MemoDock'
+        run: python -B scripts/check-upgrade.py --legacy bundle
       - name: Download the original 0.0.1 installer for upgrade testing
         id: windows_baseline
         if: github.event_name != 'pull_request' && github.repository == 'Evvvvvvvan/MemoDock' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/windows-parity')
@@ -161,6 +169,7 @@ jobs:
             'TestTransferScope', 'TestCommandResultNavigation', 'TestCommandPreview',
             'TestDraftSyncAndSourceJump', 'TestDraftSyncOptionsOnly', 'TestHandoffNavigation',
             'TestReaderScopeAndMessageMatching', 'TestReaderOpenLatest', 'TestReaderWheelHistory',
+            'TestReaderMessageFlow', 'TestReaderPromptPreview', 'TestReaderQuestionNavigation',
             'TestLayoutResumeVisibleRow', 'TestListResume', 'TestListWindow', 'TestListClearFilters',
             'TestAttachmentListSource', 'TestAttachmentRecoveryAndSource', 'TestAttachmentRecoverySwitch',
             'TestAttachmentLabelsAndReturn', 'TestAttachmentScrollAndZoom', 'TestAttachmentActionText', 'TestDesktopLayoutBounds', 'TestTransferDirectoryRefresh',
@@ -191,12 +200,13 @@ jobs:
             'TestWindowsCodexImportLive', 'TestSearchLiteral', 'TestSearchPrefersCompleteSnippet',
             'TestDesktopListWindow', 'TestFirstPageResume',
             'TestCodexStream', 'TestCollectCodexActiveHistory', 'TestCollectMediaCodexArchive',
+            'TestAdditionalLocalSessions', 'TestCodexVolumeChain', 'TestCodexImportTranscript',
             'TestDraftSourceBoundaries', 'TestDesktopAttachmentSearch', 'TestRelayRecoveredDraftFiles',
             'TestDraftMasksBeforeClipping', 'TestDraftLanguagePreservesConversation', 'TestProjectHandoffLanguage',
             'TestNativeImport', 'TestNativeImportStores', 'TestNativeImportClientHistory', 'TestNativeImportTransaction', 'TestClaudeDesktopImport',
             'TestNativeAntigravity', 'TestWebHandoff',
-            'TestPiNativeSession', 'TestPiHistory', 'TestTraeCapture', 'TestTraePackagedHook', 'TestTraeHistory',
-            'TestWorkBuddyTitleRecovery', 'TestZCodeSplitHistory',
+            'TestPiNativeSession', 'TestPiHistory', 'TestOmpNativeSession', 'TestTraeCapture', 'TestTraePackagedHook', 'TestTraeHistory',
+            'TestWorkBuddyTitleRecovery', 'TestWorkBuddyQueryTitle', 'TestZCodeSplitHistory',
             'TestHermesHistory', 'TestHermesImport', 'TestHermesProfileOwner', 'TestHermesIndexCompatibility', 'TestHermesImportRollback'
           )
           $pattern = '^(TestWindows.*|TestDSHTransfer.*|' + ($cases -join '|') + ')$'
@@ -205,6 +215,32 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($case in $cases) {
             if (!($results -match "^--- PASS: $case ")) { throw "Missing backend check $case" }
+          }
+      - name: Resume sample chats with the Windows Pi and oh-my-pi clients
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'pi-windows-x64.zip'
+          $pi = Join-Path $env:RUNNER_TEMP 'pi-client'
+          $omp = Join-Path $env:RUNNER_TEMP 'omp.exe'
+          curl.exe -fsSL --proto '=https' --proto-redir '=https' --retry 3 https://github.com/earendil-works/pi/releases/download/v1.11.0/pi-windows-x64.zip -o $zip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne '551ef784e8cb1e9ad72fe0ba266302072517794e695db2463c1b6f5a39115811') {
+            throw 'Unexpected Pi archive'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $pi
+          $clients = @(Get-ChildItem -LiteralPath $pi -Filter pi.exe -File -Recurse)
+          if ($clients.Count -ne 1) { throw 'Pi CLI not found' }
+          curl.exe -fsSL --proto '=https' --proto-redir '=https' --retry 3 https://github.com/can1357/oh-my-pi/releases/download/v19.8.9/omp-windows-x64.exe -o $omp
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Get-FileHash -LiteralPath $omp).Hash -ne 'e08192da61edf1681d4b552c3300dddd4b4681db5bf659376de1f8d5ab7b58a9') {
+            throw 'Unexpected oh-my-pi binary'
+          }
+          $env:MEMODOCK_TEST_PI_EXE = $clients[0].FullName
+          $env:MEMODOCK_TEST_OMP_EXE = $omp
+          $results = & ./tests-bin/backend.test.exe '-test.v' '-test.run' '^TestPiClientResume$' '-test.timeout' 180s
+          $results
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($name in 'pi','omp') {
+            if (!($results -match "--- PASS: TestPiClientResume/$name ")) { throw "Missing CLI resume check for $name" }
           }
       - name: Verify the complete release set and finalize checksums
         run: python -B scripts/release.py seal bundle

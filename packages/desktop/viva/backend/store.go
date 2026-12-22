@@ -255,7 +255,9 @@ func (s *Store) SetSourceScanMtime(path string, mtimeMs float64, status string) 
 // 旧标题可能在系统提示中间就被截断。用归档的完整发言回填，避免依赖原文件仍在或时间戳变化。
 func (s *Store) repairWorkBuddyTitles() error {
 	rows, err := s.Query(`SELECT id,title,preview FROM conversations WHERE platform='workbuddy'
-		AND (title LIKE '<system-reminder%' OR preview LIKE '<system-reminder%')`)
+		AND (title LIKE '<system-reminder%' OR preview LIKE '<system-reminder%'
+			OR title LIKE '<user_query%' OR preview LIKE '<user_query%'
+			OR title LIKE '<query%' OR preview LIKE '<query%')`)
 	if err != nil {
 		return err
 	}
@@ -267,10 +269,10 @@ func (s *Store) repairWorkBuddyTitles() error {
 				return err
 			}
 			title, preview := str(row["title"]), str(row["preview"])
-			if workBuddyTag.MatchString(title) {
+			if workBuddyStaleTitle(title, msgs) {
 				title = collectTitle(workBuddyTitle("", msgs), "WorkBuddy "+id[:min(8, len(id))])
 			}
-			if workBuddyTag.MatchString(preview) {
+			if workBuddyWrapped(preview) {
 				preview = workBuddyPreview(msgs)
 			}
 			if title == row["title"] && preview == row["preview"] {

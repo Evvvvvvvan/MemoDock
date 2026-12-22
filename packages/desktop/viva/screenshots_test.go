@@ -219,16 +219,18 @@ func TestHandoffScreens(t *testing.T) {
 			control(tr("复制恢复命令"), false)
 			control(tr("打开会话"), false)
 			capture("hermes-import")
-			control(tr("导入目标 · ")+"Pi CLI", true)
-			control(tr("一键导入"), true)
-			raw, err = json.Marshal(map[string]any{
-				"id": "atlas-pi", "path": "atlas-pi.jsonl", "count": 4, "title": "MemoDock · Antigravity · " + m.reader.Title,
-			})
-			check(err)
-			m.dispatch(packet{ID: m.nextID, Result: raw})
-			paint()
-			control(tr("复制恢复命令"), false)
-			capture("pi-import")
+			for _, target := range []struct{ name, id string }{{"Pi CLI", "pi"}, {"oh-my-pi", "omp"}} {
+				control(tr("导入目标 · ")+target.name, true)
+				control(tr("一键导入"), true)
+				raw, err = json.Marshal(map[string]any{
+					"id": "atlas-" + target.id, "path": "atlas-" + target.id + ".jsonl", "count": 4, "title": "MemoDock · Antigravity · " + m.reader.Title,
+				})
+				check(err)
+				m.dispatch(packet{ID: m.nextID, Result: raw})
+				paint()
+				control(tr("复制恢复命令"), false)
+				capture(target.id + "-import")
+			}
 			control(tr("导入目标 · ")+"Trae CN", true)
 			control(tr("复制并打开 Trae CN"), false)
 			capture("trae-draft")

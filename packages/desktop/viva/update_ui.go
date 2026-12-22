@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"memodock/desktop/internal/update"
 	"os"
+	"runtime"
 	"strings"
 
 	"github.com/vivaui/viva/ui"
@@ -18,17 +19,33 @@ type updateUI struct {
 	failed  bool
 }
 
+func readOnlyHint(short bool) string {
+	if runtime.GOOS == "darwin" {
+		if short {
+			return tr("应用位于只读位置，请先拖到“应用程序”再打开。")
+		}
+		return tr("应用位置只读。请退出，将 MemoDock 拖到“应用程序”，推出磁盘映像后从“应用程序”重新打开。")
+	}
+	if short {
+		return tr("应用位于只读位置，请从可写文件夹打开。")
+	}
+	return tr("应用位置只读。请退出后将程序复制到可写文件夹，或从发布页下载安装版。")
+}
+
 func (m *model) updateLine() {
 	u := &m.adminState.settings.upgrade
 	available := u.release.Version != ""
+	readOnly := m.adminState.settings.readOnlyApp
 	conflict := m.reading.draft != nil && m.reading.draft.headerConflict
 	busy := available && (m.updateBusy() || conflict)
 	note := u.note
 	if u.cancel == nil {
 		switch {
-		case available && conflict:
+		case readOnly && note == "":
+			note = readOnlyHint(false)
+		case !readOnly && available && conflict:
 			note = tr("请先处理续聊稿的页眉冲突。")
-		case busy:
+		case !readOnly && busy:
 			note = tr("请等待同步或写入完成再升级。")
 		case available && note == "":
 			note = fmt.Sprintf(tr("下载大小 %s。升级时请停留在此页。"), adminBytes(u.release.Size))
@@ -49,10 +66,10 @@ func (m *model) updateLine() {
 			}
 			return
 		}
-		if (available || u.failed) && ui.Button(tr("发布页")).Small().Height(28).Ghost().Clicked() {
+		if (available || u.failed || readOnly) && ui.Button(tr("发布页")).Small().Height(28).Ghost().Clicked() {
 			m.openAfterLayout("https://github.com/Evvvvvvvan/MemoDock/releases/latest", true, tr("无法打开发布页"))
 		}
-		if available {
+		if available && !readOnly {
 			if ui.Button(tr("升级并重启")).Small().Height(28).Primary().Disabled(busy).Clicked() {
 				edits := m.updateEdits()
 				if edits != "" {
@@ -67,7 +84,10 @@ func (m *model) updateLine() {
 			m.runUpdate("")
 		}
 	})
-	if available && !conflict && u.cancel == nil && m.updateEdits() != "" {
+	if readOnly && note != readOnlyHint(false) {
+		adminHint(readOnlyHint(false))
+	}
+	if available && !readOnly && !conflict && u.cancel == nil && m.updateEdits() != "" {
 		adminLine(func() {
 			ui.Wrap(tr("复制的是未遮盖的原稿，请另存到本机，不要直接转发。")).Width(0).Grow(1).FontSize(12).LineHeight(18).Muted()
 			if ui.Button(tr("复制手写内容")).Small().Height(28).Outline().Clicked() {
@@ -114,6 +134,9 @@ func (m *model) canRestart(edits string) bool {
 func (m *model) runUpdate(edits string) {
 	u := &m.adminState.settings.upgrade
 	release := u.release
+	if m.adminState.settings.readOnlyApp {
+		release = update.Release{}
+	}
 	if u.cancel != nil || release.Version != "" && !m.canRestart(edits) {
 		return
 	}
@@ -216,8 +239,16 @@ func (u *updateUI) fail(err error) {
 		u.note = tr("更新校验未通过，当前版本未更改。")
 	case errors.Is(err, update.ErrDataInApp):
 		u.note = tr("数据目录位于应用包内，请先移出再升级。")
+	case errors.Is(err, update.ErrReadOnly):
+		u.note = readOnlyHint(false)
+	case errors.Is(err, update.ErrDiskFull):
+		u.note = tr("磁盘空间不足。请腾出更新和备份所需的空间再试。")
+	case errors.Is(err, update.ErrStart):
+		u.note = tr("更新助手无法启动。请退出后从发布页手动升级。")
 	case errors.Is(err, os.ErrPermission):
 		u.note = tr("无法写入应用目录，请从发布页手动升级。")
+	case errors.Is(err, update.ErrStage):
+		u.note = tr("无法在应用目录暂存更新。请检查文件夹权限或从发布页手动升级。")
 	default:
 		u.note = tr("更新失败，请重试或从发布页下载。")
 	}

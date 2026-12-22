@@ -53,6 +53,7 @@ type toolState struct {
 
 type documentPreview struct {
 	Existing, Title, Format, Text string
+	ConversationID                string
 	Archive                       json.RawMessage
 }
 type importSummary struct {
@@ -92,7 +93,7 @@ func (m *model) importPage() {
 	}
 	t := ui.PageTheme()
 	formats := map[string]string{"auto": tr("自动识别"), "chatgpt": "ChatGPT", "claude": "Claude", "deepseek": "DeepSeek", "gemini": "Gemini", "memodock": "MemoDock"}
-	chat := strings.HasPrefix(m.doc.Format, "Pi CLI") || strings.HasPrefix(m.doc.Format, "Trae CN")
+	chat := m.doc.ConversationID != ""
 	preview := tr("文档预览")
 	if chat {
 		preview = tr("内容预览")
@@ -209,7 +210,7 @@ func (m *model) importPage() {
 						adminCaption(m.filename, fmt.Sprintf(tr("%s   ·   新增 %d 条    更新 %d 条    跳过 %d 条"), format, s.Imported, s.Updated, s.Skipped))
 						if s.existingID != "" {
 							if ui.Button(tr("查看原文")).Small().Outline().Clicked() {
-								m.showMessage(s.existingID, 0)
+								m.showMessage(s.existingID, -1)
 							}
 						} else if ui.Button(tr("返回全部对话")).Small().Outline().Clicked() {
 							m.query = ""
@@ -358,6 +359,7 @@ func (m *model) upload(file archiveFile) {
 				return
 			}
 			data.Summary.DetectedFormat = m.doc.Format
+			data.Summary.existingID = m.doc.ConversationID
 			m.doc = documentPreview{}
 		}
 		m.imported = &data.Summary

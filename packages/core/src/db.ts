@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { workBuddyTitle } from './workbuddy.js';
+import { workBuddyPreview, workBuddyTitle } from './workbuddy.js';
 import { RELAY_SCHEMA } from './relay.js';
 import { buildFtsMatchQuery, extractHighlightSnippet, tokenizeForFts } from './tokenizer.js';
 import {
@@ -769,16 +769,19 @@ export class MemoDockStore {
   /** 首次检查旧归档时，只回读缺少项目目录的转录和未检查事件序号的 DSH 会话。 */
   public prepareSourceCheck(agent: LocalAgentId): void {
     if (agent === 'workbuddy') {
-      const bad = this.db.prepare("SELECT id, title FROM conversations WHERE platform='workbuddy' AND title LIKE '<system-reminder%'").all();
+      const bad = this.db.prepare(`SELECT id, title, preview FROM conversations WHERE platform='workbuddy'
+        AND (title LIKE '<system-reminder%' OR preview LIKE '<system-reminder%')`).all();
       for (const row of bad) {
         const id = String(row.id);
-        const messages = this.db.prepare("SELECT role,content FROM messages WHERE conversation_id=? AND role='user' ORDER BY seq")
+        const messages = this.db.prepare('SELECT role,content FROM messages WHERE conversation_id=? ORDER BY seq')
           .all(id) as { role: string; content: string }[];
         this.db.exec('BEGIN IMMEDIATE');
         try {
-          const saved = this.db.prepare('UPDATE conversations SET title=? WHERE id=? AND title=?')
-            .run(workBuddyTitle(messages, '', id), id, row.title);
-          if (saved.changes) this.rebuildConversationFts(id);
+          const title = /^<system-reminder/i.test(String(row.title)) ? workBuddyTitle(messages, '', id) : row.title;
+          const preview = /^<system-reminder/i.test(String(row.preview)) ? workBuddyPreview(messages) : row.preview;
+          const saved = this.db.prepare('UPDATE conversations SET title=?,preview=? WHERE id=? AND title=? AND preview=?')
+            .run(title, preview, id, row.title, row.preview);
+          if (saved.changes && title !== row.title) this.rebuildConversationFts(id);
           this.db.exec('COMMIT');
         } catch (error) {
           this.db.exec('ROLLBACK');
@@ -1199,7 +1202,10 @@ export class MemoDockStore {
         existingDetail.title !== workBuddyTitle(existingDetail.messages, '', externalId)) {
       title = existingDetail.title;
     }
-    const firstPreview = finalMessages[0]?.content?.replace(/\s+/g, ' ').trim().slice(0, 180) || '';
+    let firstPreview = finalMessages[0]?.content?.replace(/\s+/g, ' ').trim().slice(0, 180) || '';
+    if (input.platform === 'workbuddy' && /^<system-reminder/i.test(firstPreview)) {
+      firstPreview = workBuddyPreview(finalMessages);
+    }
 
     const prevTags = safeParseJson<string[]>(prevExisting?.tags_json, []);
     const existingTags = safeParseJson<string[]>(existing?.tags_json, []);

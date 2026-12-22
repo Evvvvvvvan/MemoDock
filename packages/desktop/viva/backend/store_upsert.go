@@ -482,11 +482,14 @@ func (s *Store) Upsert(in M) (M, error) {
 		if platform == "workbuddy" && in["sourceKind"] == "agent_collector" && existing != nil {
 			// 只允许重新生成自动标题，用户在本机改过的名字优先。
 			saved := str(existing["title"])
-			if saved != "" && saved != collectTitle(workBuddyTitle("", old), "") && !strings.HasPrefix(strings.ToLower(saved), "<system-reminder") {
+			if saved != "" && saved != collectTitle(workBuddyTitle("", old), "") && !workBuddyTag.MatchString(saved) {
 				title = saved
 			}
 		}
 		preview := storeClip(storeNorm(str(first["content"])), 180)
+		if platform == "workbuddy" && workBuddyTag.MatchString(preview) {
+			preview = workBuddyPreview(messages)
+		}
 		tags := storeTags(prior["tags_json"])
 		if in["tags"] != nil {
 			tags = append(tags, texts(in["tags"])...)

@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -116,6 +118,59 @@ func TestTraeCapture(t *testing.T) {
 	}
 }
 
+// 用发行包和宿主默认解释器执行配置中的命令，覆盖路径引用、标准输入及关闭后的行为。
+func TestTraePackagedHook(t *testing.T) {
+	exe := os.Getenv("MEMODOCK_TEST_APP")
+	if exe == "" {
+		t.Skip("需要已打包的桌面程序")
+	}
+	s, _, home := nativeFixture(t)
+	s.exe = exe
+	data := filepath.Join(home, "desktop")
+	t.Setenv("MEMODOCK_DATA_DIR", data)
+	if _, err := s.invoke(t.Context(), "traeCapture", []any{true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	config, dir, err := traePaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(config)
+	var settings M
+	if err != nil || json.Unmarshal(b, &settings) != nil {
+		t.Fatal("无法读取钩子", err)
+	}
+	for _, name := range []string{"UserPromptSubmit", "Stop", "Stop"} {
+		groups := maps(obj(settings["hooks"])[name])
+		command := str(maps(groups[0]["hooks"])[0]["command"])
+		if command != traeCommand(exe) {
+			t.Fatal("命令与本机程序不符")
+		}
+		cmd := exec.CommandContext(t.Context(), "/bin/bash", "--noprofile", "--norc", "-c", command)
+		if runtime.GOOS == "windows" {
+			cmd = exec.CommandContext(t.Context(), "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command)
+		}
+		cmd.Dir = home
+		cmd.Stdin = strings.NewReader(jsonText(M{"session_id": "Atlas", "hook_event_name": name, "cwd": home, "prompt": "离线地图", "last_assistant_message": "保存瓦片"}))
+		if out, err := cmd.CombinedOutput(); err != nil || len(out) > 0 {
+			t.Fatalf("本机命令异常 %v, 输出长度 %d", err, len(out))
+		}
+		if name == "Stop" {
+			if _, err := s.invoke(t.Context(), "traeCapture", []any{false}, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	log, err := os.ReadFile(filepath.Join(dir, hash("Atlas")+".jsonl"))
+	c := collectChat{agent: "trae_cn"}
+	if err != nil || c.parse(log) != nil || len(c.messages) != 2 || c.messages[0]["content"] != "离线地图" || c.messages[1]["content"] != "保存瓦片" {
+		t.Fatal("命令写入的消息数量或内容不符", err)
+	}
+	if _, err := os.Stat(data); !os.IsNotExist(err) {
+		t.Fatal("钩子不应启动桌面服务")
+	}
+}
+
 func TestTraeHistory(t *testing.T) {
 	s, _, _ := nativeFixture(t)
 	roots, err := collectRoots()
@@ -145,7 +200,7 @@ func TestTraeHistory(t *testing.T) {
 	}
 	conv := maps(obj(preview["archive"])["conversations"])[0]
 	rows := maps(conv["messages"])
-	if conv["title"] != "离线地图" || rows[0]["content"] != "怎么离线？" || rows[1]["role"] != "assistant" ||
+	if preview["conversationId"] != StableID("trae_cn", str(conv["externalId"])) || conv["title"] != "离线地图" || rows[0]["content"] != "怎么离线？" || rows[1]["role"] != "assistant" ||
 		!strings.Contains(str(rows[1]["content"]), "User: demo") || rows[3]["content"] != "缓存" {
 		t.Fatal("角色或代码块识别错误", rows)
 	}

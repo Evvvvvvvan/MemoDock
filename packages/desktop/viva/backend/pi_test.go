@@ -34,7 +34,7 @@ func TestPiNativeSession(t *testing.T) {
 		}
 	}
 	preview, err := s.agentPreview("piPreview", filepath.Base(path), base64.StdEncoding.EncodeToString(raw))
-	if err != nil || preview["format"] != "Pi CLI · 5" {
+	if err != nil || preview["format"] != "Pi CLI · 5" || preview["conversationId"] != StableID("pi", str(first["id"])) {
 		t.Fatal("无法预览Pi会话", err)
 	}
 	backup := []byte(jsonText(preview["archive"]))

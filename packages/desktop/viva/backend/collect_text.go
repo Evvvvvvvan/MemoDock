@@ -21,6 +21,7 @@ var collectMeta = regexp.MustCompile(`(?is)<ADDITIONAL_METADATA>.*?</ADDITIONAL_
 var collectHidden = regexp.MustCompile(`(?is)<EPHEMERAL_MESSAGE>.*?</EPHEMERAL_MESSAGE>|<HOOK_OUTPUT>.*?</HOOK_OUTPUT>`)
 var collectReminder = regexp.MustCompile(`(?is)<system-reminder>.*?</system-reminder>`)
 var workBuddyPrefix = regexp.MustCompile(`(?is)^\s*<system-reminder(?:\s+[^>]*)?>.*?</system-reminder\s*>`)
+var workBuddyTag = regexp.MustCompile(`(?i)^<system-reminder(?:\s|>|$)`)
 var collectClaudeHidden = regexp.MustCompile(`(?is)<local-command-caveat>.*?</local-command-caveat>|<task-notification>.*?</task-notification>`)
 var collectBrowser = regexp.MustCompile(`(?is)<in-app-browser-context[^>]*>.*?</in-app-browser-context>`)
 var collectRequest = regexp.MustCompile(`(?ms)^## My request:[ \t]*\r?\n(.*)$`)
@@ -176,7 +177,11 @@ func workBuddyTitle(title string, messages []M) string {
 		for {
 			end := workBuddyPrefix.FindStringIndex(text)
 			if end == nil {
-				return strings.TrimSpace(text)
+				text = strings.TrimSpace(text)
+				if workBuddyTag.MatchString(text) {
+					return ""
+				}
+				return text
 			}
 			text = text[end[1]:]
 		}
@@ -192,6 +197,16 @@ func workBuddyTitle(title string, messages []M) string {
 		}
 	}
 	return ""
+}
+
+func workBuddyPreview(messages []M) string {
+	for _, msg := range messages {
+		body := str(msg["content"])
+		if msg["role"] == "assistant" && body != "" && !workBuddyTag.MatchString(body) {
+			return storeClip(storeNorm(body), 180)
+		}
+	}
+	return storeClip(storeNorm(workBuddyTitle("", messages)), 180)
 }
 
 func (c *collectChat) record(st fs.FileInfo, mtime float64) M {

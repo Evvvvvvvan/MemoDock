@@ -535,6 +535,7 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
       assert.equal(z.messages[1].thinking, 'why');
       const chat = store.search({ platform: 'workbuddy' }).items[0];
       assert.equal(chat.title, '要离线地图');
+      assert.equal(chat.preview, '要离线地图');
       store.updateConversation(chat.id, { title: '<system-reminder data-role="system">fixture' });
       fs.renameSync(file, file + '.bak');
       db.exec(`UPDATE part SET data='{"type":"text","text":"recovered"}' WHERE id='p5'`);

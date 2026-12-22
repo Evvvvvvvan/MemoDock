@@ -285,5 +285,6 @@ func (s *service) agentPreview(method, name, encoded string) (M, error) {
 		}
 		preview.WriteString(str(line["role"]) + "\n" + storeClip(str(line["content"]), 12000) + "\n\n")
 	}
-	return M{"text": preview.String(), "format": fmt.Sprintf("%s · %d", label, len(c.messages)), "archive": M{"format": "memodock-backup", "conversations": []M{conv}}}, nil
+	return M{"text": preview.String(), "format": fmt.Sprintf("%s · %d", label, len(c.messages)),
+		"conversationId": StableID(c.agent, c.id), "archive": M{"format": "memodock-backup", "conversations": []M{conv}}}, nil
 }

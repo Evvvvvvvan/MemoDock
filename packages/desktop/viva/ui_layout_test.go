@@ -113,6 +113,17 @@ func TestDesktopLayoutBounds(t *testing.T) {
 				}
 				m.pane = "import"
 				check(tr("本地文档"), tr("管理来源"), tr("本地Agent"), tr("网页AI"), tr("配对扩展"), tr("Pi 会话文件…"), tr("Trae CN 导出文件…"))
+				m.doc = documentPreview{Text: "Atlas", Format: "Pi CLI · 4", ConversationID: "pi-sample"}
+				check(tr("确认导入对话"), tr("内容预览"))
+				m.doc = documentPreview{}
+				m.pane = "agents"
+				m.adminState.sources = adminSources{expanded: "trae_cn", rows: []adminAgent{
+					{Agent: "trae_cn", Name: "Trae CN", Exists: true, RootPath: "~/.trae-cn/memodock"},
+					{Agent: "pi", Name: "Pi CLI", Exists: true, RootPath: "~/.pi/agent/sessions"},
+				}}
+				check("Trae CN", "Pi CLI", tr("开启新对话收录"), tr("导入历史对话…"))
+				m.adminState.sources.traeOn = true
+				check(tr("关闭新对话收录"))
 				m.pane = ""
 				m.starred = true
 				check(tr("记忆坞"), tr("我的收藏"), tr("导入与续聊"))

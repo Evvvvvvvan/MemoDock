@@ -101,12 +101,15 @@ func TestWorkBuddyTitleRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 		item, err := s.Conversation(id)
-		if err != nil || item["title"] != title || maps(item["messages"])[0]["content"] != prefix {
+		if err != nil || item["title"] != title || item["preview"] != "整理接口文档" || maps(item["messages"])[0]["content"] != prefix {
 			t.Fatalf("标题或原文异常 %v %v %v", err, item["title"], report)
 		}
 	}
 	check("整理接口文档")
 	if _, err := s.Update(id, M{"title": collectTitle(prefix, "")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Exec("UPDATE conversations SET preview=? WHERE id=?", storeClip(prefix, 180), id); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename(path, path+".bak"); err != nil {
@@ -118,4 +121,7 @@ func TestWorkBuddyTitleRecovery(t *testing.T) {
 	}
 	writeCollectFixture(t, path, []byte(data+msg("c", "新的提问")), 101)
 	check("本机改名")
+	if name := workBuddyTitle("<system-reminder data-role=", []M{{"role": "user", "content": "标题被截断后的首问"}}); name != "标题被截断后的首问" {
+		t.Fatal("截断的系统标题没有跳过", name)
+	}
 }

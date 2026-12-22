@@ -254,20 +254,30 @@ func (s *Store) SetSourceScanMtime(path string, mtimeMs float64, status string) 
 
 // 旧标题可能在系统提示中间就被截断。用归档的完整发言回填，避免依赖原文件仍在或时间戳变化。
 func (s *Store) repairWorkBuddyTitles() error {
-	rows, err := s.Query("SELECT id FROM conversations WHERE platform='workbuddy' AND title LIKE '<system-reminder%'")
+	rows, err := s.Query(`SELECT id,title,preview FROM conversations WHERE platform='workbuddy'
+		AND (title LIKE '<system-reminder%' OR preview LIKE '<system-reminder%')`)
 	if err != nil {
 		return err
 	}
 	for _, row := range rows {
 		if err := s.Transaction(func(tx *Store) error {
 			id := str(row["id"])
-			msgs, err := tx.Query("SELECT role,content FROM messages WHERE conversation_id=? AND role='user' ORDER BY seq", id)
+			msgs, err := tx.Query("SELECT role,content FROM messages WHERE conversation_id=? ORDER BY seq", id)
 			if err != nil {
 				return err
 			}
-			title := collectTitle(workBuddyTitle("", msgs), "WorkBuddy "+id[:min(8, len(id))])
-			n, err := tx.Changes("UPDATE conversations SET title=? WHERE id=? AND title LIKE '<system-reminder%'", title, id)
-			if err != nil || n == 0 {
+			title, preview := str(row["title"]), str(row["preview"])
+			if workBuddyTag.MatchString(title) {
+				title = collectTitle(workBuddyTitle("", msgs), "WorkBuddy "+id[:min(8, len(id))])
+			}
+			if workBuddyTag.MatchString(preview) {
+				preview = workBuddyPreview(msgs)
+			}
+			if title == row["title"] && preview == row["preview"] {
+				return nil
+			}
+			n, err := tx.Changes("UPDATE conversations SET title=?,preview=? WHERE id=? AND title=? AND preview=?", title, preview, id, row["title"], row["preview"])
+			if err != nil || n == 0 || title == row["title"] {
 				return err
 			}
 			return tx.rebuildOne(id, true)

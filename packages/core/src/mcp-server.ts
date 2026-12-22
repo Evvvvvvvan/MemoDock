@@ -338,7 +338,7 @@ export function createMcpWithSync(
   // 8. Trigger local agent incremental sync & get memory stats
   registerTool(
     'sync_and_stats',
-    '同步已启用的本地来源并返回归档统计。支持Antigravity、Codex、Claude Code、Gemini CLI、Cursor、OpenCode、DeepSeek Harness、WorkBuddy、ZCode、千问办公、Hermes、Pi CLI、Trae CN及Grok Bot导出文件。只查统计时将runSync设为false。',
+    '同步已启用的本地来源并返回归档统计。支持Antigravity、Codex、Claude Code、Gemini CLI、Cursor、OpenCode、DeepSeek Harness、WorkBuddy、ZCode、千问办公、Hermes、Pi CLI、oh-my-pi、Trae CN及Grok Bot导出文件。只查统计时将runSync设为false。',
     {
       runSync: z.boolean().optional().default(true).describe('是否执行增量同步'),
     },

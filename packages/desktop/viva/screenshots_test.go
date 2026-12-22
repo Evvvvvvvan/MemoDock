@@ -170,7 +170,7 @@ func TestHandoffScreens(t *testing.T) {
 			paint()
 			capture("source")
 			control(tr("导入与续聊"), true)
-			available := map[string]bool{"deepseek_harness": true, "antigravity": true, "claude_code": true, "workbuddy": true, "opencode": true, "cursor": true, "gemini_cli": true, "hermes": true, "pi": true}
+			available := map[string]bool{"deepseek_harness": true, "antigravity": true, "claude_code": true, "workbuddy": true, "opencode": true, "cursor": true, "gemini_cli": true, "hermes": true, "pi": true, "omp": true}
 			for i := range m.platforms {
 				m.platforms[i].Name = tr(m.platforms[i].Name)
 			}

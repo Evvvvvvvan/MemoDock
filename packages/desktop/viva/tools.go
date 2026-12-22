@@ -179,6 +179,9 @@ func (m *model) importPage() {
 				if ui.Button(tr("Pi 会话文件…")).Small().Outline().Disabled(m.importing).Clicked() {
 					m.pickAgentFile("pi")
 				}
+				if ui.Button(tr("oh-my-pi 会话文件…")).Small().Outline().Disabled(m.importing).Clicked() {
+					m.pickAgentFile("omp")
+				}
 				if ui.Button(tr("Trae CN 导出文件…")).Small().Outline().Disabled(m.importing).Clicked() {
 					m.pickAgentFile("trae_cn")
 				}
@@ -193,7 +196,7 @@ func (m *model) importPage() {
 						ui.Text(m.filename).FillWidth().Ellipsis().EllipsisTooltip(true).FontSize(13).Muted()
 					} else {
 						ui.Text(tr("拖入对话归档或文档")).FontSize(16).Bold()
-						ui.Wrap(tr("ZIP 和 JSON 直接导入。Pi JSONL、Markdown 和纯文本可先预览。")).FillWidth().LineHeight(18).FontSize(13).Muted()
+						ui.Wrap(tr("ZIP 和 JSON 直接导入。Pi、oh-my-pi、Markdown 和纯文本可先预览。")).FillWidth().LineHeight(18).FontSize(13).Muted()
 					}
 				})
 				if !m.importing && ui.Button(tr("选择文件…")).Small().Primary().Clicked() {
@@ -233,6 +236,7 @@ func (m *model) importPage() {
 						{"memodock", "MemoDock", tr("导入含附件的对话归档。数据库快照请到设置中恢复。"), "ZIP / JSON"},
 						{"paperclip", tr("本地文档"), tr("UTF-8 文本，最多 2 MiB。相同正文会自动跳过。"), "MD / TXT"},
 						{"pi", "Pi CLI", tr("选择 Pi 的会话文件。自动同步只收录当前分支。"), "JSONL"},
+						{"omp", "oh-my-pi", tr("默认识别标题行。没有标题行的旧会话请点上方的 oh-my-pi 按钮。"), "JSONL"},
 						{"trae_cn", "Trae CN", tr("点上方的 Trae CN 导出文件。直接拖入 Markdown 会作为文档保存。"), "MD"},
 						{"chatgpt", "ChatGPT", tr("设置 → 数据控制 → 导出数据，选择 ZIP 或 conversations.json"), "ZIP / JSON"},
 						{"claude", "Claude", tr("设置 → 隐私 → 导出数据"), "ZIP / JSON"},
@@ -292,8 +296,8 @@ func (m *model) importFromFile(path, agent string) {
 			return
 		}
 		ext := strings.ToLower(filepath.Ext(name))
-		if agent == "pi" && ext != ".jsonl" || agent == "trae_cn" && ext != ".md" {
-			fail(errors.New(tr("Pi 请选择 JSONL 文件，Trae CN 请选择 Markdown 文件")))
+		if (agent == "pi" || agent == "omp") && ext != ".jsonl" || agent == "trae_cn" && ext != ".md" {
+			fail(errors.New(tr("Pi 和 oh-my-pi 请选择 JSONL 文件，Trae CN 请选择 Markdown 文件")))
 			return
 		}
 		switch ext {
@@ -301,6 +305,9 @@ func (m *model) importFromFile(path, agent string) {
 			method, limit := "documentPreview", int64(2<<20)
 			if ext == ".jsonl" {
 				method, limit = "piPreview", 32<<20
+				if agent == "omp" {
+					method = "ompPreview"
+				}
 			} else if agent == "trae_cn" {
 				method, limit = "traePreview", 32<<20
 			}
@@ -333,7 +340,7 @@ func (m *model) importFromFile(path, agent string) {
 		case ".zip", ".json":
 			m.upload(archiveFile{io.LimitReader(f, info.Size()), url.PathEscape(name), format, info.Size()})
 		default:
-			fail(errors.New(tr("请选择ZIP、JSON、Pi JSONL、MD或TXT文件")))
+			fail(errors.New(tr("请选择ZIP、JSON、Pi或oh-my-pi的JSONL、MD或TXT文件")))
 		}
 	}()
 }

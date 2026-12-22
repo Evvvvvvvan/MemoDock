@@ -1142,11 +1142,11 @@ export class MemoDockStore {
 
     const existingDetail = existing ? this.getConversation(id) : prevExisting ? this.getConversation(prevId) : null;
 
-    if (input.platform === 'pi' && existingDetail?.messages.some((old, i) => {
+    if ((input.platform === 'pi' || input.platform === 'omp') && existingDetail?.messages.some((old, i) => {
       const next = rawCleanMessages[i];
       return !next || old.externalId !== next.externalId || old.role !== next.role || old.content !== next.content;
     })) {
-      throw new Error('Pi 会话较旧或正文冲突，已保留原归档');
+      throw new Error((input.platform === 'pi' ? 'Pi' : 'oh-my-pi') + ' 会话较旧或正文冲突，已保留原归档');
     }
 
     let finalMessages: InternalMessageInput[] = rawCleanMessages;

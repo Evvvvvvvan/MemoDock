@@ -551,7 +551,42 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
     }
   });
 
-  it('detects & collects all 14 local agents (incl. Antigravity transcript_full merge, DSH multi-frame zstd, WorkBuddy, ZCode, Qwen Work) with source_scan_cache empty-file skip', () => {
+  it('reassembles archived Codex volumes, respects the exact cutoff and preserves the old chat on a broken link', () => {
+    const codexSessionsDir = fs.mkdtempSync(path.join(tmpRoot, 'codex-parts-'));
+    const store = new MemoDockStore(path.join(tmpRoot, 'codex-parts-db'));
+    const id = crypto.randomUUID(), thread = crypto.randomUUID();
+    const name = (n, suffix) => path.join(codexSessionsDir, 'rollout-2026-12-21T10-00-0' + n + '-' + id + suffix + '.jsonl');
+    const head = (ordinal, parent, size) => JSON.stringify({
+      type: 'session_meta', ordinal, payload: { session_id: id, cwd: '/atlas',
+        history_base: parent ? { thread_id: parent, end_byte_offset: size, end_ordinal_exclusive: ordinal } : null },
+    }) + '\n';
+    const msg = (ordinal, text) => JSON.stringify({ type: 'response_item', ordinal,
+      payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } }) + '\n';
+    const first = head(0) + msg(1, '第一问');
+    const second = head(2, id, Buffer.byteLength(first)) + msg(3, '接着说');
+    const leaf = name(3, '_' + crypto.randomUUID());
+    const sync = () => syncLocalAgents(store, { roots: { codexSessionsDir }, only: ['codex'] });
+    try {
+      fs.writeFileSync(name(1, '') + '.zst', zlib.zstdCompressSync(first + msg(2, 'withdrawn')));
+      fs.writeFileSync(name(2, '_' + thread) + '.zst', zlib.zstdCompressSync(second + msg(4, 'withdrawn')));
+      fs.writeFileSync(leaf, head(4, thread, Buffer.byteLength(second)) + msg(5, '最后一问'));
+      fs.writeFileSync(path.join(codexSessionsDir, 'sub.jsonl.zst'), zlib.zstdCompressSync(JSON.stringify({
+        type: 'session_meta', payload: { id: 'child', session_id: id, source: { subagent: {} } },
+      }) + '\n' + msg(1, 'subagent')));
+      assert.equal(sync().totalSynced, 1);
+      assert.equal(sync().totalSynced, 0);
+      const chat = () => store.getConversation(store.search({ platform: 'codex' }).items[0].id);
+      assert.deepEqual(chat().messages.map(m => m.content), ['第一问', '接着说', '最后一问']);
+      fs.writeFileSync(leaf, head(4, thread, Buffer.byteLength(second) - 1) + msg(5, 'conflict'));
+      fs.utimesSync(leaf, new Date(5000), new Date(5000));
+      assert.equal(sync().results.find(r => r.agent === 'codex').errors.length, 1);
+      assert.deepEqual(chat().messages.map(m => m.content), ['第一问', '接着说', '最后一问']);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('detects & collects all 15 local agents (incl. Antigravity transcript_full merge, DSH multi-frame zstd, WorkBuddy, ZCode, Qwen Work) with source_scan_cache empty-file skip', () => {
     const fixtureRoot = path.join(tmpRoot, 'agent-fixtures');
     const agDir1 = path.join(fixtureRoot, 'ag', 'conv-ag-1234', '.system_generated', 'logs');
     const agEmptyDir = path.join(fixtureRoot, 'ag', 'conv-ag-empty', '.system_generated', 'logs');
@@ -1003,6 +1038,18 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
       ],
     }));
     const piSessionsDir = path.join(fixtureRoot, 'pi');
+    const ompSessionsDir = path.join(fixtureRoot, 'omp');
+    fs.mkdirSync(ompSessionsDir);
+    fs.writeFileSync(path.join(ompSessionsDir, 'changes.jsonl'), '{}');
+    fs.writeFileSync(path.join(ompSessionsDir, 'branch.jsonl'), [
+      { type: 'title', title: '地图', v: 1 },
+      { type: 'session', version: 3, id: 'p1', cwd: '/atlas' },
+      { type: 'message', id: 'a', parentId: null, message: { role: 'user', content: '离线时怎么办' } },
+      { type: 'message', id: 'b', parentId: 'a', message: { role: 'assistant', content: '旧方案' } },
+      { type: 'model_change', id: 'c', parentId: 'a', model: 'local/model' },
+      { type: 'message', id: 'd', parentId: 'c', message: { role: 'assistant', content: '显示离线地图' } },
+      { type: 'title_change', id: 'e', parentId: 'd', title: '离线地图' },
+    ].map(row => JSON.stringify(row)).join('\n'));
     const traeCnDir = path.join(fixtureRoot, 'trae-cn');
     fs.mkdirSync(piSessionsDir);
     fs.mkdirSync(traeCnDir);
@@ -1016,6 +1063,7 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
     fs.writeFileSync(path.join(traeCnDir, 'example.md'), '# Atlas\n## 用户\n怎样离线？\n## Trae CN\n保存瓦片。\n');
     const roots = {
       piSessionsDir,
+      ompSessionsDir,
       traeCnDir,
       grokBotDir,
       antigravityBrainDir: path.join(fixtureRoot, 'ag'),
@@ -1033,21 +1081,26 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
 
     const store = new MemoDockStore(path.join(tmpRoot, 'collectors-store'));
     try {
-      // Pre-sync detection covers ALL 14 local agents
+      // Pre-sync detection covers ALL 15 local agents
       const preDetect = detectLocalAgents(store, { roots });
-      assert.equal(preDetect.length, 14, 'detectLocalAgents must return all 14 local agents');
+      assert.equal(preDetect.length, 15, 'detectLocalAgents must return all 15 local agents');
       for (const status of preDetect) {
         assert.equal(status.exists, true, `${status.agent} root should exist`);
         assert.ok(status.detectedFiles >= 1, `${status.agent} should detect files`);
         assert.equal(status.syncedConversations, 0);
       }
 
-      // First sync: 13 single-conv agents + 2 Cursor DBs = 15 synced conversations
+      // First sync: 14 single-conv agents + 2 Cursor DBs = 16 synced conversations
       const first = syncLocalAgents(store, { roots });
-      assert.equal(first.totalSynced, 15);
+      assert.equal(first.totalSynced, 16);
       const pi = store.getConversation(store.search({ platform: 'pi' }).items[0].id);
       assert.equal(pi.title, '地图设计');
       assert.deepEqual(pi.messages.map(m => m.content), ['地图离线加载', '加载本地地图']);
+      const omp = store.getConversation(store.search({ platform: 'omp' }).items[0].id);
+      assert.equal(omp.title, '离线地图');
+      assert.equal(omp.model, 'local/model');
+      assert.deepEqual(omp.messages.map(m => m.content), ['离线时怎么办', '显示离线地图']);
+      assert.equal(preDetect.find(s => s.agent === 'omp').detectedFiles, 1);
       const trae = store.getConversation(store.search({ platform: 'trae_cn' }).items[0].id);
       assert.deepEqual(trae.messages.map(m => m.content), ['怎样离线？', '保存瓦片。']);
       const fromHermes = store.search({ platform: 'hermes' });

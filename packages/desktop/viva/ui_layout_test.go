@@ -112,7 +112,7 @@ func TestDesktopLayoutBounds(t *testing.T) {
 					t.Fatal("提示未关闭或关闭后外观设置发生偏移")
 				}
 				m.pane = "import"
-				check(tr("本地文档"), tr("管理来源"), tr("本地Agent"), tr("网页AI"), tr("配对扩展"), tr("Pi 会话文件…"), tr("Trae CN 导出文件…"))
+				check(tr("本地文档"), tr("管理来源"), tr("本地Agent"), tr("网页AI"), tr("配对扩展"), tr("Pi 会话文件…"), tr("oh-my-pi 会话文件…"), tr("Trae CN 导出文件…"))
 				m.doc = documentPreview{Text: "Atlas", Format: "Pi CLI · 4", ConversationID: "pi-sample"}
 				check(tr("确认导入对话"), tr("内容预览"))
 				m.doc = documentPreview{}
@@ -164,7 +164,7 @@ func TestDesktopLayoutBounds(t *testing.T) {
 						}
 						hits[hit.Label] = b
 					}
-					if len(hits) != map[string]int{"agent": 14, "web": 15}[cat] {
+					if len(hits) != map[string]int{"agent": 15, "web": 15}[cat] {
 						t.Error("导入目标数量不符", cat, len(hits))
 					}
 				}
@@ -172,7 +172,7 @@ func TestDesktopLayoutBounds(t *testing.T) {
 				check(tr("复制并打开 Trae CN"), tr("编辑短稿"))
 				d.chooseTarget("grok_bot")
 				check(tr("填入 Grok Bot"), tr("Grok 网页"), tr("编辑短稿"))
-				for _, target := range []string{"workbuddy", "deepseek_harness", "cursor", "qwen_work", "opencode", "gemini_cli", "zcode", "antigravity", "hermes", "pi"} {
+				for _, target := range []string{"workbuddy", "deepseek_harness", "cursor", "qwen_work", "opencode", "gemini_cli", "zcode", "antigravity", "hermes", "pi", "omp"} {
 					d.chooseTarget(target)
 					d.sessionPath, d.sessionID, d.sessionTitle = "sample.json", "local-id", "Atlas"
 					d.sessionReceipt = tr("已写入本机") + " · " + d.sessionTitle
@@ -180,7 +180,7 @@ func TestDesktopLayoutBounds(t *testing.T) {
 					switch target {
 					case "hermes":
 						labels = []string{tr("已写入本机"), tr("复制标题"), tr("复制恢复命令"), tr("打开会话")}
-					case "gemini_cli", "opencode", "pi":
+					case "gemini_cli", "opencode", "pi", "omp":
 						labels = append(labels, tr("复制恢复命令"))
 					case "workbuddy":
 						labels = append(labels, tr("复制标题"), tr("打开会话"))

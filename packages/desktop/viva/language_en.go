@@ -2,10 +2,15 @@ package main
 
 // 词条只用于界面和内置提示，不翻译用户的标题、消息和文件名。
 var englishText = map[string]string{
+	"oh-my-pi 会话文件…": "oh-my-pi JSONL…",
+	"oh-my-pi 会话较旧或正文冲突，已保留原归档": "This oh-my-pi session is older or conflicts with the archive. The existing chat was kept.",
+	"按 oh-my-pi 会话的当前分支收录正文和内嵌图片，跳过变更日志。": "Read messages and embedded images on the current oh-my-pi branch. Skip change logs.",
+	"默认识别标题行。没有标题行的旧会话请点上方的 oh-my-pi 按钮。": "For older sessions without a title line, choose oh-my-pi JSONL above.",
+
 	"请核对角色和正文。确认后将整段对话存入本机，预览仅展示开头部分。": "Check the speaker labels and text. The preview shows the beginning. Import saves the full chat locally.",
 	"内容预览": "Preview",
-	"ZIP 和 JSON 直接导入。Pi JSONL、Markdown 和纯文本可先预览。": "Import ZIP or JSON directly. Preview Pi JSONL, Markdown or text first.",
-	"请选择ZIP、JSON、Pi JSONL、MD或TXT文件":               "Select a ZIP, JSON, Pi JSONL, MD or TXT file",
+	"ZIP 和 JSON 直接导入。Pi、oh-my-pi、Markdown 和纯文本可先预览。": "Import ZIP or JSON directly. Preview Pi or oh-my-pi sessions, Markdown or text first.",
+	"请选择ZIP、JSON、Pi或oh-my-pi的JSONL、MD或TXT文件":               "Select a ZIP, JSON, Pi or oh-my-pi JSONL, Markdown or text file",
 	"选择 Pi 的会话文件。自动同步只收录当前分支。":                    "Choose a Pi session file. Sync reads the active branch.",
 	"点上方的 Trae CN 导出文件。直接拖入 Markdown 会作为文档保存。":    "Use Trae CN Markdown above. Dropping a Markdown file saves it as a document.",
 
@@ -32,7 +37,7 @@ var englishText = map[string]string{
 	"Pi 会话文件…":          "Pi JSONL…",
 	"Trae CN 导出文件…":     "Trae CN Markdown…",
 	"确认导入对话":            "Import chat",
-	"Pi 请选择 JSONL 文件，Trae CN 请选择 Markdown 文件": "Select a Pi JSONL file or a Trae CN Markdown export.",
+	"Pi 和 oh-my-pi 请选择 JSONL 文件，Trae CN 请选择 Markdown 文件": "Select Pi or oh-my-pi JSONL, or a Trae CN Markdown export.",
 	"文件超过 %d MiB，请拆分后导入":                      "File exceeds %d MiB. Split it before importing.",
 	"复制并打开 Trae CN":                           "Copy & open Trae CN",
 	"复制已核对的问答并打开 Trae CN，粘贴后再发送。不会写入受保护的历史库。": "Copy the reviewed text and open Trae CN. Paste it in a new chat. This leaves its protected history untouched.",

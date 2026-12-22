@@ -396,9 +396,12 @@ func (s *Store) Upsert(in M) (M, error) {
 			old = maps(detail["messages"])
 		}
 		// Pi日志只追加。旧文件或同编号的其他正文不能覆盖已经收录的新一轮对话。
-		if platform == "pi" && len(old) > 0 {
+		if (platform == "pi" || platform == "omp") && len(old) > 0 {
 			for i, prev := range old {
 				if i >= len(clean) || clean[i]["externalId"] != prev["externalId"] || clean[i]["role"] != prev["role"] || clean[i]["content"] != prev["content"] {
+					if platform == "omp" {
+						return errors.New("oh-my-pi 会话较旧或正文冲突，已保留原归档")
+					}
 					return errors.New("Pi 会话较旧或正文冲突，已保留原归档")
 				}
 			}

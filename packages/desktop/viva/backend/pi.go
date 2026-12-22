@@ -42,12 +42,12 @@ func piDirectory(home string) (string, bool) {
 	return filepath.Join(agent, "sessions"), false
 }
 
-func piInstalled(home string) bool {
-	if _, err := exec.LookPath("pi"); err == nil {
+func piInstalled(home, agent string) bool {
+	if _, err := exec.LookPath(agent); err == nil {
 		return true
 	}
 	for _, dir := range []string{filepath.Join(home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"} {
-		if collectRegular(filepath.Join(dir, "pi")) {
+		if collectRegular(filepath.Join(dir, agent)) {
 			return true
 		}
 	}
@@ -59,18 +59,23 @@ func (c *collectChat) pi(data []byte) error {
 	var head, leaf string
 	nodes := map[string]M{}
 	firstChild := map[string]string{}
-	legacy := false
+	legacy, slot := false, false
 	c.lines(data, func(row M, index int) {
 		if c.bad {
 			return
 		}
 		if head == "" {
+			if c.agent == "omp" && !slot && row["type"] == "title" {
+				c.title, slot = str(row["title"]), true
+				return
+			}
 			if row["type"] != "session" || str(row["id"]) == "" || integer(row["version"]) > 3 {
 				c.bad = true
 				return
 			}
 			head = str(row["id"])
 			c.id, c.cwd = head, str(row["cwd"])
+			c.title = pickText(c.title, row["title"])
 			c.stamp(collectTime(row["timestamp"]))
 			legacy = integer(row["version"]) < 2
 			return
@@ -89,10 +94,14 @@ func (c *collectChat) pi(data []byte) error {
 		}
 		if row["type"] == "session_info" {
 			c.title = str(row["name"])
+		} else if row["type"] == "title_change" {
+			c.title = str(row["title"])
 		}
 		// 只保留分支关系和问答，不让大型工具回包常驻内存。
 		msg := obj(row["message"])
-		if row["type"] != "message" || msg["role"] != "user" && msg["role"] != "assistant" {
+		if row["type"] == "model_change" {
+			row = M{"parentId": parent, "modelId": pickText(row["modelId"], row["model"])}
+		} else if row["type"] != "message" || msg["role"] != "user" && msg["role"] != "assistant" {
 			row = M{"parentId": parent}
 		}
 		nodes[id], leaf = row, id
@@ -114,6 +123,7 @@ func (c *collectChat) pi(data []byte) error {
 		msg := obj(row["message"])
 		role := str(msg["role"])
 		if msg == nil {
+			c.model = pickText(row["modelId"], c.model)
 			continue
 		}
 		stamp := pickText(collectTime(row["timestamp"]), collectTime(msg["timestamp"]))
@@ -149,12 +159,12 @@ func (e localSession) installPi() (M, error) {
 	if err != nil {
 		return nil, err
 	}
-	root, flat := piDirectory(home)
+	root, flat := piSessionDirectory(home, e.target)
 	if root != e.root {
 		return nil, errSessionLayout
 	}
 	if !localTransferDirectory(root) {
-		if flat || !piInstalled(home) && !localTransferDirectory(filepath.Dir(root)) {
+		if flat || !piInstalled(home, e.target) && !localTransferDirectory(filepath.Dir(root)) {
 			return nil, errSessionLayout
 		}
 		if err := os.MkdirAll(root, 0700); err != nil {
@@ -163,11 +173,11 @@ func (e localSession) installPi() (M, error) {
 	}
 	dir := root
 	if !flat {
-		slug := strings.NewReplacer("/", "-", "\\", "-", ":", "-").Replace(strings.TrimLeft(e.cwd, "/\\"))
-		if len(slug) > 250 {
+		slug := piProjectDir(e.cwd, home, e.target)
+		if len(slug) > 254 {
 			return nil, errSessionLayout
 		}
-		dir = filepath.Join(root, "--"+slug+"--")
+		dir = filepath.Join(root, slug)
 	}
 	if err := sessionDir(root, dir); err != nil {
 		return nil, err
@@ -184,6 +194,9 @@ func (e localSession) installPi() (M, error) {
 	}
 	var found string
 	for _, file := range files {
+		if e.target == "omp" && strings.HasSuffix(file.Name(), "_"+e.id+".jsonl.gz") && !collectRegular(filepath.Join(dir, strings.TrimSuffix(file.Name(), ".gz"))) {
+			return nil, errSessionMismatch
+		}
 		if strings.HasSuffix(file.Name(), "_"+e.id+".jsonl") {
 			if found != "" || !file.Type().IsRegular() {
 				return nil, errSessionMismatch
@@ -196,7 +209,17 @@ func (e localSession) installPi() (M, error) {
 	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
-	if err := enc.Encode(M{"type": "session", "version": 3, "id": e.id, "cwd": e.cwd, "timestamp": asISO(stamp)}); err != nil {
+	header := M{"type": "session", "version": 3, "id": e.id, "cwd": e.cwd, "timestamp": asISO(stamp)}
+	if e.target == "omp" {
+		slot, err := ompTitleLine(e.title, asISO(stamp))
+		if err != nil {
+			return nil, err
+		}
+		buf.Write(slot)
+		buf.WriteByte('\n')
+		header["title"], header["titleSource"] = e.title, "user"
+	}
+	if err := enc.Encode(header); err != nil {
 		return nil, err
 	}
 	var parent any
@@ -208,6 +231,10 @@ func (e localSession) installPi() (M, error) {
 		msg := M{"role": line.role, "timestamp": ms, "content": []M{{"type": "text", "text": line.text}}}
 		if line.role == "assistant" {
 			msg["api"], msg["provider"], msg["model"], msg["stopReason"] = "openai-completions", "memodock", "import", "stop"
+			// omp 仅对合成消息跳过历史模型恢复，续聊时应沿用用户自己的默认模型。
+			if e.target == "omp" {
+				msg["model"] = "<synthetic>"
+			}
 			msg["usage"] = M{"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": M{"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}
 		}
 		id := fmt.Sprintf("%08x", i+1)
@@ -216,7 +243,12 @@ func (e localSession) installPi() (M, error) {
 		}
 		parent = id
 	}
-	if err := enc.Encode(M{"type": "session_info", "id": fmt.Sprintf("%08x", len(e.lines)+1), "parentId": parent, "name": e.title, "timestamp": asISO(stamp)}); err != nil {
+	title := M{"type": "session_info", "id": fmt.Sprintf("%08x", len(e.lines)+1), "parentId": parent, "name": e.title, "timestamp": asISO(stamp)}
+	if e.target == "omp" {
+		delete(title, "name")
+		title["type"], title["title"], title["source"] = "title_change", e.title, "user"
+	}
+	if err := enc.Encode(title); err != nil {
 		return nil, err
 	}
 	return e.installFile(filepath.Join(dir, name), buf.Bytes(), e.lines, nil)

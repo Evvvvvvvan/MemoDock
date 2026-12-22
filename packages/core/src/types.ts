@@ -26,6 +26,7 @@ export type PlatformId =
   | 'qwen_work'
   | 'hermes'
   | 'pi'
+  | 'omp'
   | 'trae_cn'
   | 'grok_bot'
   | 'custom';
@@ -72,6 +73,7 @@ export const PLATFORM_META: Record<PlatformId, PlatformMeta> = {
   qwen_work: { id: 'qwen_work', name: '千问办公', category: 'agent', color: '#615ced' },
   hermes: { id: 'hermes', name: 'Hermes', category: 'agent', color: '#45464b' },
   pi: { id: 'pi', name: 'Pi CLI', category: 'agent', color: '#202124' },
+  omp: { id: 'omp', name: 'oh-my-pi', category: 'agent', color: '#9362f4' },
   trae_cn: { id: 'trae_cn', name: 'Trae CN', category: 'agent', color: '#119657' },
   grok_bot: { id: 'grok_bot', name: 'Grok Bot', category: 'agent', color: '#48738d' },
   custom: { id: 'custom', name: '其他导入', category: 'other', color: '#64748b' },
@@ -242,6 +244,7 @@ export type LocalAgentId =
   | 'qwen_work'
   | 'hermes'
   | 'pi'
+  | 'omp'
   | 'trae_cn'
   | 'grok_bot';
 
@@ -586,6 +589,7 @@ export interface MemoDockConfig {
     qwen_work: boolean;
     hermes: boolean;
     pi: boolean;
+    omp: boolean;
     trae_cn: boolean;
     grok_bot: boolean;
   };
@@ -610,6 +614,7 @@ export const DEFAULT_CONFIG: MemoDockConfig = {
     qwen_work: true,
     hermes: true,
     pi: true,
+    omp: true,
     trae_cn: true,
     grok_bot: true,
   },

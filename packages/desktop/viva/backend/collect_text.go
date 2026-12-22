@@ -246,7 +246,7 @@ func (c *collectChat) parse(data []byte) error {
 		c.codex(data)
 	case "deepseek_harness":
 		return c.dsh(data)
-	case "pi":
+	case "pi", "omp":
 		return c.pi(data)
 	case "trae_cn":
 		return c.trae(data)
@@ -426,7 +426,7 @@ func (c *collectChat) codexLines(lines iter.Seq[[]byte]) bool {
 	var pending []string
 	var fallback []M
 	continuous := true
-	imported, remaining := false, 0
+	imported, remaining, visible := false, 0, 0
 	start := 0
 	visitCollectLines(c, lines, func(row codexEvent, line int) {
 		if line == 0 {
@@ -441,16 +441,24 @@ func (c *collectChat) codexLines(lines iter.Seq[[]byte]) bool {
 			if suffix, ok := strings.CutPrefix(str(p.Originator), importOrigin); ok {
 				_, count, _ := strings.Cut(suffix, "-")
 				remaining, _ = strconv.Atoi(count)
-				imported = remaining > 0
+				imported, visible = remaining > 0, remaining
 			}
 		}
 		if imported && line > 0 {
 			if row.Type == "session_meta" {
 				return
 			}
+			// 每条导入正文后都有对应的可见事件，消费完这一对再接收新消息。
+			// Codex 重存历史时可能只保留正文，两类记录须各自计数。
+			if visible > 0 && row.Type == "event_msg" && (p.Type == "user_message" || p.Type == "agent_message") {
+				visible--
+				if visible == 0 {
+					remaining = 0
+				}
+				return
+			}
 			if remaining > 0 {
-				// 每条导入正文后都有对应的可见事件，消费完这一对再接收新消息。
-				if row.Type == "event_msg" && (p.Type == "user_message" || p.Type == "agent_message") {
+				if row.Type == "response_item" && p.Type == "message" && (p.Role == "user" || p.Role == "assistant") {
 					remaining--
 				}
 				return

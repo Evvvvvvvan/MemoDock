@@ -40,6 +40,7 @@
 | [workbuddy](platforms/workbuddy.svg) | [WorkBuddy](https://www.workbuddy.cn/) | [原文件](https://assets.workbuddy.cn/web/workbuddy/1ef47e109a5c2259c35d9a5de476f872b254f603/assets/logo.svg) | 原文件 |
 | [yuanbao](platforms/yuanbao.png) | [腾讯元宝](https://yuanbao.tencent.com/) | [原文件](https://static.yuanbao.tencent.com/m/yuanbao-web/favicon_new@32.png) | 原文件 |
 | [pi](platforms/pi.svg) | [Pi CLI](https://pi.dev/) | [原文件](https://pi.dev/favicon.svg) |
+| [omp](platforms/omp.svg) | [oh-my-pi](https://github.com/can1357/oh-my-pi) | [原文件](https://github.com/can1357/oh-my-pi/blob/v19.8.9/site/public/favicon.svg) |
 | [trae_cn](platforms/trae_cn.png) | [Trae CN](https://www.trae.cn/) | [原文件](https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae_website_prod_cn/favicon.png) |
 | [zcode](platforms/zcode.png) | [ZCode](https://zcode.z.ai/) | [原文件](https://zcode.z.ai/favicon-192x192.png?v=20260707-transparent) | 原文件 |
 

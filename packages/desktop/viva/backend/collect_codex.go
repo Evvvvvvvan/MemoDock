@@ -10,35 +10,33 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+
+	"memodock/desktop/backend/internal/zstd"
 )
 
-var codexRollout = regexp.MustCompile(`^rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-([0-9a-fA-F-]{36})(_[0-9a-fA-F-]{36})?\.jsonl$`)
+var codexRollout = regexp.MustCompile(`^rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-([0-9a-fA-F-]{36})(_[0-9a-fA-F-]{36})?\.jsonl(\.zst)?$`)
 
 // 文件名只用于缩小候选范围。同一线程有多个后继分卷时，无法只凭命名判定哪一条分支仍生效。
-func codexPairs(files []string) map[string]string {
-	base := map[string]string{}
-	next := map[string]string{}
-	counts := map[string]int{}
+func codexGroups(files []string) map[string][]string {
+	// 跨目录分卷也要先处理前卷，配对成功后才能跳过后卷。
+	slices.SortStableFunc(files, func(a, b string) int {
+		return strings.Compare(filepath.Base(a), filepath.Base(b))
+	})
+	groups := map[string][]string{}
 	for _, file := range files {
-		match := codexRollout.FindStringSubmatch(filepath.Base(file))
-		if match == nil {
-			continue
-		}
-		counts[match[1]]++
-		if match[2] == "" {
-			base[match[1]] = file
-		} else {
-			next[match[1]] = file
+		if match := codexRollout.FindStringSubmatch(filepath.Base(file)); match != nil {
+			groups[match[1]] = append(groups[match[1]], file)
 		}
 	}
-	pairs := map[string]string{}
-	for k, parent := range base {
-		if child := next[k]; counts[k] == 2 && child != "" && parent < child {
-			pairs[parent] = child
+	result := map[string][]string{}
+	for _, paths := range groups {
+		if len(paths) > 1 {
+			result[paths[0]] = paths
 		}
 	}
-	return pairs
+	return result
 }
 
 // 仅反序列化归档需要的字段。大段工具回执和加密推理内容不进入消息，也不分配对应的字符串。
@@ -56,9 +54,17 @@ type codexEvent struct {
 }
 
 // 只处理本次扫描开始时已存在的字节。单条事件可含内嵌图片，缓冲区按行扩展。
+func codexReader(file *os.File, size int64) io.Reader {
+	r := io.LimitReader(file, size)
+	if strings.HasSuffix(file.Name(), ".zst") {
+		return zstd.NewReader(r)
+	}
+	return r
+}
+
 func newCodexScanner(r io.Reader) (*bufio.Scanner, M) {
 	scan := bufio.NewScanner(r)
-	scan.Buffer(make([]byte, 64*1024), math.MaxInt)
+	scan.Buffer(make([]byte, 64*1024), 256<<20)
 	if !scan.Scan() {
 		return scan, nil
 	}
@@ -96,7 +102,9 @@ func codexMeta(data []byte) M {
 	return row
 }
 
-func codexPrefix(previous io.ReaderAt, header M) (*io.SectionReader, bool) {
+// 分卷偏移基于解压后的字节，只保留后卷引用的前缀。
+// 边解析边核对行界限，不为几百 MiB 的压缩前卷分配同等大小的缓冲区。
+func codexPrefix(previous io.Reader, header M) (*collectChat, bool) {
 	meta := obj(header["payload"])
 	link := obj(meta["history_base"])
 	session := str(meta["session_id"])
@@ -104,149 +112,247 @@ func codexPrefix(previous io.ReaderAt, header M) (*io.SectionReader, bool) {
 	if n <= 0 || cut <= 0 || header["ordinal"] != float64(n) || link["end_ordinal_exclusive"] != float64(n) || link["end_byte_offset"] != float64(cut) {
 		return nil, false
 	}
-	var last [1]byte
-	if _, err := previous.ReadAt(last[:], int64(cut-1)); err != nil || last[0] != '\n' {
-		return nil, false
-	}
-	scan, prior := newCodexScanner(io.NewSectionReader(previous, 0, int64(cut)))
-	source := obj(prior["payload"])
-	if session == "" || str(meta["cwd"]) == "" || meta["cwd"] != source["cwd"] || session != source["session_id"] || session != link["thread_id"] || source["history_base"] != nil {
-		return nil, false
-	}
 	// 卷尾可能包含已撤销的事件，必须同时满足明确的字节边界和完整事件序列。
-	i := 0
-	for line := range codexEvents(scan) {
-		if len(line) == 0 {
-			continue
+	used, lines, want := 0, 0, n
+	end := cut
+	var settings bool
+	scan := bufio.NewScanner(previous)
+	scan.Buffer(make([]byte, 64*1024), 256<<20)
+	scan.Split(func(data []byte, atEOF bool) (int, []byte, error) {
+		if lines >= want {
+			return 0, nil, io.EOF
 		}
-		var row struct{ Ordinal *int }
-		if json.Unmarshal(line, &row) != nil || row.Ordinal == nil || *row.Ordinal != i {
-			return nil, false
+		advance, token, err := bufio.ScanLines(data, atEOF)
+		if advance > 0 {
+			used += advance
+			lines++
+			if data[advance-1] != '\n' || used > max(cut, end) {
+				return 0, nil, errLogGap
+			}
+			if lines == want && used != cut && used == end {
+				var event struct {
+					Type    string
+					Payload struct{ Type string }
+				}
+				settings = json.Unmarshal(token, &event) == nil && event.Type == "event_msg" && event.Payload.Type == "thread_settings_applied"
+			}
 		}
-		i++
+		return advance, token, err
+	})
+	if !scan.Scan() {
+		return nil, false
 	}
-	return io.NewSectionReader(previous, 0, int64(cut)), i == n && scan.Err() == nil
+	prior := codexMeta(scan.Bytes())
+	source := obj(prior["payload"])
+	if session == "" || str(meta["cwd"]) == "" || meta["cwd"] != source["cwd"] || session != source["session_id"] || str(link["thread_id"]) == "" {
+		return nil, false
+	}
+	want -= integer(prior["ordinal"])
+	// 切换服务商后首行的 model_provider 可能被重写。只在差值恰好等于字段长度差、
+	// 截止事件是设置回执且所有序号连续时接受偏移，绝不向后寻找任意换行。
+	before, after := str(source["model_provider"]), str(meta["model_provider"])
+	if before != "" && after != "" {
+		end += len(before) - len(after)
+	}
+	earlier := &collectChat{agent: "codex"}
+	continuous, err := earlier.readCodex(scan)
+	return earlier, err == nil && continuous && !earlier.bad && lines == want && (used == cut || used == end && settings)
+}
+
+type codexVolume struct {
+	path, thread string
+	info         os.FileInfo
+	mtime        float64
+	synced       bool
+	header       M
+	parent       *codexVolume
+	hasChild     bool
+}
+
+func (v *codexVolume) open() (*os.File, io.Reader, error) {
+	f, err := os.Open(v.path)
+	if err != nil {
+		return nil, nil, err
+	}
+	return f, codexReader(f, v.info.Size()), nil
+}
+
+// 分卷首行中的 thread_id 指向上一卷的文件标识，第三卷起它通常不同于整个会话的 session_id。
+func (v *codexVolume) connect(volumes map[string]*codexVolume, sid string) error {
+	f, r, err := v.open()
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	scan, header := newCodexScanner(r)
+	if scan.Err() != nil {
+		return scan.Err()
+	}
+	meta := obj(header["payload"])
+	if str(meta["session_id"]) != sid || obj(meta["source"])["subagent"] != nil {
+		return errLogGap
+	}
+	v.header = header
+	if meta["history_base"] == nil {
+		return nil
+	}
+	link := obj(meta["history_base"])
+	prev := volumes[str(link["thread_id"])]
+	if prev == nil || prev == v || prev.hasChild {
+		return errLogGap
+	}
+	v.parent, prev.hasChild = prev, true
+	return nil
 }
 
 // 已归档的分卷仍走普通增量跳过。后卷更新时复用原归档的消息锚点，不再扫描前卷。
-func (s *Store) codexPair(parent, child string) (handled bool, updated, skipped int, err error) {
-	parentInfo, before, e := collectStat("codex", parent)
-	if e != nil {
-		return
+func (s *Store) codexHistory(last *codexVolume, id string, unchanged bool) (*collectChat, error) {
+	f, r, err := last.open()
+	if err != nil {
+		return nil, err
 	}
-	info, mtime, e := collectStat("codex", child)
-	if e != nil {
-		return
+	defer f.Close()
+	scan, header := newCodexScanner(r)
+	c := &collectChat{agent: "codex", path: last.path}
+	continuous, err := c.readCodex(scan)
+	if err != nil {
+		return nil, err
 	}
-	first, e := s.SourceRecord(parent)
-	if e != nil {
-		return false, 0, 0, e
+	if !continuous || c.bad || c.id != obj(header["payload"])["session_id"] {
+		return nil, errLogGap
 	}
-	last, e := s.SourceRecord(child)
-	if e != nil {
-		return false, 0, 0, e
+	c.id = id
+	if last.parent == nil {
+		return c, nil
 	}
-	same := math.Abs(num(first["mtimeMs"])-before) < 1 && math.Abs(num(last["mtimeMs"])-mtime) < 1
-	unchanged := first["status"] == mediaSynced && math.Abs(num(first["mtimeMs"])-before) < 1
-	if same && unchanged && last["status"] == mediaSynced {
-		return true, 0, 2, nil
-	}
-	file, e := os.Open(child)
-	if e != nil {
-		return
-	}
-	defer file.Close()
-	scan, header := newCodexScanner(io.LimitReader(file, info.Size()))
-	meta := obj(header["payload"])
-	link := obj(meta["history_base"])
-	sid := str(meta["session_id"])
-	ordinal := integer(header["ordinal"])
-	cut := integer(link["end_byte_offset"])
-	if sid == "" || link["thread_id"] != sid || str(meta["cwd"]) == "" || !strings.HasSuffix(parent, "-"+sid+".jsonl") {
-		return
-	}
-	if ordinal <= 0 || cut <= 0 || int64(cut) > parentInfo.Size() || link["end_byte_offset"] != float64(cut) || link["end_ordinal_exclusive"] != float64(ordinal) {
-		return
-	}
-	c := &collectChat{agent: "codex", path: child}
-	continuous, e := c.readCodex(scan)
-	if e != nil || !continuous || c.bad || c.id != sid || c.cwd != meta["cwd"] || len(c.messages) == 0 {
-		return
-	}
-	prev, e := s.One(`SELECT id,workspace_cwd,source_path,title,created_at FROM conversations WHERE id=?`, StableID("codex", sid))
-	if e != nil {
-		return false, 0, 0, e
-	}
-	if prev != nil && prev["workspace_cwd"] != c.cwd {
-		return
-	}
-	var anchor M
-	if unchanged && prev["source_path"] == child {
-		anchor, e = s.One(`SELECT seq FROM messages WHERE conversation_id=? AND external_id=? AND role=? AND content=? AND seq>0 LIMIT 1`, prev["id"], c.messages[0]["externalId"], c.messages[0]["role"], c.messages[0]["content"])
-		if e != nil {
-			return false, 0, 0, e
+	if unchanged && len(c.messages) > 0 {
+		first := c.messages[0]
+		anchor, err := s.One(`SELECT c.title,c.created_at FROM conversations c JOIN messages m ON m.conversation_id=c.id
+			WHERE c.id=? AND c.workspace_cwd=? AND c.source_path=? AND m.external_id=? AND m.role=? AND m.content=? AND m.seq>0 LIMIT 1`,
+			StableID("codex", id), c.cwd, last.path, first["externalId"], first["role"], first["content"])
+		if err != nil {
+			return nil, err
+		}
+		if anchor != nil {
+			c.title, c.first = str(anchor["title"]), str(anchor["created_at"])
+			return c, nil
 		}
 	}
-	if anchor != nil {
-		c.title = str(prev["title"])
-		c.first = str(prev["created_at"])
-		skipped = 1
-	} else {
-		parentFile, e := os.Open(parent)
-		if e != nil {
-			return
+	for child := last; child.parent != nil; child = child.parent {
+		parent := child.parent
+		file, reader, err := parent.open()
+		if err != nil {
+			return nil, err
 		}
-		defer parentFile.Close()
-		prefix, ok := codexPrefix(parentFile, header)
-		if !ok {
-			return
-		}
-		earlier := &collectChat{agent: "codex", path: parent}
-		prior, _ := newCodexScanner(prefix)
-		_, e = earlier.readCodex(prior)
-		if e != nil || earlier.bad || earlier.id != sid || earlier.cwd != c.cwd || len(earlier.messages) == 0 || earlier.last > c.first {
-			return
-		}
-		seen := map[string]bool{}
-		for _, items := range [][]M{earlier.messages, c.messages} {
-			for _, m := range items {
-				key := str(m["externalId"])
-				if key == "" || seen[key] {
-					return
-				}
-				seen[key] = true
-			}
+		earlier, ok := codexPrefix(reader, child.header)
+		file.Close()
+		if !ok || earlier.cwd != c.cwd || earlier.last != "" && c.first != "" && earlier.last > c.first {
+			return nil, errLogGap
 		}
 		c.messages = append(earlier.messages, c.messages...)
-		c.first = earlier.first
-		if unchanged {
-			skipped = 1
+		c.first = pickText(earlier.first, c.first)
+		c.model = pickText(c.model, earlier.model)
+	}
+	seen := map[string]bool{}
+	for _, message := range c.messages {
+		key := str(message["externalId"])
+		if key == "" || seen[key] {
+			return nil, errLogGap
+		}
+		seen[key] = true
+	}
+	return c, nil
+}
+
+func (s *Store) codexGroup(paths []string) (int, int, error) {
+	volumes := map[string]*codexVolume{}
+	var sid string
+	skipped := 0
+	for _, path := range paths {
+		match := codexRollout.FindStringSubmatch(filepath.Base(path))
+		sid = match[1]
+		thread := pickText(strings.TrimPrefix(match[2], "_"), sid)
+		if volumes[thread] != nil {
+			return 0, 0, errLogGap
+		}
+		info, mtime, err := collectStat("codex", path)
+		if err != nil {
+			return 0, 0, err
+		}
+		cache, err := s.SourceRecord(path)
+		if err != nil {
+			return 0, 0, err
+		}
+		synced := cache["status"] == mediaSynced && math.Abs(num(cache["mtimeMs"])-mtime) < 1
+		if synced {
+			skipped++
+		}
+		volumes[thread] = &codexVolume{path: path, thread: thread, info: info, mtime: mtime, synced: synced}
+	}
+	if skipped == len(paths) {
+		return 0, skipped, nil
+	}
+	for _, v := range volumes {
+		if err := v.connect(volumes, sid); err != nil {
+			return 0, 0, err
 		}
 	}
-	if _, stamp, e := collectStat("codex", parent); e != nil || stamp != before {
-		return true, 0, 0, errLogGap
+	var inputs []M
+	visited := 0
+	for _, leaf := range volumes {
+		if leaf.hasChild {
+			continue
+		}
+		start := leaf
+		unchanged := true
+		visited++
+		for start.parent != nil {
+			start = start.parent
+			visited++
+			unchanged = unchanged && start.synced
+		}
+		if unchanged && leaf.synced {
+			continue
+		}
+		// 没有引用关系的独立线程不能互相覆盖，即使会话号相同。
+		id := sid
+		if start.thread != sid {
+			id += "/thread/" + start.thread
+		}
+		c, err := s.codexHistory(leaf, id, unchanged)
+		if err != nil {
+			return 0, 0, err
+		}
+		if len(c.messages) == 0 {
+			return 0, 0, errLogGap
+		}
+		inputs = append(inputs, c.record(leaf.info, leaf.mtime))
 	}
-	if _, stamp, e := collectStat("codex", child); e != nil || stamp != mtime {
-		return true, 0, 0, errLogGap
+	if visited != len(paths) {
+		return 0, 0, errLogGap
 	}
-	err = s.Transaction(func(tx *Store) error {
-		input := c.record(info, mtime)
-		updated = 1
-		if same && (last["status"] == "synced" || last["status"] == mediaSynced) {
-			updated, e = tx.backfillMedia(input)
-			if e != nil {
-				return e
+	for _, v := range volumes {
+		if info, stamp, err := collectStat("codex", v.path); err != nil || stamp != v.mtime || info.Size() != v.info.Size() {
+			return 0, 0, errLogGap
+		}
+	}
+	err := s.Transaction(func(tx *Store) error {
+		for _, input := range inputs {
+			if _, err := tx.Upsert(input); err != nil {
+				return err
 			}
-		} else if _, e := tx.Upsert(input); e != nil {
-			return e
 		}
-		if e := tx.SetSourceScanMtime(parent, before, mediaSynced); e != nil {
-			return e
+		for _, v := range volumes {
+			if !v.synced {
+				if err := tx.SetSourceScanMtime(v.path, v.mtime, mediaSynced); err != nil {
+					return err
+				}
+			}
 		}
-		return tx.SetSourceScanMtime(child, mtime, mediaSynced)
+		return nil
 	})
 	if err != nil {
-		return true, 0, 0, err
+		return 0, 0, err
 	}
-	return true, updated, skipped, nil
+	return len(inputs), skipped, nil
 }

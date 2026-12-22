@@ -102,6 +102,11 @@ const LOCAL_AGENTS: Array<{
     fallbackPath: '~/.pi/agent/sessions',
   },
   {
+    id: 'omp',
+    desc: '按当前分支读取oh-my-pi会话，跳过变更日志',
+    fallbackPath: '~/.omp/agent/sessions',
+  },
+  {
     id: 'trae_cn',
     desc: '读取主动收录的事件和手动导出的Markdown，保留受保护的原库',
     fallbackPath: '~/.trae-cn/memodock',

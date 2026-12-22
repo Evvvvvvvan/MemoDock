@@ -2,7 +2,9 @@ package backend
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -143,5 +145,113 @@ func TestPiHistory(t *testing.T) {
 {"type":"message","message":{"role":"user","content":"test"}}
 {"type":"message","message":{"role":"assistant","content":"answer"}}`)); err != nil || len(legacy.messages) != 2 {
 		t.Fatal("Pi旧版会话未收录", err)
+	}
+}
+
+func TestOmpNativeSession(t *testing.T) {
+	s, opts, home := nativeFixture(t)
+	opts["target"] = "omp"
+	project := str(opts["cwd"])
+	root := filepath.Join(home, ".omp", "agent", "sessions")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Pi 的显式目录不应改变 omp 的读写位置。
+	t.Setenv("PI_CODING_AGENT_SESSION_DIR", filepath.Join(home, "pi-custom"))
+	for _, key := range []string{"TMPDIR", "TEMP", "TMP"} {
+		t.Setenv(key, filepath.Join(home, "temp"))
+	}
+	if err := os.Mkdir(os.TempDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ok, _ := sessionTargets(project)
+	if !ok["omp"] || ok["pi"] {
+		t.Fatal("客户端检测混用了不同的来源")
+	}
+	first, err := s.importSession(t.Context(), opts)
+	if err != nil || first["count"] != 5 || first["existing"] != false {
+		t.Fatal("无法写入 oh-my-pi", err)
+	}
+	path := str(first["path"])
+	data, err := os.ReadFile(path)
+	if err != nil || filepath.Base(filepath.Dir(path)) != "-Atlas 地图-v1.0" {
+		t.Fatal("未使用 oh-my-pi 的项目目录", err)
+	}
+	if bytes.IndexByte(data, '\n') != 255 || bytes.Contains(data, []byte("hidden-value")) || bytes.Contains(data, []byte("skip thinking")) {
+		t.Fatal("会话标题宽度错误或迁移了私密内容")
+	}
+	line, err := ompTitleLine(strings.Repeat("地图🗺&", 80), "2026-01-01T00:00:00.000Z")
+	if err != nil || len(line) != 255 || !json.Valid(line) || bytes.Contains(line, []byte("\\ufffd")) {
+		t.Fatal("长标题破坏了固定宽度或字符边界")
+	}
+	for _, line := range bytes.Split(bytes.TrimSpace(data), []byte("\n")) {
+		var row M
+		if err := json.Unmarshal(line, &row); err != nil {
+			t.Fatal(err)
+		}
+		msg := obj(row["message"])
+		if msg["role"] == "assistant" && msg["model"] != "<synthetic>" {
+			t.Fatal("导入内容不应强制恢复占位模型")
+		}
+	}
+	for _, method := range []string{"piPreview", "ompPreview"} {
+		p, err := s.agentPreview(method, filepath.Base(path), base64.StdEncoding.EncodeToString(data))
+		if err != nil || p["format"] != "oh-my-pi · 5" || p["conversationId"] != StableID("omp", str(first["id"])) {
+			t.Fatal("预览未识别 oh-my-pi", err)
+		}
+	}
+	rootTmp := filepath.Join(os.TempDir(), "Atlas")
+	if got := piProjectDir(rootTmp, home, "omp"); got != "-tmp-Atlas" {
+		t.Fatal("临时目录优先级错误", got)
+	}
+	extra := `{"type":"model_change","id":"g","parentId":"00000006","model":"provider/local"}
+{"type":"message","id":"h","parentId":"g","message":{"role":"assistant","content":"Wrong branch"}}
+{"type":"message","id":"i","parentId":"g","message":{"role":"assistant","content":"Right branch"}}
+{"type":"title_change","id":"j","parentId":"i","title":"地图续聊"}
+`
+	writeCollectFixture(t, path, append(bytes.Clone(data), []byte(extra)...), 201)
+	writeCollectFixture(t, filepath.Join(filepath.Dir(path), "changes.jsonl"), []byte("ignored"), 202)
+	for _, want := range []int{1, 0} {
+		result, err := s.Sync("omp", s.Config())
+		if err != nil || result["totalSynced"] != want {
+			t.Fatal("oh-my-pi 增量归档异常", result, err)
+		}
+		for _, item := range maps(result["results"]) {
+			if item["agent"] == "omp" && item["scannedFiles"] != 1 {
+				t.Fatal("变更日志不应作为会话导入")
+			}
+		}
+	}
+	chat, err := s.Conversation(StableID("omp", str(first["id"])+"/branch/i"))
+	if err != nil || chat["messageCount"] != 6 || chat["title"] != "地图续聊" || chat["model"] != "provider/local" || maps(chat["messages"])[5]["content"] != "Right branch" {
+		t.Fatal("分支、标题或模型未还原", err)
+	}
+	if _, err := s.importSession(t.Context(), opts); !errors.Is(err, errSessionMismatch) {
+		t.Fatal("分叉后不应覆盖已经续写的会话", err)
+	}
+	var archive bytes.Buffer
+	gz := gzip.NewWriter(&archive)
+	if _, err := gz.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	writeCollectFixture(t, path+".gz", archive.Bytes(), 203)
+	if files, err := collectFiles("omp", []string{root}); err != nil || len(files) != 1 || files[0] != path {
+		t.Fatal("有活动会话时不应重复读取压缩副本", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := s.Sync("omp", s.Config()); err != nil || result["totalSynced"] != 1 {
+		t.Fatal("压缩归档未收录", err)
+	}
+	if _, err := s.importSession(t.Context(), opts); !errors.Is(err, errSessionMismatch) {
+		t.Fatal("不应覆盖已归档的同名会话", err)
+	}
+	writeCollectFixture(t, path+".gz", archive.Bytes()[:archive.Len()-1], 204)
+	if _, err := readOmpArchive(path + ".gz"); !errors.Is(err, errLogGap) {
+		t.Fatal("损坏的压缩会话未被拒绝", err)
 	}
 }

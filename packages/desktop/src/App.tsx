@@ -71,6 +71,7 @@ const FALLBACK_CONFIG: MemoDockConfig = {
     qwen_work: true,
     hermes: true,
     pi: true,
+    omp: true,
     trae_cn: true,
     grok_bot: true,
   },

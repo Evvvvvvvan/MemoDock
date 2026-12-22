@@ -1,7 +1,9 @@
 package backend
 
 import (
+	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -262,6 +264,13 @@ func (s *service) agentPreview(method, name, encoded string) (M, error) {
 	label := "Trae CN"
 	if method == "piPreview" {
 		c.agent, label = "pi", "Pi CLI"
+		// 拖入 JSONL 时没有来源选择，omp 的固定标题行可区分两种会话。
+		var first struct{ Type string }
+		if line, _, _ := bytes.Cut(data, []byte("\n")); json.Unmarshal(line, &first) == nil && first.Type == "title" {
+			c.agent, label = "omp", "oh-my-pi"
+		}
+	} else if method == "ompPreview" {
+		c.agent, label = "omp", "oh-my-pi"
 	}
 	if err := c.parse(data); err != nil {
 		return nil, err

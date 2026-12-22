@@ -75,6 +75,95 @@ func TestReaderListMarkers(t *testing.T) {
 	t.Fatal("未显示有序列表序号")
 }
 
+func TestReaderPromptPreview(t *testing.T) {
+	six := message{Role: "user", Content: "one\ntwo\nthree\nfour\nfive\nsix\n"}
+	if readerPreview(six) != six.Content {
+		t.Fatal("末尾的换行不应触发折叠")
+	}
+	padded := message{Role: "user", Content: strings.Repeat("\r\n", 8) + strings.Repeat("地图", 160)}
+	if preview := readerPreview(padded); !strings.HasPrefix(preview, "地图") || !strings.HasSuffix(preview, "…") {
+		t.Fatal("开头的空行遮住了提问预览")
+	}
+	for _, tc := range []struct{ name, code string }{
+		{"lines", "one\ntwo\nthree\nfour\nfive\nsix\nseven\nlast"},
+		{"characters", strings.Repeat("x", 300) + "\nlast"},
+		{"latest", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runtime.LockOSThread()
+			defer runtime.UnlockOSThread()
+			m := &model{platforms: []platform{{ID: "codex", Name: "Codex"}}}
+			m.reader.summary = summary{ID: "chat", Platform: "codex", Title: "预览"}
+			raw := "```text\n" + tc.code + "\n```"
+			if tc.name == "latest" {
+				raw = strings.Repeat("提问\n", 49) + "末行"
+			}
+			m.reader.Messages = []message{{ID: "q", Role: "user", Content: raw}}
+			if tc.name != "latest" {
+				m.reader.Messages = append(m.reader.Messages, message{ID: "a", Seq: 1, Role: "assistant", Content: "回复"})
+			}
+			m.reading.openLatest = tc.name == "latest"
+			theme := ui.LightTheme()
+			page := ui.NewPage(ui.PageConfig{Theme: &theme, View: func() { ui.Row().Fill().Children(m.read) }})
+			d, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 780, Height: 900, Invalidator: &m.wake}), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			paint := func() {
+				t.Helper()
+				for range 3 {
+					if err := d.Paint(); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			button := func(label string, click bool) bool {
+				for _, hit := range d.Snapshot().Hits {
+					if !hit.IsLabel && hit.Label == label {
+						if click {
+							b := hit.Bounds
+							if err := d.Click(b.X+b.Width/2, b.Y+b.Height/2); err != nil {
+								t.Fatal(err)
+							}
+						}
+						return true
+					}
+				}
+				return false
+			}
+			paint()
+			if m.reading.documents["q"].raw != readerPreview(m.reader.Messages[0]) || !button("展开原文", false) {
+				t.Fatal("未默认折叠长提问")
+			}
+			if button("复制代码", false) {
+				t.Fatal("预览提供了截断代码的复制入口")
+			}
+			if tc.name == "latest" {
+				view := &m.reading.documents["q"].view
+				pos := strings.Index(view.PlainText(), "…")
+				if caret, ok := view.CaretAt(pos); pos < 0 || !ok || caret.Y <= 0 || caret.Y >= 900 || m.reading.position.latest {
+					t.Fatalf("未完成末条预览定位: %+v", caret)
+				}
+				m.jumpReader(0)
+			} else {
+				button("展开原文", true)
+			}
+			paint()
+			doc := m.reading.documents["q"]
+			if doc.raw != raw {
+				t.Fatal("未恢复全文")
+			}
+			if tc.code != "" {
+				codes := doc.view.Codes()
+				if !button("复制代码", false) || len(codes) != 1 || codes[0].Text != tc.code {
+					t.Fatalf("完整代码不可复制: %v", codes)
+				}
+			}
+		})
+	}
+}
+
 func TestReaderMessageFlow(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -160,6 +249,9 @@ func TestReaderMessageFlow(t *testing.T) {
 			if !ok || caret.Y <= previous || i >= 2 && caret.Y-previous > 48 || d.view.PlainText() != msg.Content {
 				t.Fatalf("宽度 %d 第 %d 条位置错误 %+v，上一条 %v", w, i, caret, previous)
 			}
+			if i == 0 && caret.X < float32(w)/2 {
+				t.Fatalf("宽度 %d 短提问未靠右 %+v", w, caret)
+			}
 			previous = caret.Y
 		}
 	}
@@ -173,6 +265,26 @@ func TestReaderMessageFlow(t *testing.T) {
 		if err := driver.Paint(); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if got := m.reading.documents["0"].raw; got != strings.Repeat("滚动后返回原文开头。\n", 5)+"滚动后返回原文开头。…" {
+		t.Fatalf("长提问预览不符 %q", got)
+	}
+	for _, hit := range driver.Snapshot().Hits {
+		if hit.Label == "展开原文" && !hit.IsLabel {
+			b := hit.Bounds
+			if err := driver.Click(b.X+b.Width/2, b.Y+b.Height/2); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+	for range 2 {
+		if err := driver.Paint(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := m.reading.documents["0"].raw; got != strings.Repeat("滚动后返回原文开头。\n", 40) {
+		t.Fatal("展开后没有恢复完整提问")
 	}
 	if err := driver.Scroll(gfx.ScrollEvent{X: 180, Y: 275, DeltaY: 260, Precise: true}); err != nil {
 		t.Fatal(err)
@@ -535,6 +647,106 @@ func TestReaderWheelHistory(t *testing.T) {
 	for _, hit := range driver.Snapshot().Hits {
 		if hit.Label == tr("上段") || hit.Label == tr("下段") {
 			t.Fatal("对话中仍显示分页操作")
+		}
+	}
+}
+
+func TestReaderQuestionNavigation(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer useEnglish.Store(useEnglish.Load())
+	for _, english := range []bool{false, true} {
+		useEnglish.Store(english)
+		for _, width := range []int{474, 900} {
+			raw := strings.Repeat("离线地图 Atlas\n", 50) + "Station42"
+			q := message{Seq: 7, ID: "q", Role: "user", Content: raw, CreatedAt: "2026-01-01T00:00:00Z",
+				Attachments: []json.RawMessage{json.RawMessage(`{"id":"plan","filename":"atlas-route.md"}`)}}
+			d := detail{summary: summary{ID: "route", Platform: "codex", Title: "Atlas"}, Messages: []message{
+				q, {Seq: 8, ID: "r", Role: "assistant", Content: strings.Repeat("Next step\n", 28)},
+			}}
+			check := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			open := func() (*model, *app.Driver) {
+				m := &model{ctx: t.Context(), reader: d, zoom: 4}
+				m.prepareReaderDetails()
+				page := ui.NewPage(ui.PageConfig{View: func() { ui.Row().Fill().Children(m.read) }})
+				driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: width, Height: 680, Invalidator: &m.wake}), nil)
+				check(err)
+				return m, driver
+			}
+			m, driver := open()
+			paint := func() {
+				for range 6 {
+					check(driver.Paint())
+				}
+			}
+			paint()
+			if m.reading.documents["q"].raw == raw || !strings.HasSuffix(m.reading.documents["q"].raw, "…") {
+				t.Fatal("普通阅读应折叠长提问")
+			}
+			m.reading.text = "Station42"
+			m.finishReaderSearch(readerHits(d.Messages, m.reading.text, nil))
+			paint()
+			caret := func() float32 {
+				t.Helper()
+				doc := m.reading.documents["q"]
+				if doc == nil || doc.raw != raw || !m.reading.expanded["q"] {
+					t.Fatal("未展开包含搜索词的原文")
+				}
+				pos, ok := doc.view.CaretAt(strings.Index(doc.view.PlainText(), "Station42"))
+				if !ok || pos.Y < 50 || pos.Y > 630 {
+					t.Fatalf("命中词不在视口内 %d %+v", width, pos)
+				}
+				return pos.Y
+			}
+			caret()
+			// 重启时搜索栏已关闭，两次对照保持相同的可视区域。
+			m.searchInside("", false)
+			paint()
+			before := caret()
+			start, offset := m.readingPosition()
+			mask := m.readingExpanded()
+			driver.Close()
+			m, driver = open()
+			m.restoreReadingPosition(start, offset)
+			m.restoreReadingExpanded(mask)
+			paint()
+			if after := caret(); before != after {
+				t.Errorf("展开后的阅读位置漂移 %v→%v", before, after)
+			}
+			m.pane = "attachments"
+			a := &attachment{ID: "plan", MessageID: "q", ConversationID: d.ID, MessageSeq: 2}
+			m.locatingAttachment = a
+			m.finishAttachmentSource(a, d, nil)
+			paint()
+			if m.back != "attachments" || m.reading.targetID != "q" || m.reader.Messages[0].Content != raw {
+				t.Error("附件原文未定位到正确提问")
+			}
+			visible := false
+			for _, hit := range driver.Snapshot().Hits {
+				if hit.Label == tr("查看附件 ")+"atlas-route.md" && !hit.IsLabel {
+					visible = hit.Bounds.Y >= 50 && hit.Bounds.Y+hit.Bounds.Height <= 640
+				}
+			}
+			if !visible {
+				t.Errorf("定位后目标附件不在阅读区，宽度 %d", width)
+			}
+			for _, hit := range driver.Snapshot().Hits {
+				if hit.Label == tr("收起原文") && !hit.IsLabel {
+					b := hit.Bounds
+					check(driver.Click(b.X+b.Width/2, b.Y+b.Height/2))
+					break
+				}
+			}
+			paint()
+			if doc := m.reading.documents["q"]; doc == nil || doc.raw == raw || m.reading.start != 0 {
+				t.Error("收起长提问后丢失了原阅读位置")
+			}
+			driver.Close()
 		}
 	}
 }

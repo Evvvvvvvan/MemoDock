@@ -96,12 +96,21 @@ func (m *model) readerStream() (bool, bool) {
 		area.PadX(20)
 	}
 	scroll := area.ScrollState()
-	page := r.page
+	page, file := r.page, r.fileRow
+	r.fileRow = ui.Box{}
 	track := !r.scrollTop && !r.position.restoring && !r.position.latest && !scroll.Dragging()
 	m.beginReaderScroll(scroll)
 	area.DrawOver(func(c *ui.DrawContext) {
 		if r.page != page || scroll.Viewport <= 0 {
 			return
+		}
+		// 长提问的附件位于正文末尾。按本帧排版后的附件位置定位，并保留上文。
+		if file.Valid() && r.jumpFile != "" {
+			b := file.Rect()
+			if b.Y+b.Height > c.Rect.Y+scroll.Viewport || b.Y < c.Rect.Y {
+				r.jumpY = b.Y - scroll.Viewport/3
+			}
+			r.jumpFile = ""
 		}
 		if r.jumpY > 0 {
 			first, last := r.list.Visible()

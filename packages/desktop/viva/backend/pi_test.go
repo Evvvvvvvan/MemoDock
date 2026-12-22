@@ -203,10 +203,6 @@ func TestOmpNativeSession(t *testing.T) {
 			t.Fatal("预览未识别 oh-my-pi", err)
 		}
 	}
-	rootTmp := filepath.Join(os.TempDir(), "Atlas")
-	if got := piProjectDir(rootTmp, home, "omp"); got != "-tmp-Atlas" {
-		t.Fatal("临时目录优先级错误", got)
-	}
 	extra := `{"type":"model_change","id":"g","parentId":"00000006","model":"provider/local"}
 {"type":"message","id":"h","parentId":"g","message":{"role":"assistant","content":"Wrong branch"}}
 {"type":"message","id":"i","parentId":"g","message":{"role":"assistant","content":"Right branch"}}
@@ -256,6 +252,16 @@ func TestOmpNativeSession(t *testing.T) {
 	writeCollectFixture(t, path+".gz", archive.Bytes()[:archive.Len()-1], 204)
 	if _, err := readOmpArchive(path + ".gz"); !errors.Is(err, errLogGap) {
 		t.Fatal("损坏的压缩会话未被拒绝", err)
+	}
+	// macOS 的临时目录可能经由 /var 或 /tmp 的别名进入，使用真实目录核对客户端最终的项目路径。
+	rootTmp := filepath.Join(os.TempDir(), "Atlas")
+	if err := os.Mkdir(rootTmp, 0700); err != nil {
+		t.Fatal(err)
+	}
+	opts["cwd"] = rootTmp
+	temporary, err := s.importSession(t.Context(), opts)
+	if err != nil || filepath.Base(filepath.Dir(str(temporary["path"]))) != "-tmp-Atlas" {
+		t.Fatal("临时目录项目未写入 oh-my-pi 的对应目录", err)
 	}
 }
 

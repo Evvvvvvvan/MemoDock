@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -162,6 +163,7 @@ func (assets *importAssets) chatGPTEntry(c M, raw []byte, i int) (M, error) {
 		content := obj(msg["content"])
 		var chunks []string
 		var files []M
+		attached := map[*zip.File]bool{}
 		for _, v := range array(content["parts"]) {
 			part := obj(v)
 			if text := pickText(v, part["text"]); strings.TrimSpace(text) != "" {
@@ -176,11 +178,29 @@ func (assets *importAssets) chatGPTEntry(c M, raw []byte, i int) (M, error) {
 				chunks = append(chunks, "[图片附件]")
 				continue
 			}
-			item, err := importAsset(f, path.Base(strings.ReplaceAll(f.Name, "\\", "/")), "", "image/png", "")
+			if attached[f] {
+				continue
+			}
+			item, err := assets.importAsset(f, path.Base(strings.ReplaceAll(f.Name, "\\", "/")), "", "image/png", "")
 			if err != nil {
 				return nil, err
 			}
 			files = append(files, item)
+			attached[f] = true
+		}
+		// 文档可能只在附件元数据中引用，和正文指向同一原件时只收录一次。
+		for _, a := range maps(obj(msg["metadata"])["attachments"]) {
+			f := assets.chatGPT(pickText(a["id"], a["file_id"], a["asset_pointer"]))
+			if f == nil || attached[f] {
+				continue
+			}
+			name := path.Base(strings.ReplaceAll(pickText(a["name"], a["filename"], f.Name), "\\", "/"))
+			item, err := assets.importAsset(f, name, str(a["mime_type"]), "", "")
+			if err != nil {
+				return nil, err
+			}
+			files = append(files, item)
+			attached[f] = true
 		}
 		if len(chunks) == 0 {
 			chunks = append(chunks, str(content["text"]))
@@ -280,7 +300,7 @@ func (assets *importAssets) claude(c M, i int) (M, error) {
 				continue
 			}
 			if assets != nil && assets.names[strings.ToLower(name)] != nil {
-				f, e := importAsset(assets.names[strings.ToLower(name)], name, "", str(a["file_type"]), "")
+				f, e := assets.importAsset(assets.names[strings.ToLower(name)], name, "", str(a["file_type"]), "")
 				if e != nil {
 					return nil, e
 				}

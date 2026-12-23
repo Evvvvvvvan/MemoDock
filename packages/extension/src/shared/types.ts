@@ -149,6 +149,7 @@ export interface ConversationDetailMessage {
 export interface UpsertConversationInput {
   externalId: string;
   previousExternalId?: string;
+  previousWebTitle?: string;
   sourceKind?: 'web_dom' | 'agent_collector' | 'import' | 'api';
   platform: PlatformId;
   title: string;
@@ -194,6 +195,7 @@ export interface SearchResultItem extends ConversationSummary {
 export interface LocalSnapshotRecord {
   id: string; // `${platform}:${externalId}`
   remoteId?: string;
+  previousWebTitle?: string;
   platform: PlatformId;
   externalId: string;
   title: string;

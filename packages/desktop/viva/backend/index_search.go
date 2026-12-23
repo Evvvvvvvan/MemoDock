@@ -101,7 +101,7 @@ func (s *Store) Search(params M) (M, error) {
 
 func (s *Store) queryConversations(params M, desktop bool) (M, error) {
 	q := archiveQuery{from: "conversations c"}
-	projection, order := "c.*", "c.updated_at DESC,c.rowid ASC"
+	projection, order := conversationColumns, "c.updated_at DESC,c.rowid ASC"
 	raw := strings.TrimSpace(str(params["q"]))
 	var groups [][]string
 	if raw != "" && useLiteralSearch(raw) {
@@ -118,6 +118,13 @@ func (s *Store) queryConversations(params M, desktop bool) (M, error) {
 	}
 	if platform := str(params["platform"]); platform != "" && platform != "all" {
 		q.add("c.platform=?", platform)
+	}
+	switch status := str(params["sourceArchive"]); status {
+	case "", "all":
+	case "archived", "active", "unknown":
+		q.add(sourceArchiveSQL+"=?", status)
+	default:
+		return nil, bad("来源归档状态无效 / sourceArchive must be all, archived, active or unknown")
 	}
 	if truth(params["starred"]) {
 		q.add("c.starred=1")
@@ -148,7 +155,7 @@ func (s *Store) queryConversations(params M, desktop bool) (M, error) {
 			at := slices.Index(texts(page["ids"]), selected)
 			start := integer(page["offset"])
 			if at >= 0 && (at < start || at >= start+len(rows)) {
-				row, err := tx.One("SELECT * FROM conversations WHERE id=?", selected)
+				row, err := tx.One("SELECT "+conversationColumns+" FROM conversations c WHERE c.id=?", selected)
 				if err != nil {
 					return err
 				}

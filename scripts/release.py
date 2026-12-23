@@ -42,6 +42,13 @@ def metadata():
     require(notes.startswith("## " + title + "\n") and len(notes) < 10000
             and re.search(r"[\u4e00-\u9fff]", notes) and re.search(r"[A-Za-z]+ [a-z]+ ", notes),
             "请补齐当前版本的中英文发布说明")
+    # 桌面预览和离线历史共用分节与要点格式，避免发布后任一语言没有可读正文。
+    for language in ("English", "中文"):
+        marker = f"\n### {language} · "
+        section = notes.partition(marker)[2].split("\n### ", 1)[0]
+        require(notes.count(marker) == 1 and section.split("\n", 1)[0].strip()
+                and re.search(r"^- \*\*[^\n*]+\*\* \S", section, re.M),
+                f"请为{language}填写标题和可显示的更新要点")
     for name in GUIDES:
         text = (ROOT / name).read_text(encoding="utf-8")
         links = re.findall(r"/releases/download/([^)\s\"#]+)", text)

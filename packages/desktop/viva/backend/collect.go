@@ -307,6 +307,9 @@ func (s *Store) Detect() ([]M, error) {
 			count++
 		}
 		row := M{"agent": id, "name": platformName(id), "rootPath": root, "exists": exists || len(files) > 0, "enabled": config[id] != false, "detectedFiles": len(files), "estimatedSessions": count, "syncedConversations": synced[id]}
+		if err := s.sourceReport(row); err != nil {
+			return nil, err
+		}
 		if scanErr != nil {
 			row["error"] = scanErr.Error()
 		}
@@ -315,6 +318,10 @@ func (s *Store) Detect() ([]M, error) {
 	return rows, nil
 }
 func (s *Store) Sync(agent string, config M) (M, error) {
+	return s.syncSources(agent, config, false)
+}
+
+func (s *Store) syncSources(agent string, config M, rescan bool) (M, error) {
 	if agent != "" && !IsLocalAgent(agent) {
 		return nil, errors.New("未知的本地来源")
 	}
@@ -336,6 +343,10 @@ func (s *Store) Sync(agent string, config M) (M, error) {
 		if err = s.PrepareSourceCheck(id); err != nil {
 			return nil, err
 		}
+		scan, err := s.startScan(id, files, rescan)
+		if err != nil {
+			return nil, err
+		}
 		synced, skipped, gaps := 0, 0, 0
 		problems := []string{}
 		if scanErr != nil {
@@ -343,6 +354,9 @@ func (s *Store) Sync(agent string, config M) (M, error) {
 		}
 		var groups map[string][]string
 		if id == "codex" {
+			if err := scan.codexIndex(roots[id], files); err != nil {
+				problems = append(problems, "Codex index: "+err.Error())
+			}
 			groups = codexGroups(files)
 		}
 		consumed := map[string]bool{}
@@ -351,9 +365,12 @@ func (s *Store) Sync(agent string, config M) (M, error) {
 				continue
 			}
 			if group := groups[path]; group != nil {
-				n, skip, e := s.codexGroup(group)
+				n, skip, e := s.codexGroup(group, scan)
 				for _, part := range group {
 					consumed[part] = true
+					if e != nil {
+						scan.skip(part, "unreadable")
+					}
 				}
 				if e != nil {
 					problems = append(problems, filepath.Base(path)+": "+e.Error())
@@ -365,7 +382,7 @@ func (s *Store) Sync(agent string, config M) (M, error) {
 				skipped += skip
 				continue
 			}
-			count, skip, gap, e := s.collectOne(id, path, agent != "")
+			count, skip, gap, e := s.collectOne(id, path, agent != "", scan)
 			synced += count
 			if skip {
 				skipped++
@@ -374,19 +391,22 @@ func (s *Store) Sync(agent string, config M) (M, error) {
 				gaps++
 			}
 			if e != nil {
+				if !gap || scan.next[path] == nil {
+					scan.skip(path, "unreadable")
+				}
 				problems = append(problems, filepath.Base(path)+": "+e.Error())
 			}
 		}
 		total += synced
 		item["scannedFiles"], item["synced"], item["skippedUnchanged"], item["errors"] = len(files), synced, skipped, problems
-		if err = s.RecordSourceHealth(item, gaps); err != nil {
+		if err = scan.save(s, item, gaps); err != nil {
 			return nil, err
 		}
 	}
 	return M{"startedAt": started, "finishedAt": now(), "results": results, "totalSynced": total}, nil
 }
 
-func (s *Store) collectOne(agent, path string, retry bool) (int, bool, bool, error) {
+func (s *Store) collectOne(agent, path string, retry bool, scan *sourceScan) (int, bool, bool, error) {
 	info, mtime, err := collectStat(agent, path)
 	if err != nil {
 		return 0, false, false, err
@@ -407,6 +427,15 @@ func (s *Store) collectOne(agent, path string, retry bool) (int, bool, bool, err
 		}
 	}
 	same := prev != nil && math.Abs(num(prev)-mtime) < 1
+	// 数据库可以在同一毫秒内连续提交仅归档状态不同的事务，不能丢掉WAL的亚毫秒变化。
+	if databaseAgent(agent) {
+		same = prev != nil && num(prev) == mtime
+	}
+	// 同一路径在归档、取消归档后可能复用旧时间戳，已离开上轮清单的文件必须重读。
+	verifyCached := same && scan.needsRead(path) && !scan.rescan && (cached["status"] == "synced" || cached["status"] == mediaSynced)
+	if scan.needsRead(path) && (scan.rescan || cached["status"] != "recheck") {
+		same = false
+	}
 	partial := cached["status"] == "partial"
 	recheck := same && cached["status"] == "recheck"
 	media := collectsMedia(agent)
@@ -438,15 +467,16 @@ func (s *Store) collectOne(agent, path string, retry bool) (int, bool, bool, err
 				return 0, false, false, e
 			}
 			defer file.Close()
-			scan, header := newCodexScanner(codexReader(file, info.Size()))
-			if !backfill {
-				// 子任务会继承主线程的 session_id 和输入历史，不能用它覆盖主对话或重复收图。
-				meta := obj(header["payload"])
-				if obj(meta["source"])["subagent"] != nil && str(meta["session_id"]) != "" && str(meta["id"]) != str(meta["session_id"]) {
-					return 0, true, false, s.SetSourceScanMtime(path, mtime, mediaEmpty)
+			reader, header := newCodexScanner(codexReader(file, info.Size()))
+			// 子任务会继承主线程的 session_id 和输入历史，不能用它覆盖主对话或重复收图。
+			meta := obj(header["payload"])
+			if obj(meta["source"])["subagent"] != nil && str(meta["session_id"]) != "" && str(meta["id"]) != str(meta["session_id"]) {
+				if scan != nil {
+					scan.skip(path, "subagent")
 				}
+				return 0, false, false, s.SetSourceScanMtime(path, mtime, mediaEmpty)
 			}
-			_, err = input.readCodex(scan)
+			_, err = input.readCodex(reader)
 		} else {
 			var data []byte
 			if agent == "omp" && strings.HasSuffix(path, ".jsonl.gz") {
@@ -516,8 +546,21 @@ func (s *Store) collectOne(agent, path string, retry bool) (int, bool, bool, err
 			n, err = s.backfillMedia(input)
 			count = max(count, n)
 		} else if !recheck && !(same && partial && bad) {
-			if agent == "zcode" {
-				sameHistory, checkErr := s.sameZCodeHistory(input)
+			// 旧缓存已经成功处理过但本机已删除的对话只计入识别数，显式重扫才允许补录。
+			if verifyCached {
+				existing, e := s.One("SELECT 1 FROM conversations WHERE id=?", StableID(agent, str(input["externalId"])))
+				if e != nil {
+					return count, false, bad, e
+				}
+				if existing == nil {
+					continue
+				}
+			}
+			if scan != nil && scan.rescan {
+				input["preserveSourceTitle"] = true
+			}
+			if databaseAgent(agent) || verifyCached || scan != nil && scan.rescan {
+				sameHistory, checkErr := s.sameSourceHistory(input)
 				if checkErr != nil {
 					return count, false, bad, checkErr
 				}
@@ -539,6 +582,9 @@ func (s *Store) collectOne(agent, path string, retry bool) (int, bool, bool, err
 	}
 	if dbGap {
 		status = "partial"
+	}
+	if scan != nil {
+		scan.record(path, inputs)
 	}
 	if err = s.SetSourceScanMtime(path, mtime, status); err != nil {
 		return count, false, false, err

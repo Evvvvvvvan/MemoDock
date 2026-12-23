@@ -78,7 +78,7 @@ func TestAttachmentRecoverySurvivesRecollection(t *testing.T) {
 	row := M{"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 3, "created_at": stamp, "content": body, "media": media}
 	for _, at := range []int64{10, 20} {
 		writeCollectFixture(t, log, []byte(jsonText(row)+"\n"), at)
-		n, skipped, gap, err := s.collectOne("antigravity", log, true)
+		n, skipped, gap, err := s.collectOne("antigravity", log, true, nil)
 		if n != 1 || skipped || gap || err != nil {
 			t.Fatal("未执行完整重采", err)
 		}

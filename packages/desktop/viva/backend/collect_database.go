@@ -93,6 +93,7 @@ func cursorBubbleText(b M) string {
 func cursorChat(row M, tabID string, lookup *Store) (*collectChat, error) {
 	tab := tabID != ""
 	c := &collectChat{title: pickText(row["name"], row["title"]), model: str(obj(row["modelConfig"])["modelName"]), first: collectTime(row["createdAt"]), last: collectTime(pickValue(row["lastUpdatedAt"], row["updatedAt"]))}
+	c.archive = archiveMetadata(row)
 	bubbles := maps(row["bubbles"])
 	if tab {
 		c.id = collectID(row["tabId"], row["id"], tabID)
@@ -378,6 +379,7 @@ func collectZCode(db *Store, tables map[string]bool) ([]*collectChat, error) {
 	meta, err := zcodeRows(db, tables, "sessions conversations chats", map[string]string{
 		"id": "id session_id conversation_id uuid", "title": "title name summary", "cwd": "cwd workspace workspace_cwd project_path directory", "model": "model model_name",
 		"created": "created_at createdAt timestamp", "updated": "updated_at updatedAt last_active_at",
+		"archived": "archived is_archived isArchived", "time_archived": "time_archived",
 	})
 	if err != nil {
 		return nil, err
@@ -419,6 +421,7 @@ func collectZCode(db *Store, tables map[string]bool) ([]*collectChat, error) {
 		info := byID[sid]
 		if c == nil {
 			c = &collectChat{id: "zcode-" + sid, cwd: str(info["cwd"]), title: str(info["title"]), model: str(info["model"]), first: pickText(collectTime(info["created"]), t)}
+			c.archive = archiveMetadata(info)
 			index[sid] = c
 			chats = append(chats, c)
 		}

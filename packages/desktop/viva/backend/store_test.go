@@ -344,6 +344,47 @@ func TestStoreColdWALStartupAndExternalRead(t *testing.T) {
 	}
 }
 
+func TestGeminiWebTitles(t *testing.T) {
+	s := newStoreFixture(t)
+	sync := func(external, previousID, previousTitle, title, want string) string {
+		t.Helper()
+		r, err := s.Upsert(M{"platform": "gemini", "sourceKind": "web_dom", "externalId": external,
+			"previousExternalId": previousID, "previousWebTitle": previousTitle, "title": title,
+			"messages": []M{{"role": "user", "content": "一段正文"}, {"role": "assistant", "content": "另一段正文"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := str(r["id"])
+		got, err := s.Conversation(id)
+		if err != nil || got["title"] != want || len(maps(got["messages"])) != 2 {
+			t.Fatalf("会话%s的标题应为%s，实际为%v，错误%v", external, want, got["title"], err)
+		}
+		return id
+	}
+	sync("a", "", "", "First", "First")
+	id := sync("b", "", "", "First", "First")
+	sync("b", "", "", "Second", "First")
+	sync("b", "", "Other", "Second", "First")
+	sync("b", "", "First", "Second", "Second")
+	sync("b", "", "Second", "", "Second")
+	if _, err := s.Update(id, M{"title": "自定行程"}); err != nil {
+		t.Fatal(err)
+	}
+	sync("b", "", "Second", "Another", "自定行程")
+	sync("b", "", "自定行程", "Another", "自定行程")
+	next := sync("final", "b", "自定行程", "Final", "自定行程")
+	sync("final", "", "自定行程", "Web", "自定行程")
+	found, err := s.Search(M{"q": "自定行程"})
+	if err != nil || len(maps(found["items"])) != 1 || maps(found["items"])[0]["id"] != next {
+		t.Fatal("已改名的会话应只在正式编号下命中", err)
+	}
+	if _, err := s.Delete(next); err != nil {
+		t.Fatal(err)
+	}
+	sync("final", "", "", "Later", "Later")
+	sync("final", "", "Later", "Current", "Current")
+}
+
 func TestStoreParallelUpsertsShareOneDocument(t *testing.T) {
 	first := newStoreFixture(t)
 	second, err := OpenStore(first.Dir)

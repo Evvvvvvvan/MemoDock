@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/vivaui/viva/ui"
@@ -190,7 +191,7 @@ func (m *model) adminPage() {
 			m.adminReload()
 		}
 		if m.pane == "agents" && ui.Button(tr("同步已启用来源")).Small().Height(28).Primary().Disabled(m.syncing || a.busy != "" || !a.loaded).Clicked() {
-			m.syncAdminSource("")
+			m.syncAdminSource("", false)
 		}
 	}, func() {
 		// 分段导航固定在标题栏，各子页保留独立的滚动位置。
@@ -277,6 +278,9 @@ type adminAgent struct {
 	Agent, Name, RootPath                                 string
 	Exists, Enabled                                       bool
 	DetectedFiles, EstimatedSessions, SyncedConversations int
+	RecognizedSessions, MatchedSessions                   int
+	ScanCheckedAt                                         string
+	UncollectedReasons                                    map[string]int
 }
 type adminHealth struct {
 	Agent, CheckedAt, LastSuccessAt              string
@@ -285,6 +289,7 @@ type adminHealth struct {
 type adminSyncRow struct {
 	Agent                                  string
 	ScannedFiles, Synced, SkippedUnchanged int
+	RecognizedSessions, MatchedSessions    int
 	Errors                                 []string
 }
 type adminLastSync struct {
@@ -333,14 +338,17 @@ func (m *model) loadAdminSources() {
 	})
 }
 
-func (m *model) syncAdminSource(id string) {
+func (m *model) syncAdminSource(id string, rescan bool) {
 	if m.syncing || m.adminState.busy != "" {
 		return
 	}
 	m.syncing = true
 	m.adminState.busy = tr("正在同步")
+	if rescan {
+		m.adminState.busy = tr("正在重新扫描")
+	}
 	var result struct{ Summary adminLastSync }
-	m.api("POST", "/api/sync/agents", map[string]string{"agent": id}, &result, func(err error) {
+	m.api("POST", "/api/sync/agents", map[string]any{"agent": id, "rescan": rescan}, &result, func(err error) {
 		m.syncing = false
 		m.adminState.busy = ""
 		if err != nil {
@@ -349,10 +357,13 @@ func (m *model) syncAdminSource(id string) {
 		}
 		m.adminState.sources.last = result.Summary
 		failures := 0
+		note := fmt.Sprintf(tr("新增或更新 %d 条对话"), result.Summary.TotalSynced)
 		for _, item := range result.Summary.Results {
 			failures += len(item.Errors)
+			if rescan && item.Agent == id {
+				note = fmt.Sprintf(tr("已复查 %d 份文件 · 当前来源可识别 %d 条，其中已收录 %d 条"), item.ScannedFiles, item.RecognizedSessions, item.MatchedSessions)
+			}
 		}
-		note := fmt.Sprintf(tr("新增或更新 %d 条对话"), result.Summary.TotalSynced)
 		if failures > 0 {
 			note += fmt.Sprintf(tr(" · %d 项异常，请展开来源查看"), failures)
 		}
@@ -483,10 +494,11 @@ func (m *model) sourcesPage() {
 		ui.Column().FillWidth().Radius(9).Border(1, t.Border).Pad(4).Children(func() {
 			ui.Row().FillWidth().Height(29).PadX(8).Gap(8).Items(ui.Center).Background(t.Muted).Radius(6).Children(func() {
 				ui.Text(tr("工具")).Width(0).Grow(1).FontSize(12).Muted()
-				ui.Text(tr("本机文件")).Width(80).FontSize(12).Muted()
-				ui.Text(tr("已归档")).Width(70).FontSize(12).Muted()
-				ui.Text(tr("跳过")).Width(60).FontSize(12).Muted()
-				ui.Text(tr("最近成功")).Width(124).FontSize(12).Muted()
+				ui.Text(tr("本机文件")).Width(74).FontSize(12).Muted()
+				ui.Text(tr("可识别")).Width(65).FontSize(12).Muted()
+				ui.Text(tr("已收录")).Width(56).FontSize(12).Muted()
+				ui.Text(tr("本轮未变化")).Width(78).FontSize(12).Muted()
+				ui.Text(tr("最近成功")).Width(108).FontSize(12).Muted()
 				ui.Text(tr("单次")).Width(54).TextCenter().FontSize(12).Muted()
 				ui.Text(tr("启用")).Width(46).TextCenter().FontSize(12).Muted()
 			})
@@ -498,6 +510,7 @@ func (m *model) sourcesPage() {
 				m.sourceRow(&s.rows[i], busy)
 			}
 		})
+		adminHint(tr("文件与会话不一一对应。可识别按上次扫描去重，已收录含本机保留的历史，未变化按文件计。"))
 		adminHint(tr("点按工具名查看采集目录与检查结果。开关控制后台同步和「同步已启用来源」，单次同步不受影响。"))
 	})
 	if s.last.FinishedAt != "" {
@@ -513,7 +526,7 @@ func (m *model) sourcesPage() {
 					ui.Text(m.platformName(r.Agent)).Width(0).Grow(1).FontSize(13).Ellipsis()
 					ui.Textf(tr("扫描 %d"), r.ScannedFiles).Width(92).FontSize(12).Muted()
 					ui.Textf(tr("新增或更新 %d"), r.Synced).Width(130).FontSize(12)
-					ui.Textf(tr("跳过 %d"), r.SkippedUnchanged).Width(92).FontSize(12).Muted()
+					ui.Textf(tr("本轮未变化 %d"), r.SkippedUnchanged).Width(120).FontSize(12).Muted()
 					ui.Textf(tr("异常 %d"), len(r.Errors)).Width(84).FontSize(12).Muted()
 				})
 			}
@@ -522,6 +535,28 @@ func (m *model) sourcesPage() {
 			}
 		})
 	}
+}
+
+func (source *adminAgent) scanDetails() string {
+	var reasons []string
+	if n := source.RecognizedSessions - source.MatchedSessions; n > 0 {
+		reasons = append(reasons, fmt.Sprintf(tr("可识别但本机未收录 %d"), n))
+	}
+	for _, item := range []struct{ key, label string }{
+		{"missingFiles", "已收录但源文件缺失 %d"},
+		{"indexOnly", "索引有记录但找不到文件 %d，可能是旧索引"},
+		{"parseFailed", "读取或解析失败 %d"},
+		{"partial", "记录不完整 %d"},
+		{"emptyRecords", "无可提取正文 %d"},
+		{"duplicates", "重复会话已合并 %d"},
+		{"subagents", "子任务未单独收录 %d"},
+		{"joinedFiles", "连续分卷已合并 %d"},
+	} {
+		if n := source.UncollectedReasons[item.key]; n > 0 {
+			reasons = append(reasons, fmt.Sprintf(tr(item.label), n))
+		}
+	}
+	return strings.Join(reasons, "  ·  ")
 }
 
 func (m *model) sourceRow(source *adminAgent, busy bool) {
@@ -574,16 +609,21 @@ func (m *model) sourceRow(source *adminAgent, busy bool) {
 					state = tr("已检测")
 				}
 			}
-			ui.Text(state).Width(80).FontSize(12).Muted()
-			ui.Textf(tr("%d 条"), source.SyncedConversations).Width(70).FontSize(12)
-			ui.Textf("%d", h.SkippedUnchanged).Width(60).FontSize(12).Muted()
-			ui.Text(adminDate(h.LastSuccessAt)).Width(124).FontSize(12).Muted()
+			identified := "—"
+			if source.ScanCheckedAt != "" {
+				identified = strconv.Itoa(source.RecognizedSessions)
+			}
+			ui.Text(state).Width(74).FontSize(12).Muted()
+			ui.Text(identified).Width(65).FontSize(12)
+			ui.Textf("%d", source.SyncedConversations).Width(56).FontSize(12)
+			ui.Textf("%d", h.SkippedUnchanged).Width(78).FontSize(12).Muted()
+			ui.Text(adminDate(h.LastSuccessAt)).Width(108).FontSize(12).Muted()
 			action := tr("同步")
 			if warning {
 				action = tr("重试")
 			}
 			if ui.Button(action).Small().Height(28).Width(54).PadX(6).Ghost().Color(ui.PageTheme().Info).Disabled(busy).Tooltip(tr("单独同步此来源")).Clicked() {
-				m.syncAdminSource(id)
+				m.syncAdminSource(id, false)
 			}
 			ui.Row().Width(46).Items(ui.Center).Justify(ui.Center).Children(func() {
 				if ui.Switch(&source.Enabled, "").HitExact().Label(tr("同步 ") + label).Disabled(busy).Changed() {
@@ -609,14 +649,33 @@ func (m *model) sourceRow(source *adminAgent, busy bool) {
 				})
 				if id == "trae_cn" {
 					m.traeControls(busy)
-				} else {
-					adminHint(fmt.Sprintf(tr("上次检查 %s · 预计 %d 条会话"), adminDate(h.CheckedAt), source.EstimatedSessions))
 				}
+				if source.ScanCheckedAt == "" {
+					adminHint(tr("尚无识别结果，请先同步此来源。"))
+				} else {
+					adminHint(fmt.Sprintf(tr("上次检查 %s · 识别出 %d 条对话，其中 %d 条已收录。"), adminDate(source.ScanCheckedAt), source.RecognizedSessions, source.MatchedSessions))
+					if details := source.scanDetails(); details != "" {
+						adminHint(tr("未收录或合并的原因") + "  ·  " + details)
+					}
+				}
+				adminHint(tr("不能确认来源归档状态的对话列入「状态未知」。"))
+				adminLine(func() {
+					ui.Column().Width(0).Grow(1).Children(func() {
+						adminHint(tr("只重读此来源，不改原文件。仍在来源中的对话即使在MemoDock中删除过，也可能重新收录。"))
+					})
+					if ui.Button(tr("重扫此来源")).Small().Outline().Disabled(busy).Clicked() {
+						m.syncAdminSource(id, true)
+					}
+				})
 				if h.SuspectedGaps > 0 {
 					adminHint(tr("文件可能还在写入，或记录的序号不连续。已保留原归档，可在写入结束后重试。"))
 				}
 				if len(last.Errors) > 0 {
-					adminHint(last.Errors[0])
+					if useEnglish.Load() {
+						adminHint(tr("有记录未能完整读取，请核对来源文件或稍后重新扫描。"))
+					} else {
+						adminHint(last.Errors[0])
+					}
 				}
 			})
 		})

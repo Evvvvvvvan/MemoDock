@@ -94,7 +94,11 @@ func (s *service) api(w http.ResponseWriter, r *http.Request, route string, body
 		if body["agent"] != nil && body["agent"] != "" && !IsLocalAgent(a) {
 			return nil, bad("不支持的本地Agent标识：" + a)
 		}
-		summary, err := s.syncAgents(a)
+		rescan, valid := body["rescan"].(bool)
+		if body["rescan"] != nil && !valid || rescan && a == "" {
+			return nil, bad("重扫需指定单个来源和布尔值 / Specify one agent and a boolean rescan flag")
+		}
+		summary, err := s.runAgentSync(a, rescan)
 		return M{"summary": summary}, err
 	case "POST /api/import":
 		name, err := url.PathUnescape(r.Header.Get("X-MemoDock-Filename"))

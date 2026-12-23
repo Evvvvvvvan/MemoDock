@@ -48,7 +48,7 @@ func TestCollectMediaBackfill(t *testing.T) {
 	}
 	check := func(want int) {
 		t.Helper()
-		n, _, _, err := s.collectOne("antigravity", path, false)
+		n, _, _, err := s.collectOne("antigravity", path, false, nil)
 		if err != nil || n != want {
 			t.Fatalf("回补次数 %d，期望 %d，错误 %v", n, want, err)
 		}
@@ -109,7 +109,7 @@ func TestCollectMediaMissingTime(t *testing.T) {
 	sync := func(stamp int64) M {
 		t.Helper()
 		writeCollectFixture(t, path, []byte(data), stamp)
-		if n, _, _, err := s.collectOne("antigravity", path, false); err != nil || n != 1 {
+		if n, _, _, err := s.collectOne("antigravity", path, false, nil); err != nil || n != 1 {
 			t.Fatal("无时间戳日志增量同步失败", err)
 		}
 		c, err := s.Conversation(StableID("antigravity", "no-time"))

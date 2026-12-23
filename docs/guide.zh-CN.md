@@ -12,21 +12,21 @@
 
 ## 安装桌面应用
 
-打开[MemoDock 0.0.20](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.20)，按系统选一个文件。下载地址已公开，无需登录GitHub。
+打开[最新正式版](https://github.com/Evvvvvvvan/MemoDock/releases/latest)，按系统选一个文件，无需登录GitHub。开发分支的表格会提前列出目标版本，若还未发布，请以正式发布页为准。
 
-**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.20。以后可以[在应用内升级](#在应用内升级)。
+**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.21。以后可以[在应用内升级](#在应用内升级)。
 
 | 系统 | 免安装 | 其他下载 |
 | --- | --- | --- |
-| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-macos-arm64.dmg) |
-| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64.zip) |
+| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-macos-arm64.dmg) |
+| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64.zip) |
 
 GitHub自动生成的 **Source code** 只包含源码，想直接运行应用，请选上表里的文件。
 
-**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
+**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
 
-- macOS终端用 `shasum -a 256 MemoDock-0.0.20-macos-arm64.zip`
-- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.20-windows-x64.exe).Hash`
+- macOS终端用 `shasum -a 256 MemoDock-0.0.21-macos-arm64.zip`
+- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.21-windows-x64.exe).Hash`
 
 Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即使校验值一致，系统也可能拦截首次启动。请保持安全防护开启。
 
@@ -40,11 +40,15 @@ Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即�
 
 首次启动时，记忆坞会自动读取支持的本地历史。如果只想试样例，避免收录个人对话，可以使用没有个人历史的独立系统账号。单独更改归档目录不会改变读取来源。
 
-在「数据与设置 → 常规」确认版本号是 `0.0.20`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
+在「数据与设置 → 常规」确认版本号是 `0.0.21`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
 
 桌面端默认跟随系统首选语言，也可以指定简体中文或英文，重启后生效。程序位置有变动时，请核对[Stdio客户端配置](mcp.md)里的启动路径。
 
 ### 在应用内升级
+
+**先看有什么变化。** 从0.0.21起，「数据与设置 → 常规 → 软件更新」里常驻「更新日志」。选左边的版本查看使用步骤和限制。断网也能查看，语言跟随桌面设置。点「检查更新」发现新版时，说明和下载大小会直接出现在按钮下方。若发布说明暂不可用，可点「发布页」核对，检查本身不会安装。
+
+**升级成功后**，新版首次打开会展示本次变化。点「知道了」或按Esc即可回到原页面。同一版本重启不再提示。全新安装可从「更新日志」主动查看。0.0.20及更早的程序在升级前可通过[GitHub发布页](https://github.com/Evvvvvvvan/MemoDock/releases)查看说明。
 
 **Mac旧版提示「更新失败」时，先看应用从哪里打开。** 在程序坞里右键点MemoDock，选择「选项 → 在访达中显示」。如果它还在磁盘映像里，先退出，把MemoDock拖到「应用程序」，推出映像，再从「应用程序」打开并检查更新。只读位置可以查版本，无法原地替换程序。
 
@@ -100,6 +104,13 @@ Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即�
 
 打开「本地同步」，点工具名可以查看采集目录和最近一次检查结果。来源开关控制后台同步和「同步已启用来源」。即使关了开关，点该行的「同步」仍会单独读取一次。同步只读源文件，按修改时间和扫描缓存跳过没变的记录。
 
+**怀疑少了几段对话时，先展开工具名。** 一份数据库可以包含很多段对话，一段对话也可能有多份分卷。比如原工具有8条可识别对话，其中7条在本机，另有2条原文件已移走但记忆坞保留了正文。此时「已收录」显示9条，展开后仍能看出有1条可补录。
+
+- 「本机文件」是现在能找到的候选文件数。「本轮未变化」是上一次检查时无需重读的文件数。
+- 「可识别」统计上次扫描有可读内容、按来源和会话ID去重后的会话。「已收录」统计本机该来源的全部对话，包括保留的历史。展开后还能看到两者有多少条相符。
+- 缺少原文件、索引残留、没有可读正文、子任务、合并的分卷、重复会话和解析异常分开显示。这些数字不能直接相加推算漏导数。仅有索引时无法恢复正文，请先在原工具中确认文件仍在。
+- 原文件补齐或写入结束后，点「重扫此来源」可跳过时间戳缓存重新读取。它不改源文件，也不删除本机历史。只在记忆坞中删除过、原工具中仍保留的对话可能重新出现。
+
 | 来源 | macOS默认位置 | 读取内容 |
 | --- | --- | --- |
 | Antigravity | `~/.gemini/antigravity/brain/`、`antigravity-cli/brain/`、`antigravity-ide/brain/` | 会话下的 `.system_generated/logs/`。用 `transcript_full.jsonl` 补全 `transcript.jsonl`，也能单独读完整日志。 |
@@ -132,9 +143,13 @@ Grok Bot支持两种结构。一种用 `id`、`title`、`messages[{role,content}
 
 把文件拖到「导入到记忆坞」页面，或在页面里选择文件。ZIP和JSON会直接导入，Markdown和纯文本可以先预览再确认。
 
+**大型ChatGPT导出请保留原始ZIP。** 在桌面端直接选择它，即使压缩包超过200 MiB也不需要先解压。`conversations-000.json`、`conversations-001.json`等分片会按编号一起读入，并共享包内附件。程序先校验所有对话分片的JSON和压缩校验和。若某一片损坏，请重新下载或导出。按相同会话ID再次导入会更新已有对话。
+
+ZIP内的对话JSON解压后合计最多4 GiB，每条对话、每个附件、单独选择的JSON各限200 MiB。总量过大时按分片分包，保留对应的附件和目录结构。单个文件超限时请先拆分该内容。普通HTTP导入的请求体仍限200 MiB，不能通过接口指定本机路径。
+
 | 来源 | 可以导入的文件 |
 | --- | --- |
-| ChatGPT | 导出的ZIP或 `conversations.json`。读取当前分支，ZIP中的图片可通过 `image_asset_pointer` 关联。 |
+| ChatGPT | 原始ZIP或单独的 `conversations.json`。读取当前分支，按图片指针和附件元数据关联ZIP内的原件。 |
 | Claude | 导出的ZIP或JSON。读取对话、可用的附件和单独记录的 `thinking` 块。 |
 | DeepSeek | 导出的ZIP或JSON。读取当前分支，区分 `THINK` 和 `RESPONSE` 片段。 |
 | Gemini | Google Takeout里的Gemini应用活动JSON，或含这份JSON的ZIP。能识别中英文活动前缀，处理表格和代码块。 |
@@ -143,7 +158,9 @@ Grok Bot支持两种结构。一种用 `id`、`title`、`messages[{role,content}
 
 ## 浏览器扩展
 
-下载[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-browser-extension.zip)，解压到准备长期保留的文件夹，确认里面有 `manifest.json`。Chrome和Edge需为116或更高版本。扩展跟随浏览器语言，支持英文和简体中文。对话原文和导出的内容保持原样。
+**Gemini会话标题相同怎么办？** 先把桌面端升级到0.0.21或更高版本，再将扩展更新到1.2.7或更高版本，刷新已打开的Gemini网页。逐一打开有问题的会话，等标题和正文加载完成后同步。扩展会优先匹配当前会话链接。旧标题与扩展上次成功同步的记录一致时才能自动纠正。手动改过的标题会保留。若扩展缓存已清除、换过浏览器或无法核对旧名，可在桌面端打开原文后手动重命名。
+
+下载[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-browser-extension.zip)，解压到准备长期保留的文件夹，确认里面有 `manifest.json`。Chrome和Edge需为116或更高版本。扩展跟随浏览器语言，支持英文和简体中文。对话原文和导出的内容保持原样。
 
 如果你想从源码构建，可以在仓库根目录用Node.js 24运行以下命令。
 
@@ -178,6 +195,12 @@ npm run build:extension
 正文、思考过程和图片能否收录取决于网页实际提供的内容和页面结构。桌面端断开时，扩展可以把待同步的内容暂存在浏览器里。各站点、图片域名和本地服务的权限范围见[扩展清单生成脚本](../packages/extension/build.mjs)。
 
 ## 搜索对话和附件
+
+在对话列表点「筛选 → 来源归档状态」，选择「全部」「已归档」「未归档」或「状态未知」。这些选项指原工具中的状态，可以和来源、关键词、收藏、时间、标签一起用。原工具归档或取消归档后，再同步即可。来源和会话ID不变时，文件移动不会生成新副本。
+
+Codex会对照活动目录、归档目录及可匹配的本机线程索引。Hermes、ZCode、Cursor、OpenCode等读取可确认的归档标记或时间。没有明确标记的记录会留在「状态未知」，包括只有转录文件的Antigravity、普通Claude Code与Pi会话，以及只知道经过压缩的oh-my-pi日志。文件很旧、已压缩、未收藏都不能说明它被归档了。
+
+本机接口的 `GET /api/conversations` 和 `GET /api/search` 支持可选 `sourceArchive=all|archived|active|unknown`，结果用 `sourceArchive` 表示状态。`GET /api/agents/status` 与已扫描的同步结果返回 `recognizedSessions`、`matchedSessions`、`scanCheckedAt` 和 `uncollectedReasons`。单独重扫使用 `POST /api/sync/agents` 和 `{"agent":"codex","rescan":true}`，省略 `rescan` 仍执行增量同步。
 
 在中间栏上下滚动就能浏览所有匹配的对话。滚动列表时，右边正在读的对话会保持打开。「附件」也可以一直往下滚，拖动滚动条就能跳到更远的位置。点「多选 → 全选结果」会选中当前筛选下的所有对话，包括屏幕外的记录。删除前请核对已选数量。
 
@@ -313,7 +336,7 @@ macOS版会在 `/Applications` 下的ChatGPT或Codex应用中找兼容的可执�
 **桌面草稿和网页草稿**
 
 - **Grok Bot** 需要登录并设置默认机器人。点「填入Grok Bot」，通过[官方链接](https://docs.grok.com/grok-bot/deep-links)把最多1,000字符交给客户端。已有草稿时请自行处理。内容过长可以点「编辑短稿」。要切换到网站，先选「Grok网页」，再单独确认填入。
-- **网页AI** 请在默认浏览器[安装并配对扩展](#浏览器扩展)。扩展需要单独更新，本页提供的是1.2.6版。点「填入网页」，让新标签保留在前台。扩展会等输入框就绪，再核对草稿是否完整保留。网站要求登录、验证身份或限制访问时，先在网站上处理。没收到确认时请先检查是否已有草稿，避免重复粘贴。
+- **网页AI** 请在默认浏览器[安装并配对扩展](#浏览器扩展)。扩展需要单独更新，本页提供的是1.2.7版。点「填入网页」，让新标签保留在前台。扩展会等输入框就绪，再核对草稿是否完整保留。网站要求登录、验证身份或限制访问时，先在网站上处理。没收到确认时请先检查是否已有草稿，避免重复粘贴。
 
 这两种操作只填入一份待发送的草稿。客户端或网站在填入时就能读取内容，发送前请再核对一次。云端不会因此新增一段逐轮历史。
 

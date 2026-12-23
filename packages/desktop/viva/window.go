@@ -98,7 +98,7 @@ func (m *model) menu() []app.MenuItem {
 }
 
 func (m *model) page() {
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == "windows" && !m.changelog.open {
 		m.windowsShortcuts()
 	}
 	ui.Row().Fill().Children(func() {
@@ -154,6 +154,7 @@ func (m *model) page() {
 			})
 		})
 	}
+	m.releaseDialog()
 	m.rememberLayout()
 }
 
@@ -350,7 +351,7 @@ func (m *model) sidebar() {
 		}
 		ui.Scroll().Grow(1).FillWidth().Gap(2).Scrollbars().Children(func() {
 			browsing := m.pane == ""
-			m.nav("tray.full", tr("全部对话"), m.stats.TotalConversations, browsing && m.filter == "" && m.manage.tag == "" && !m.starred, func() { m.choose("", false) })
+			m.nav("tray.full", tr("全部对话"), m.stats.TotalConversations, browsing && m.filter == "" && m.manage.tag == "" && m.manage.sourceArchive == "" && !m.starred, func() { m.choose("", false) })
 			m.nav("square.and.arrow.down", tr("导入到记忆坞"), -1, m.pane == "import", func() { m.openView("import", "") })
 			m.nav("star", tr("我的收藏"), m.stats.StarredCount, browsing && m.starred, func() { m.choose("", true) })
 			m.nav("paperclip", tr("附件"), m.stats.TotalAttachments, m.pane == "attachments", func() { m.openView("attachments", "") })
@@ -519,7 +520,7 @@ func localStamp(value string, now time.Time, withTime bool) string {
 
 func (m *model) emptyLibrary() bool {
 	return m.stats.TotalConversations == 0 && m.total == 0 && len(m.rows) == 0 && m.reader.ID == "" &&
-		m.query == "" && m.filter == "" && m.manage.tag == "" && m.manage.timeRange == "" && !m.starred
+		m.query == "" && m.filter == "" && m.manage.tag == "" && m.manage.timeRange == "" && m.manage.sourceArchive == "" && !m.starred
 }
 
 func (r summary) searchSnippet() string {
@@ -632,6 +633,9 @@ func (m *model) list() {
 						}
 					})
 					ui.Row().FillWidth().Height(21).PadLeft(25).Gap(4).Items(ui.Center).Children(func() {
+						if r.SourceArchive == "archived" {
+							ui.Text(tr("来源已归档")).FontSize(11).Color(t.Info).Shrink(0)
+						}
 						ui.Text(m.listPreview(r, title)).Width(0).Grow(1).FontSize(12).Muted().Ellipsis().EllipsisTooltip(true)
 						m.rowStar(r, row.State().Hovered || row.State().FocusVisible)
 					})

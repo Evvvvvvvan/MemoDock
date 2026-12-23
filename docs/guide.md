@@ -12,21 +12,21 @@
 
 ## Install the desktop app
 
-Open [MemoDock 0.0.20](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.20) and choose one file for your system. Downloads are public. You don’t need a GitHub account.
+Open the [latest release](https://github.com/Evvvvvvvan/MemoDock/releases/latest) and choose one file for your system. You don’t need a GitHub account. The table on a development branch can list an upcoming version before the files are available.
 
-**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.20 once. For future releases, [update from settings](#update-memodock).
+**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.21 once. For future releases, [update from settings](#update-memodock).
 
 | System | Run without an installer | Other downloads |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-macos-arm64.dmg) |
-| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64.zip) |
+| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-macos-arm64.dmg) |
+| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64.zip) |
 
 Skip GitHub’s **Source code** archives. They contain source files for developers.
 
-**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
+**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
 
-- macOS Terminal — `shasum -a 256 MemoDock-0.0.20-macos-arm64.zip`
-- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.20-windows-x64.exe).Hash`
+- macOS Terminal — `shasum -a 256 MemoDock-0.0.21-macos-arm64.zip`
+- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.21-windows-x64.exe).Hash`
 
 The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch, even if the checksum matches. Leave its protections enabled.
 
@@ -40,11 +40,15 @@ If macOS only warns that it cannot verify the developer, check the source and SH
 
 On first launch MemoDock reads supported local histories automatically. To try the sample without collecting personal chats, use a separate OS account with no personal histories. Changing the archive location alone still leaves the source folders in scope.
 
-Check **Settings &amp; data → General** for `0.0.20` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
+Check **Settings &amp; data → General** for `0.0.21` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
 
 The app follows your system language. Select English or Simplified Chinese and restart MemoDock to override it. If the executable moved, check the path in any [Stdio client configuration](mcp.md).
 
 ### Update MemoDock
+
+**See what changes before you install.** From 0.0.21 onward, open **Settings &amp; data → General → Software update → Changelog** and select any version. Instructions and limits are available offline in your desktop language. **Check for updates** shows a newer release’s changes and download size on the same page. If a preview is unavailable, use **Release page**. Checking alone installs nothing.
+
+**After a successful upgrade**, the app shows what changed once. Choose **Got it** or press Escape to return to your work. A clean install leaves the window closed. On 0.0.20 and earlier, read the [GitHub releases](https://github.com/Evvvvvvvan/MemoDock/releases) before updating.
 
 **“Update failed” on an older Mac version?** First check which copy you opened. In the Dock, right-click MemoDock and choose **Options → Show in Finder**. If it’s on a disk image, quit MemoDock, drag the app to Applications, eject the image and reopen MemoDock from Applications. A read-only copy can check for updates but can’t replace itself.
 
@@ -63,7 +67,7 @@ If you return to 0.0.2, you may see only a general rollback notice. For updates 
 
 Keep each upgrade’s `.db` file and matching `.files` folder together. The folder contains saved attachments and settings. Unsaved edits and files missing from the archive are outside the backup.
 
-If GitHub limits access, try again later or use **Release notes** to download the package manually. MemoDock updates its own desktop app. Your external clients and command-line tools have separate updates.
+If GitHub limits access, try again later or use **Release page** to download the package manually. MemoDock updates its own desktop app. Your external clients and command-line tools have separate updates.
 
 ### Uninstall or go back to an earlier build
 
@@ -100,6 +104,13 @@ The desktop app starts with automatic sync enabled for local sources. The defaul
 
 In local sync, select a tool name to inspect its paths and last check. A source switch controls scheduled sync and the batch sync button. The individual sync button still runs that source once. Sync reads existing files and uses modification times and a scan cache to skip unchanged work.
 
+**If chats seem to be missing, expand the app name first.** One database can hold many chats. One chat can span several files. For example, an app might have eight identifiable chats and seven of those saved locally. If MemoDock also kept two older chats whose files moved away, **Saved** shows nine. The expanded row still shows one chat to recover.
+
+- **Local files** counts candidate files present now. **Unchanged** counts files that did not need another read at the last scan.
+- **Identified** counts distinct readable chats by source and conversation ID at the last scan. **Saved** includes all history kept locally for that source. Expand the row to see how many identified chats are saved.
+- Missing files, stale index entries, empty logs, subtasks, joined parts, duplicates and read errors appear separately. Adding these numbers will not give you a missing chat count. An index entry alone cannot recover the messages. Check the original app for the file.
+- Once the file is available or the app has finished writing it, choose **Rescan source**. This bypasses the timestamp cache for that app and keeps your local history and the originals intact. Chats you deleted in MemoDock may return if the original files remain.
+
 | Source | Default location on macOS | What to look for |
 | --- | --- | --- |
 | Antigravity | `~/.gemini/antigravity/brain/`, `antigravity-cli/brain/`, `antigravity-ide/brain/` | Session logs in `.system_generated/logs/`. MemoDock uses `transcript_full.jsonl` to supplement `transcript.jsonl` or on its own. |
@@ -132,9 +143,13 @@ Grok Bot accepts `id`, `title`, `messages[{role,content}]` or `conversationId`, 
 
 Drop a file on the import page or select it there. ZIP and JSON archives import immediately. Markdown and plain text open in a preview first.
 
+**Keep the original ZIP for large ChatGPT exports.** Select it in the desktop app even when it exceeds 200 MiB. MemoDock reads `conversations-000.json`, `conversations-001.json` and other numbered parts in order and looks up attachments across the ZIP. It checks the JSON and ZIP checksums of all conversation parts before saving chats. If a part is damaged, download or export again. Reimporting the same chat ID updates its existing copy.
+
+The conversation JSON in one ZIP can total up to 4 GiB uncompressed. Each chat, each attachment and a standalone JSON file can be up to 200 MiB. For a larger total, split the ZIP by part and keep the matching attachments and folders with each part. Split oversized individual items before importing. HTTP uploads retain the 200 MiB request limit and cannot supply a local path.
+
 | Source | Input |
 | --- | --- |
-| ChatGPT | Export ZIP or `conversations.json`. The importer follows the active branch and can resolve bundled images from the ZIP. |
+| ChatGPT | Original ZIP or `conversations.json`. MemoDock follows the active branch and uses image pointers and attachment metadata to find the original files in the ZIP. |
 | Claude | Export ZIP or JSON with messages, available attachments and separate `thinking` blocks. |
 | DeepSeek | ZIP or JSON. The importer follows the active branch and separates `THINK` from `RESPONSE`. |
 | Gemini | Google Takeout activity in JSON or a ZIP containing it. The importer recognizes English and Chinese activity prefixes. |
@@ -143,7 +158,9 @@ Drop a file on the import page or select it there. ZIP and JSON archives import 
 
 ## Browser extension
 
-Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
+**Several Gemini chats have the same title?** Update the desktop to 0.0.21 or later first, then update the extension to 1.2.7 or later. Refresh any open Gemini tabs. Open each affected chat, wait for its title and messages to load, then sync. The extension matches the current chat link. MemoDock corrects an old name only when it matches the last title the extension successfully synced. Desktop renames stay in place. If you changed browsers or cleared the extension cache, you can rename the chat manually on the desktop.
+
+Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
 
 To build the extension from source instead, run the following commands from the repository root with Node.js 24.
 
@@ -178,6 +195,12 @@ npm run build:extension
 Available text, reasoning sections and images depend on the page and its layout. The extension can queue captures locally while disconnected. Its [manifest builder](../packages/extension/build.mjs) lists the exact site, image host and loopback permissions.
 
 ## Search and attachments
+
+Choose **Filter → Source archive** in the chat list and select **All**, **Archived**, **Not archived** or **Unknown**. This describes the original app. Combine it with the app, keywords, stars, dates or tags. Sync after archiving or unarchiving a chat there. Moving a file keeps one copy when the source and chat ID stay the same.
+
+For Codex, MemoDock checks the active and archived folders and matching local thread index entries. For Hermes, ZCode, Cursor and OpenCode, it uses explicit archive flags or timestamps when present. Chats without a reliable signal stay under **Unknown**, including transcript-only Antigravity records, ordinary Claude Code and Pi sessions and compressed oh-my-pi logs without a flag. Age, compression and stars do not establish archive status.
+
+The local `GET /api/conversations` and `GET /api/search` endpoints accept an optional `sourceArchive=all|archived|active|unknown` filter and return `sourceArchive` on each chat. `GET /api/agents/status` and scanned sync results include `recognizedSessions`, `matchedSessions`, `scanCheckedAt` and `uncollectedReasons`. To rescan one source, send `{"agent":"codex","rescan":true}` to `POST /api/sync/agents`. Omitting `rescan` keeps incremental sync.
 
 Scroll the middle column to browse every matching chat, or open **Attachments** and scroll through all the files. You can drag either scrollbar to jump further. Scrolling past the selected chat leaves it open in the reader. In **Select** mode, **Select all** includes matches outside the visible area. Check the count before deleting anything.
 
@@ -309,7 +332,7 @@ If 0.0.9 saved several chats from the same project in the wrong WorkBuddy folder
 **Desktop and web drafts**
 
 - **Grok Bot** requires sign-in and a primary Bot. Choose **Fill Grok Bot** to pass up to 1,000 characters to the app through its [official deep link](https://docs.grok.com/grok-bot/deep-links). Check for an existing draft first. Use **Shorten draft** for longer chats. To use the website instead, select **Grok web** and confirm the fill there.
-- **Web apps** require the [paired extension](#browser-extension) in your default browser. Update the extension separately. The download above includes version 1.2.6. Click **Fill web chat** and keep the new tab active. The extension waits for an empty composer and checks that the complete draft stays in place. Complete any sign-in or verification on the site. If confirmation fails, check for a draft before trying again.
+- **Web apps** require the [paired extension](#browser-extension) in your default browser. Update the extension separately. The download above includes version 1.2.7. Click **Fill web chat** and keep the new tab active. The extension waits for an empty composer and checks that the complete draft stays in place. Complete any sign-in or verification on the site. If confirmation fails, check for a draft before trying again.
 
 Both routes prepare a single unsent draft. The app or site can read the text as soon as it arrives. Review it before sending. This does not recreate individual turns in your online history.
 

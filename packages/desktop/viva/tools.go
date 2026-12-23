@@ -203,6 +203,7 @@ func (m *model) importPage() {
 					m.pickFile(tr("导入对话或文档"), m.importFile)
 				}
 			})
+			adminHint(tr("大型ChatGPT导出请直接选原始ZIP，编号分片会一起导入。ZIP内对话JSON解压后合计最多4 GiB，单条对话、单个附件或单独选择的JSON最多200 MiB，超限请拆分。"))
 			if s := m.imported; s != nil {
 				ui.Column().FillWidth().Gap(8).PadX(16).PadY(12).Border(1, t.Border).Radius(10).Children(func() {
 					adminLine(func() {
@@ -278,6 +279,16 @@ func (m *model) importFromFile(path, agent string) {
 	}
 	name, format := filepath.Base(path), m.format
 	m.importing, m.filename, m.imported = true, name, nil
+	if agent == "" && strings.EqualFold(filepath.Ext(name), ".zip") {
+		m.backend("importLocalZip", []any{path, format}, nil, func(raw json.RawMessage, err error) {
+			var summary importSummary
+			if err == nil {
+				err = json.Unmarshal(raw, &summary)
+			}
+			m.finishImport(summary, err)
+		})
+		return
+	}
 	go func() {
 		fail := func(err error) { m.post(func() { m.importing = false; m.fail(err) }) }
 		f, err := os.Open(path)
@@ -337,7 +348,11 @@ func (m *model) importFromFile(path, agent string) {
 					}
 				})
 			})
-		case ".zip", ".json":
+		case ".json":
+			if info.Size() > 200<<20 {
+				fail(errors.New(tr("单独的JSON超过200 MiB，请改选原始ZIP或拆分文件。")))
+				return
+			}
 			m.upload(archiveFile{io.LimitReader(f, info.Size()), url.PathEscape(name), format, info.Size()})
 		default:
 			fail(errors.New(tr("请选择ZIP、JSON、Pi或oh-my-pi的JSONL、MD或TXT文件")))
@@ -354,25 +369,49 @@ func (m *model) upload(file archiveFile) {
 		defer res.Body.Close()
 		err = json.NewDecoder(res.Body).Decode(&data)
 	}
-	m.post(func() {
-		m.importing = false
-		if err != nil {
-			m.fail(err)
+	m.post(func() { m.finishImport(data.Summary, err) })
+}
+
+func (m *model) finishImport(summary importSummary, err error) {
+	m.importing = false
+	if err != nil {
+		m.fail(err)
+		return
+	}
+	for i, msg := range summary.Errors {
+		summary.Errors[i] = importProblem(msg)
+	}
+	if m.doc.Text != "" {
+		if len(summary.Errors) > 0 && summary.Imported+summary.Updated == 0 {
+			m.notice(summary.Errors[0])
 			return
 		}
-		if m.doc.Text != "" {
-			if len(data.Summary.Errors) > 0 && data.Summary.Imported+data.Summary.Updated == 0 {
-				m.notice(data.Summary.Errors[0])
-				return
-			}
-			data.Summary.DetectedFormat = m.doc.Format
-			data.Summary.existingID = m.doc.ConversationID
-			m.doc = documentPreview{}
-		}
-		m.imported = &data.Summary
-		m.notice(fmt.Sprintf(tr("导入完成 · 新增%d条，更新%d条"), m.imported.Imported, m.imported.Updated))
-		m.refreshSoon()
-	})
+		summary.DetectedFormat = m.doc.Format
+		summary.existingID = m.doc.ConversationID
+		m.doc = documentPreview{}
+	}
+	m.imported = &summary
+	if len(summary.Errors) > 0 {
+		m.notice(fmt.Sprintf(tr("导入结果中有 %d 项需要检查"), len(summary.Errors)))
+	} else {
+		m.notice(fmt.Sprintf(tr("导入完成 · 新增%d条，更新%d条"), summary.Imported, summary.Updated))
+	}
+	m.refreshSoon()
+}
+
+func importProblem(msg string) string {
+	if !useEnglish.Load() {
+		return msg
+	}
+	for _, label := range []string{
+		"ZIP 解压失败", "JSON 解析失败", "单个附件超过 200 MiB", "附件内容与归档摘要不一致",
+		"ZIP 压缩包内未找到可识别的 JSON 数据文件", "ZIP 内对话 JSON 解压后合计超过 4 GiB，请分包导入",
+		"对话分片必须是 JSON 数组", "对话分片编号无效", "不支持的 JSON 根结构，请确认导出文件来源",
+		"单条对话超过 200 MiB，请拆分后导入", "JSON 结束后存在额外内容",
+	} {
+		msg = strings.ReplaceAll(msg, label, tr(label))
+	}
+	return strings.ReplaceAll(msg, "：", ": ")
 }
 
 func (m *model) commandSearch(previousID string) {

@@ -90,7 +90,7 @@ function createManifest() {
     default_locale: 'zh_CN',
     name: '__MSG_extensionName__',
     short_name: 'MemoDock',
-    version: '1.2.6',
+    version: '1.2.7',
     description: '__MSG_extensionDescription__',
     minimum_chrome_version: '116',
     icons: {

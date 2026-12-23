@@ -2,16 +2,78 @@
 import argparse
 import base64
 import http.client
+import io
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import time
+import zipfile
 from urllib.parse import urlencode
 
 
-def verify_handoff(port, seed=True):
+def verify_source_history(request, home):
+    # 使用正在运行的安装包，检查编号分片、同名文件移回原路径和强制复查后的真实查询结果。
+    bundle = io.BytesIO()
+    with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as export:
+        export.writestr("profile.json", "{}")
+        for i in reversed(range(11)):
+            message = {"author": {"role": "user"}, "content": {"parts": [f"Field notes {i}"]},
+                       "metadata": {"attachments": [{"id": f"file_{i}", "name": f"map-{i}.txt"}]}}
+            chat = {"id": f"export-{i}", "current_node": "n", "mapping": {"n": {"message": message}}}
+            export.writestr(f"chat/conversations-{i:03d}.json", json.dumps([chat]))
+            export.writestr(f"files/file-{i}-map.txt", f"bytes for map {i}")
+    for key in ("imported", "updated"):
+        summary = request("import", body=bundle.getvalue())["summary"]
+        if summary[key] != 11 or summary["errors"]:
+            raise RuntimeError(f"Numbered ChatGPT export {key} check failed")
+    imported = request("search", {"platform": "chatgpt", "sourceArchive": "unknown", "q": "Field notes"})
+    if imported["total"] != 11:
+        raise RuntimeError("Incomplete ChatGPT import or unexpected archive status")
+    for row in imported["items"]:
+        chat = request("conversations/" + row["id"])["conversation"]
+        attachment, = chat["messages"][0]["attachments"]
+        num = row["externalId"].split("-")[-1]
+        if request("attachments/" + attachment["id"], binary=True) != f"bytes for map {num}".encode():
+            raise RuntimeError("ChatGPT export attachment mismatch")
+
+    active, archived = [home / ".codex" / name for name in ("sessions", "archived_sessions")]
+    for directory in (active, archived):
+        directory.mkdir(parents=True, exist_ok=True)
+    for name in "abc":
+        header = {"type": "session_meta", "payload": {"id": name}}
+        message = {"type": "response_item", "payload": {"type": "message", "role": "user",
+                   "content": [{"type": "input_text", "text": "Expedition " + name}]}}
+        file = (archived if name == "b" else active) / (name + ".jsonl")
+        file.write_text(json.dumps(header) + "\n" + json.dumps(message) + "\n", encoding="utf-8")
+
+    def check(expected, rescan=False):
+        body = {"agent": "codex"}
+        if rescan:
+            body["rescan"] = True
+        request("sync/agents", body=json.dumps(body).encode())
+        row = next(r for r in request("agents/status")["agents"] if r["agent"] == "codex")
+        if (row["detectedFiles"], row["recognizedSessions"], row["matchedSessions"], row["syncedConversations"]) != (3, 3, 3, 3):
+            raise RuntimeError("Source scan and saved chat counts disagree")
+        selected, = request("conversations", {"platform": "codex", "sourceArchive": "archived", "q": "Expedition"})["items"]
+        if selected["externalId"] != expected or request("search", {"platform": "codex", "sourceArchive": "active"})["total"] != 2:
+            raise RuntimeError("Archive filter disagrees with source")
+        return selected["id"]
+
+    original = check("b")
+    (active / "a.jsonl").rename(archived / "a.jsonl")
+    (archived / "b.jsonl").rename(active / "b.jsonl")
+    if check("a") != check("a", True):
+        raise RuntimeError("Rescan changed the stable conversation ID")
+    (archived / "a.jsonl").rename(active / "a.jsonl")
+    (active / "b.jsonl").rename(archived / "b.jsonl")
+    if check("b") != original:
+        raise RuntimeError("Chat lost its identity after returning to its original folder")
+    print("11 ChatGPT shards, 11 attachments, reimport and Codex archive, unarchive, rescan OK")
+
+
+def verify_handoff(port, seed=True, home=None):
     # 在刚启动的临时实例里跑通归档、搜索、原文和续聊，避免只测到独立的测试程序。
     def request(path, params=None, body=None, binary=False):
         if params:
@@ -60,6 +122,8 @@ def verify_handoff(port, seed=True):
             or not 0 <= draft.find(source[2]["content"]) < draft.find(source[3]["content"])):
         raise RuntimeError("Draft selection, order or goal changed")
     action = "import and reuse" if seed else "retained without reimport"
+    if home is not None:
+        verify_source_history(request, home)
     print(f"Atlas OK, {action}, search, source #3, attachment bytes, selected draft #3-4")
     return chat, file["filename"], [m["content"] for m in source]
 
@@ -193,11 +257,12 @@ def verify(executable, launch, standalone=False, open_folder=False):
                         script = Path(__file__).with_name("check-open-folder.ps1").resolve()
                         subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-File", script,
                                         "-Handle", str(hwnd), "-ProcessId", str(app.pid), "-Directory", data,
-                                        "-SettingsLabel", "数据与设置", "-OpenLabel", "打开目录"], check=True, timeout=60)
+                                        "-SettingsLabel", "数据与设置", "-OpenLabel", "打开目录",
+                                        "-ChangelogLabel", "更新日志", "-DoneLabel", "完成"], check=True, timeout=60)
                         if wait_for_main_window(app, 5) != hwnd:
                             raise RuntimeError("Opening the data folder replaced the desktop window")
                         print("The same window responded after opening the data folder")
-                atlas = verify_handoff(info["port"])
+                atlas = verify_handoff(info["port"], home=home)
                 verify_mcp(executable, home, env, info["port"], *atlas)
                 second = subprocess.run([executable], cwd=home, env=env, timeout=10, check=True)
                 time.sleep(3)

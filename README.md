@@ -19,14 +19,15 @@ I built **MemoDock** to keep my chats on my computer. I can [take a few messages
 </p>
 
 <p align="center">
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="Download macOS ZIP, 6.6 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="Download Windows installer, 7.7 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="Download Chrome and Edge extension, 0.33 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="Download macOS ZIP, 6.6 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="Download Windows installer, 7.7 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="Download Chrome and Edge extension, 0.33 MiB"></a>
   <a href="https://docs.qq.com/doc/DUFpJcFBHdWNkVm9G" title="Join the MemoDock WeChat group. View the QR code in Tencent Docs."><img src="docs/readme/wechat-en.svg" width="156" height="46" alt="Join the MemoDock WeChat group. View the QR code in Tencent Docs."></a>
 </p>
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
   <a href="#supported-platforms">Platforms</a> ·
   <a href="#under-the-hood">Tech</a> ·
   <a href="docs/guide.md">Guide</a> ·
@@ -130,6 +131,10 @@ Can’t remember which AI you asked? Search for a few words you remember. If all
 
 Drop a ChatGPT, Claude or DeepSeek export or Google Takeout’s Gemini activity into **Import to MemoDock**. Bring Markdown and plain text notes along, too. [Supported files](docs/guide.md#import-files)
 
+If a ChatGPT export exceeds 200 MiB or contains numbered JSON files, choose the original ZIP. The desktop reads the parts in order and saves the attachments they reference. [Limits and troubleshooting](docs/guide.md#import-files)
+
+Use **Filter → Source archive** to find chats you archived in the original app. If the list looks incomplete, expand the app in **Local sync** to see which records MemoDock could read and why others were skipped. You can [rescan that app](docs/guide.md#local-sources) on its own.
+
 The desktop app syncs changes from supported local tools. Pair the Chrome or Edge extension and open a web conversation to save the messages it can read on that page.
 
 <details>
@@ -153,13 +158,15 @@ I like seeing AI companies compete. I can use whichever tool works best today an
 
 ## Quick start
 
-| Platform | Download v0.0.20 | Other options |
-| --- | --- | --- |
-| macOS 14+ · Apple silicon | [App ZIP · 6.6 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-macos-arm64.dmg) |
-| Windows x64 | [Installer · 7.7 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64-setup.exe) | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64.zip) |
-| Chrome or Edge 116+ | [Browser extension](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-browser-extension.zip) | [Install and pair](docs/guide.md#browser-extension) |
+[Latest release](https://github.com/Evvvvvvvan/MemoDock/releases/latest) · [Changes and instructions by version](CHANGELOG.md). On development branches, the table may list a version that has not shipped yet.
 
-Sizes refer to downloads. The Mac app has an ad hoc signature and no Apple notarization. Windows executables are unsigned. [Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/SHA256SUMS.txt) before opening it.
+| Platform | Download v0.0.21 | Other options |
+| --- | --- | --- |
+| macOS 14+ · Apple silicon | [App ZIP · 6.6 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-macos-arm64.dmg) |
+| Windows x64 | [Installer · 7.7 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64-setup.exe) | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64.zip) |
+| Chrome or Edge 116+ | [Browser extension](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-browser-extension.zip) | [Install and pair](docs/guide.md#browser-extension) |
+
+Sizes refer to downloads. The Mac app has an ad hoc signature and no Apple notarization. Windows executables are unsigned. [Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/SHA256SUMS.txt) before opening it.
 
 1. **Launch the desktop app.** On a Mac, drag MemoDock into Applications first and launch it there. [Trouble updating?](docs/guide.md#update-memodock) MemoDock syncs supported local histories on first launch. Adjust individual sources under **Local sync**. To try only the samples, use a separate computer account with no personal history.
 2. **Pair the extension if you use web chats.** Unzip the extension, enable developer mode in your browser’s extension manager and choose **Load unpacked**. Enter the six-digit code from the app’s pairing settings in the extension side panel. The extension saves the visible conversation when a reply finishes.

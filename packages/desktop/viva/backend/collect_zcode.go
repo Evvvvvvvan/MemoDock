@@ -38,7 +38,11 @@ func collectZCodeParts(db *Store) ([]*collectChat, error) {
 	if parts["time_created"] {
 		order += "p.time_created,"
 	}
-	rows, err := db.Query(`SELECT s.id AS sid,s.title,s.directory,s.time_created AS created,s.time_updated AS updated,
+	archive := ""
+	if sessions["time_archived"] {
+		archive = "s.time_archived,"
+	}
+	rows, err := db.Query(`SELECT ` + archive + `s.id AS sid,s.title,s.directory,s.time_created AS created,s.time_updated AS updated,
 		m.id AS mid,m.time_created AS stamp,m.data AS message,p.data AS part
 		FROM session s JOIN message m ON m.session_id=s.id
 		JOIN part p ON p.session_id=s.id AND p.message_id=m.id` + where + order + "p.id")
@@ -55,7 +59,7 @@ func collectZCodeParts(db *Store) ([]*collectChat, error) {
 		}
 		if c == nil || c.id != "zcode-"+sid {
 			c = &collectChat{id: "zcode-" + sid, title: str(row["title"]), cwd: str(row["directory"]),
-				first: collectTime(row["created"]), last: collectTime(row["updated"])}
+				first: collectTime(row["created"]), last: collectTime(row["updated"]), archive: archiveMetadata(row)}
 			chats = append(chats, c)
 		}
 		var msg M
@@ -90,27 +94,4 @@ func collectZCodeParts(db *Store) ([]*collectChat, error) {
 			strings.Join(thinking, "\n\n"), collectTime(row["stamp"])))
 	}
 	return chats, nil
-}
-
-// 一个数据库共用一个修改时间。只比较实际会展示的会话和消息字段，避免另一个会话的写入使续聊稿失效。
-func (s *Store) sameZCodeHistory(in M) (bool, error) {
-	id := StableID("zcode", str(in["externalId"]))
-	rows := maps(in["messages"])
-	found, err := s.One(`SELECT id FROM conversations WHERE id=? AND source_path=? AND title=?
-		AND workspace_cwd=? AND model=? AND message_count=?`, id, in["sourcePath"], in["title"], in["workspaceCwd"], in["model"], len(rows))
-	if err != nil || found == nil {
-		return false, err
-	}
-	old, err := s.Query(`SELECT external_id,role,content,thinking,created_at FROM messages WHERE conversation_id=? ORDER BY seq`, id)
-	if err != nil || len(old) != len(rows) {
-		return false, err
-	}
-	for i, row := range rows {
-		prev := old[i]
-		if prev["external_id"] != row["externalId"] || prev["role"] != row["role"] || prev["content"] != row["content"] ||
-			str(prev["thinking"]) != str(row["thinking"]) || row["createdAt"] != nil && prev["created_at"] != row["createdAt"] {
-			return false, nil
-		}
-	}
-	return true, nil
 }

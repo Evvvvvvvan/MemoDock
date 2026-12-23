@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { makeStableId } from './stable-id.js';
+import { readSourceReport, SourceScan, SOURCE_ARCHIVE_SQL } from './source-inventory.js';
 import { workBuddyPreview, workBuddyStaleTitle, workBuddyTitle, workBuddyWrapped } from './workbuddy.js';
 import { RELAY_SCHEMA } from './relay.js';
 import { buildFtsMatchQuery, extractHighlightSnippet, tokenizeForFts } from './tokenizer.js';
@@ -34,6 +35,8 @@ import {
   SearchQuery,
   SearchResultItem,
   StatsSummary,
+  SourceArchive,
+  SourceReport,
   TagCountItem,
   UpdateConversationPatch,
   UpsertConversationInput,
@@ -399,7 +402,7 @@ export class MemoDockStore {
         }
 
         // 先恢复父记录，缺少原对话或快照的引用交由外键过滤。
-        for (const table of ['relay_links', 'relay_marks', 'relay_progress', 'relay_items', 'relay_cursor', 'relay_proposals', 'project_options', 'project_hidden', 'personal_rules']) {
+        for (const table of ['manual_titles', 'relay_links', 'relay_marks', 'relay_progress', 'relay_items', 'relay_cursor', 'relay_proposals', 'project_options', 'project_hidden', 'personal_rules']) {
           if (!existingTables.has(table)) continue;
           const cols = targetDb.prepare(`PRAGMA table_info(${table})`).all().map((col) => String(col.name));
           const insert = targetDb.prepare(
@@ -596,6 +599,10 @@ export class MemoDockStore {
       CREATE INDEX IF NOT EXISTS idx_conv_source_path
         ON conversations(source_path);
 
+      CREATE TABLE IF NOT EXISTS manual_titles (
+        conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE
+      );
+
       CREATE TABLE IF NOT EXISTS messages (
         id TEXT PRIMARY KEY,
         conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
@@ -635,6 +642,18 @@ export class MemoDockStore {
         status TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS source_inventory (
+        agent TEXT NOT NULL,
+        source_path TEXT NOT NULL,
+        conversation_id TEXT NOT NULL,
+        archive_state TEXT NOT NULL,
+        reason TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY(agent, source_path, conversation_id)
+      ) WITHOUT ROWID;
+
+      CREATE INDEX IF NOT EXISTS idx_source_identity
+        ON source_inventory(agent,conversation_id) WHERE reason='';
 
       CREATE TABLE IF NOT EXISTS source_sync_health (
         agent TEXT PRIMARY KEY,
@@ -807,6 +826,27 @@ export class MemoDockStore {
        WHERE platform = ? AND source_path = ? AND workspace_cwd = ''`
     ).run(workspaceCwd, agent, sourcePath);
     return Number(result.changes);
+  }
+
+  public startSourceScan(agent: LocalAgentId, files: string[], rescan: boolean): SourceScan {
+    return new SourceScan(this.db, agent, files, rescan);
+  }
+
+  public sourceReport(agent: LocalAgentId, detectedFiles = 0): SourceReport {
+    return readSourceReport(this.db, agent, detectedFiles);
+  }
+
+  public finishSourceScan(scan: SourceScan, item: AgentSyncItem, suspectedGaps: number): void {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      scan.write(this.db);
+      this.recordSourceHealth(item, suspectedGaps);
+      Object.assign(item, this.sourceReport(item.agent));
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
   }
 
   public recordSourceHealth(item: AgentSyncItem, suspectedGaps: number): void {
@@ -1260,6 +1300,27 @@ export class MemoDockStore {
       this.db.prepare('DELETE FROM attachments WHERE conversation_id = ?').run(id);
       // 在同一事务中核对主键，避免其他进程抢先写入时产生重复索引。
       const replacing = Boolean(existing || this.db.prepare('SELECT 1 FROM conversations WHERE id = ?').get(id));
+      if (input.sourceKind === 'agent_collector' && existingDetail &&
+          ((existingDetail.sourcePath && existingDetail.sourcePath !== input.sourcePath) ||
+            this.db.prepare('SELECT 1 FROM manual_titles WHERE conversation_id=?').get(id))) {
+        title = existingDetail.title;
+      }
+      let moveManualTitle = false;
+      if (input.platform === 'gemini' && input.sourceKind === 'web_dom' && (replacing || prevId)) {
+        // 在写入事务内核对旧名，保护手动改名和从临时编号迁移的标题。
+        const saved = this.db.prepare(
+          `SELECT c.id,c.title,m.conversation_id IS NOT NULL AS manual
+           FROM conversations c LEFT JOIN manual_titles m ON m.conversation_id=c.id
+           WHERE c.id IN (?,?) ORDER BY manual DESC,c.id=? DESC LIMIT 1`
+        ).get(id, prevId, id) as { id: string; title: string; manual: number } | undefined;
+        if (saved) {
+          moveManualTitle = Boolean(saved.manual) && saved.id !== id;
+          const last = typeof input.previousWebTitle === 'string' ? input.previousWebTitle.trim() : '';
+          if (saved.manual || !last || last !== saved.title || !input.title?.trim()) {
+            title = saved.title;
+          }
+        }
+      }
       this.db
         .prepare(
           `INSERT INTO conversations (
@@ -1302,6 +1363,9 @@ export class MemoDockStore {
           input.sourceMtimeMs || 0
         );
 
+      if (moveManualTitle) {
+        this.db.prepare('INSERT OR IGNORE INTO manual_titles(conversation_id) VALUES(?)').run(id);
+      }
       this.db.prepare('DELETE FROM messages WHERE conversation_id = ?').run(id);
 
       const insertMsg = this.db.prepare(
@@ -1362,7 +1426,7 @@ export class MemoDockStore {
 
   public updateConversation(id: string, patch: UpdateConversationPatch): ConversationSummary | null {
     const existing = this.db
-      .prepare('SELECT * FROM conversations WHERE id = ?')
+      .prepare(`SELECT c.*, ${SOURCE_ARCHIVE_SQL} AS source_archive FROM conversations c WHERE c.id = ?`)
       .get(id) as Record<string, unknown> | undefined;
     if (!existing) return null;
 
@@ -1398,6 +1462,9 @@ export class MemoDockStore {
         this.db
           .prepare(`UPDATE conversations SET ${updates.join(', ')} WHERE id = ?`)
           .run(...params, id);
+        if (patch.title !== undefined && (existing.platform === 'gemini' || PLATFORM_META[existing.platform as PlatformId]?.category === 'agent')) {
+          this.db.prepare('INSERT OR IGNORE INTO manual_titles(conversation_id) VALUES(?)').run(id);
+        }
         if (needsFtsRebuild) {
           this.rebuildConversationFts(id);
         }
@@ -1409,7 +1476,7 @@ export class MemoDockStore {
     }
 
     const updated = this.db
-      .prepare('SELECT * FROM conversations WHERE id = ?')
+      .prepare(`SELECT c.*, ${SOURCE_ARCHIVE_SQL} AS source_archive FROM conversations c WHERE c.id = ?`)
       .get(id) as Record<string, unknown> | undefined;
     return updated ? this.mapSummaryRow(updated) : null;
   }
@@ -1432,6 +1499,7 @@ export class MemoDockStore {
       updatedAt: String(row.updated_at),
       syncedAt: String(row.synced_at),
       sourcePath: String(row.source_path || ''),
+      sourceArchive: (row.source_archive ?? 'unknown') as SourceArchive,
     };
   }
 
@@ -1444,6 +1512,10 @@ export class MemoDockStore {
     if (query.platform && query.platform !== 'all') {
       where.push('c.platform = ?');
       params.push(query.platform);
+    }
+    if (query.sourceArchive && query.sourceArchive !== 'all') {
+      where.push(SOURCE_ARCHIVE_SQL + ' = ?');
+      params.push(query.sourceArchive);
     }
     if (query.starred) {
       where.push('c.starred = 1');
@@ -1481,7 +1553,7 @@ export class MemoDockStore {
 
       const rows = this.db
         .prepare(
-          `SELECT c.*, bm25(search_fts, 0.0, 10.0, 2.0, 4.0) AS rank
+          `SELECT c.*, ${SOURCE_ARCHIVE_SQL} AS source_archive, bm25(search_fts, 0.0, 10.0, 2.0, 4.0) AS rank
            FROM search_fts f
            JOIN conversations c ON c.id = f.conversation_id
            WHERE search_fts MATCH ? ${whereClause}
@@ -1516,7 +1588,7 @@ export class MemoDockStore {
 
     const rows = this.db
       .prepare(
-        `SELECT c.*
+        `SELECT c.*, ${SOURCE_ARCHIVE_SQL} AS source_archive
          FROM conversations c
          ${whereClause}
          ORDER BY c.updated_at DESC
@@ -1964,7 +2036,7 @@ export class MemoDockStore {
 
   public getConversation(id: string): ConversationDetail | null {
     const row = this.db
-      .prepare('SELECT * FROM conversations WHERE id = ?')
+      .prepare(`SELECT c.*, ${SOURCE_ARCHIVE_SQL} AS source_archive FROM conversations c WHERE c.id = ?`)
       .get(id) as Record<string, unknown> | undefined;
     if (!row) return null;
 

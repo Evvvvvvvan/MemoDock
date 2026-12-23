@@ -25,6 +25,7 @@ type platform struct{ ID, Name, Category string }
 type summary struct {
 	ID, Title, Platform, Preview, Snippet, UpdatedAt, SyncedAt string
 	URL, WorkspaceCwd, Model, CreatedAt, MatchedField          string
+	SourceArchive                                              string
 	Tags                                                       []string
 	Starred                                                    bool
 	MessageCount, AttachmentCount                              int
@@ -79,6 +80,7 @@ type model struct {
 
 	sidebarSplit, listSplit ui.SplitterState
 	layout                  desktopLayout
+	changelog               releaseHistory
 
 	stats                               stats
 	status, query, filter               string

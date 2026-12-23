@@ -210,8 +210,17 @@ def exercise(home, old, package, previous, *, legacy_bundle=False, new_helper=Fa
                 require(not list((data / "backups").glob("*.db")), "Corrupt package reached the backup phase")
                 print(f"Corrupt package rejected, {previous} restarted with Atlas intact")
             elif case == "crash":
+                layout = data / "desktop-layout.json"
+                require(not layout.exists() or json.loads(layout.read_text(encoding="utf-8")).get("lastVersion") != VERSION,
+                        "A failed launch must not mark the new version as seen")
                 print(f"Automatic rollback OK, {VERSION} crash to {previous}")
             else:
+                layout = data / "desktop-layout.json"
+                deadline = time.monotonic() + 10
+                while not layout.exists() or json.loads(layout.read_text(encoding="utf-8")).get("lastVersion") != VERSION:
+                    require(time.monotonic() < deadline, "Desktop did not record the successful upgrade")
+                    time.sleep(0.1)
+                print(f"Changelog startup marker OK, {VERSION}")
                 print(f"Upgrade OK, {previous} to {VERSION}, settings and Atlas retained")
         finally:
             info = current_app(data, exe)

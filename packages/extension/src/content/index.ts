@@ -138,6 +138,7 @@ class MemoDockContentSync {
     if (nextConvId !== this.lastConvId) {
       this.lastConvId = nextConvId;
       this.lastContentHash = '';
+      if (this.adapter.platform === 'gemini') this.lastTitle = '';
       this.lastSyncState = this.isCurrentPlatformPaused() ? 'paused' : 'idle';
       this.lastMessageCount = 0;
       this.lastSyncedAt = undefined;
@@ -353,7 +354,13 @@ class MemoDockContentSync {
     firstUserFingerprint: string;
   } | null> {
     if (!this.adapter) return null;
+    const geminiPath = this.adapter.platform === 'gemini' ? window.location.pathname : '';
     const messages = await this.adapter.extractMessages(document);
+    // 提取附件期间可能已经切换会话，避免把上一页的正文和新标题一起保存。
+    if (geminiPath && window.location.pathname !== geminiPath) {
+      if (this.isAutoSyncActive()) this.scheduleSync(DEBOUNCE_QUIET_MS);
+      return null;
+    }
     if (!messages || messages.length === 0) return null;
 
     const urlObj = new URL(window.location.href);
@@ -500,6 +507,11 @@ class MemoDockContentSync {
         type: 'SYNC_CONVERSATION',
         payload,
       } as BackgroundRequest)) as SyncResponse | undefined;
+
+      if (payload.platform === 'gemini' && this.lastConvId !== payload.externalId) {
+        if (this.isAutoSyncActive()) this.scheduleSync(DEBOUNCE_QUIET_MS);
+        return;
+      }
 
       if (resp && resp.ok) {
         this.lastContentHash = contentHash;

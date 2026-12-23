@@ -3,6 +3,7 @@ package update
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -49,8 +50,9 @@ func TestFeedVersions(t *testing.T) {
 func TestFeedPublicRelease(t *testing.T) {
 	const payload = "desktop"
 	name := assetName("0.0.2")
-	meta := fmt.Sprintf(`{"tag_name":"v0.0.2","assets":[{"name":%q,"state":"uploaded","size":7,"digest":"sha256:%x"}]}`,
-		name, sha256.Sum256([]byte(payload)))
+	notes := strings.Repeat("更新说明", 600)
+	meta := fmt.Sprintf(`{"tag_name":"v0.0.2","body":%q,"assets":[{"name":%q,"state":"uploaded","size":7,"digest":"sha256:%x"}]}`,
+		notes, name, sha256.Sum256([]byte(payload)))
 	const target = "https://release-assets.githubusercontent.com/test"
 	stubFeed(t, func(req *http.Request) (*http.Response, error) {
 		if req.Header.Get("Authorization") != "" || req.Header.Get("Cookie") != "" || req.Header.Get("Referer") != "" {
@@ -80,6 +82,10 @@ func TestFeedPublicRelease(t *testing.T) {
 	r, err := Check(t.Context(), "0.0.1")
 	if err != nil || r.Version != "0.0.2" || r.Name != name {
 		t.Fatal("未识别当前平台的安装文件", err)
+	}
+	task, err := json.Marshal(job{Release: r})
+	if err != nil || r.Notes != notes || len(task) >= 4096 || strings.Contains(string(task), "更新说明") {
+		t.Fatal("说明应保留在预览中，不应进入安装助手的任务", err)
 	}
 	dir := t.TempDir()
 	file, err := Download(t.Context(), r, dir)

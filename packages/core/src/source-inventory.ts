@@ -1,0 +1,163 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { makeStableId } from './stable-id.js';
+import type { LocalAgentId, SourceArchive, SourceReport, UpsertConversationInput } from './types.js';
+
+export type CollectedChat = UpsertConversationInput & { sourceArchive?: SourceArchive };
+type Entry = { id: string; state: SourceArchive; reason: string };
+
+export const SOURCE_ARCHIVE_SQL = `COALESCE((SELECT MIN(i.archive_state) FROM source_inventory i
+  WHERE i.agent=c.platform AND i.conversation_id=c.id AND i.reason='' AND i.archive_state IN ('active','archived')
+  HAVING MIN(i.archive_state)=MAX(i.archive_state)),'unknown')`;
+
+export function archiveMetadata(row: Record<string, unknown> | null): SourceArchive {
+  if (!row) return 'unknown';
+  for (const key of ['archived', 'isArchived', 'is_archived']) {
+    if (!(key in row)) continue;
+    const flag = row[key];
+    if (flag === true || flag === 1) return 'archived';
+    if (flag === false || flag === 0) return 'active';
+    return 'unknown';
+  }
+  if (row.time_archived === null || row.time_archived === 0) return 'active';
+  return Number(row.time_archived) > 0 ? 'archived' : 'unknown';
+}
+
+export function readSourceReport(db: DatabaseSync, agent: LocalAgentId, detectedFiles: number): SourceReport {
+  const row = db.prepare(`SELECT h.checked_at AS scanCheckedAt, h.failed_files AS parseFailed, h.suspected_gaps AS partial,
+  COUNT(i.agent) AS entries,
+  COUNT(DISTINCT CASE WHEN i.reason='' THEN i.conversation_id END) AS recognizedSessions,
+  COUNT(DISTINCT CASE WHEN i.reason='' THEN c.id END) AS matchedSessions,
+  COUNT(CASE WHEN i.reason='' THEN 1 END) - COUNT(DISTINCT CASE WHEN i.reason='' THEN i.conversation_id END) AS duplicates,
+  COUNT(CASE WHEN i.reason='empty' THEN 1 END) AS emptyRecords,
+  COUNT(CASE WHEN i.reason='subagent' THEN 1 END) AS subagents,
+  COUNT(CASE WHEN i.reason='volume' THEN 1 END) AS joinedFiles,
+  COUNT(CASE WHEN i.reason='index' THEN 1 END) AS indexOnly,
+  (SELECT COUNT(DISTINCT stored.source_path) FROM conversations stored
+   WHERE stored.platform=h.agent AND stored.source_path!='' AND NOT EXISTS
+   (SELECT 1 FROM source_inventory f WHERE f.agent=h.agent AND f.source_path=stored.source_path)
+   AND NOT EXISTS (SELECT 1 FROM source_inventory f WHERE f.agent=h.agent AND f.conversation_id=stored.id AND f.reason='')) AS missingFiles
+FROM source_sync_health h LEFT JOIN source_inventory i ON i.agent=h.agent
+LEFT JOIN conversations c ON c.id=i.conversation_id AND c.platform=h.agent
+WHERE h.agent=? GROUP BY h.agent`).get(agent);
+  if (!row || (detectedFiles > 0 && !row.entries)) return {};
+  const reasons: Record<string, number> = { notStored: Number(row.recognizedSessions) - Number(row.matchedSessions) };
+  for (const key of ['missingFiles', 'indexOnly', 'emptyRecords', 'duplicates', 'subagents', 'joinedFiles', 'parseFailed', 'partial']) {
+    reasons[key] = Number(row[key]);
+  }
+  return {
+    recognizedSessions: Number(row.recognizedSessions),
+    matchedSessions: Number(row.matchedSessions),
+    scanCheckedAt: String(row.scanCheckedAt),
+    uncollectedReasons: reasons,
+  };
+}
+
+// 按文件缓存稳定会话号。归档状态与收录结果分开，保留的历史和已删除的本机副本都可单独核对。
+export class SourceScan {
+  private readonly previous = new Map<string, Entry[]>();
+  private readonly current = new Map<string, Entry[]>();
+  private readonly states = new Map<string, SourceArchive>();
+  private readonly titles = new Map<string, string>();
+
+  constructor(db: DatabaseSync, private readonly agent: LocalAgentId, files: string[], readonly rescan: boolean) {
+    const rows = db.prepare('SELECT source_path,conversation_id,archive_state,reason FROM source_inventory WHERE agent=?').all(agent);
+    for (const row of rows) {
+      const file = String(row.source_path);
+      const entries = this.previous.get(file) ?? [];
+      entries.push({ id: String(row.conversation_id), state: row.archive_state as SourceArchive, reason: String(row.reason) });
+      this.previous.set(file, entries);
+    }
+    for (const file of files) {
+      const prior = this.previous.get(file);
+      if (prior) this.current.set(file, prior);
+    }
+    if (rescan) {
+      for (const row of db.prepare('SELECT id,title FROM conversations WHERE platform=?').all(agent)) {
+        this.titles.set(String(row.id), String(row.title));
+      }
+    } else if (!rows.length && !['zcode', 'hermes', 'cursor', 'opencode'].includes(agent)) {
+      const found = new Set(files);
+      for (const row of db.prepare("SELECT id,external_id,source_path FROM conversations WHERE platform=? AND source_path!=''").all(agent)) {
+        const file = String(row.source_path);
+        if (!found.has(file)) continue;
+        if (agent === 'codex') {
+          const sid = /-([0-9a-f-]{36})(?:_[0-9a-f-]{36})?\.jsonl(?:\.zst)?$/i.exec(path.basename(file))?.[1];
+          if (sid && sid !== row.external_id && !String(row.external_id).startsWith(sid + '/thread/')) continue;
+        }
+        const entries = this.current.get(file) ?? [];
+        entries.push({ id: String(row.id), state: 'unknown', reason: '' });
+        this.current.set(file, entries);
+      }
+    }
+  }
+
+  needsRead(file: string): boolean {
+    return this.rescan || !this.current.has(file) || this.current.get(file)?.[0]?.reason === 'unreadable';
+  }
+
+  skip(file: string, reason: string): void {
+    this.current.set(file, [{ id: '', state: 'unknown', reason }]);
+  }
+
+  record(file: string, chats: CollectedChat[]): void {
+    if (!chats.length) return this.skip(file, 'empty');
+    const entries = new Map<string, Entry>();
+    for (const input of chats) {
+      const id = makeStableId(this.agent, input.externalId.trim());
+      input.title = this.titles.get(id) ?? input.title;
+      entries.set(id, { id, state: input.sourceArchive ?? 'unknown', reason: '' });
+    }
+    this.current.set(file, [...entries.values()]);
+  }
+
+  // 索引可能保留压缩前的路径，不能把索引中的任意路径交给文件读取器。
+  codexIndex(roots: string[], files: string[]): void {
+    const names = new Set<string>();
+    for (const file of files) {
+      const archived = roots.some(dir => file.startsWith(dir + path.sep) && (path.basename(dir) === 'archived_sessions' ||
+        path.relative(dir, file).split(path.sep)[0] === 'archived_sessions'));
+      this.states.set(file, archived ? 'archived' : 'active');
+      names.add(path.basename(file).replace(/\.zst$/, ''));
+    }
+    if (!roots.length || !['sessions', 'archived_sessions'].includes(path.basename(roots[0]))) return;
+    const index = path.join(path.dirname(roots[0]), 'state_5.sqlite');
+    if (!fs.statSync(index, { throwIfNoEntry: false })?.isFile()) return;
+    const db = new DatabaseSync(index, { readOnly: true });
+    try {
+      db.exec('PRAGMA busy_timeout=3000; PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; BEGIN');
+      const cols = new Set(db.prepare("SELECT name FROM pragma_table_info('threads')").all().map(row => row.name));
+      const where = cols.has('source') ? " WHERE instr(lower(COALESCE(source,'')),'subagent')=0" : '';
+      const missing: Entry[] = [];
+      for (const row of db.prepare('SELECT id,archived,rollout_path FROM threads' + where).iterate()) {
+        let file = path.normalize(String(row.rollout_path || ''));
+        if (!this.states.has(file) && this.states.has(file + '.zst')) file += '.zst';
+        if (this.states.has(file)) {
+          const state = archiveMetadata(row);
+          if (state !== 'unknown') this.states.set(file, state);
+        } else if (row.id && !names.has(path.basename(file).replace(/\.zst$/, ''))) {
+          missing.push({ id: makeStableId('codex', String(row.id)), state: 'unknown', reason: 'index' });
+        }
+      }
+      if (missing.length) this.current.set('', missing);
+    } finally {
+      db.close();
+    }
+  }
+
+  write(db: DatabaseSync): void {
+    const remove = db.prepare('DELETE FROM source_inventory WHERE agent=? AND source_path=?');
+    const add = db.prepare('INSERT INTO source_inventory(agent,source_path,conversation_id,archive_state,reason) VALUES(?,?,?,?,?)');
+    for (const file of this.previous.keys()) {
+      if (!this.current.has(file)) remove.run(this.agent, file);
+    }
+    for (const [file, entries] of this.current) {
+      const state = this.states.get(file);
+      const prior = this.previous.get(file);
+      if (prior === entries && (!state || entries.every(row => row.reason || row.state === state))) continue;
+      if (prior) remove.run(this.agent, file);
+      for (const row of entries) add.run(this.agent, file, row.id, row.reason ? row.state : state ?? row.state, row.reason);
+    }
+  }
+}

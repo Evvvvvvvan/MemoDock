@@ -144,6 +144,7 @@ func collectMessage(id, role, body, thought, ts string) M {
 
 type collectChat struct {
 	agent, path, id, model, cwd, title, first, last string
+	archive                                         string
 	messages                                        []M
 	bad                                             bool
 }
@@ -251,7 +252,7 @@ func (c *collectChat) record(st fs.FileInfo, mtime float64) M {
 	fallback := platformName(c.agent) + " " + c.id[:min(8, len(c.id))]
 	return M{"platform": c.agent, "externalId": c.id, "title": collectTitle(title, fallback), "workspaceCwd": c.cwd, "model": c.model,
 		"createdAt": pickText(c.first, collectBirth(st)), "updatedAt": pickText(c.last, iso(st.ModTime())),
-		"sourcePath": c.path, "sourceMtimeMs": mtime, "sourceKind": "agent_collector", "parseHadBadLines": c.bad, "messages": c.messages}
+		"sourcePath": c.path, "sourceMtimeMs": mtime, "sourceArchive": pickText(c.archive, "unknown"), "sourceKind": "agent_collector", "parseHadBadLines": c.bad, "messages": c.messages}
 }
 func (c *collectChat) lines(data []byte, visit func(M, int)) {
 	visitCollectLines(c, bytes.SplitSeq(data, []byte("\n")), visit)
@@ -460,17 +461,23 @@ func (c *collectChat) codexLines(lines iter.Seq[[]byte]) bool {
 	var pending []string
 	var fallback []M
 	continuous := true
+	forked := false
 	imported, remaining, visible := false, 0, 0
 	start := 0
 	visitCollectLines(c, lines, func(row codexEvent, line int) {
 		if line == 0 {
 			start = integer(row.Ordinal)
+			forked = row.Type == "session_meta" && (row.Payload.ForkedFromID != nil || row.Payload.MemoDockImport == true)
 		}
-		if row.Ordinal != float64(start+line) || (line > 0 && row.Type == "session_meta") {
+		if row.Ordinal != float64(start+line) || (!forked && line > 0 && row.Type == "session_meta") {
 			continuous = false
 		}
+		// 分叉日志会在自己的会话头之后保留父会话头，后者不能覆盖当前会话的ID和项目。
+		if forked && line > 0 && row.Type == "session_meta" {
+			return
+		}
 		p := row.Payload
-		if line == 0 && row.Type == "session_meta" && (p.ForkedFromID != nil || p.MemoDockImport == true) {
+		if line == 0 && forked {
 			// 接力副本只采集在 Codex 中继续的内容，保留新线程 ID，跳过继承的来源元数据。
 			if suffix, ok := strings.CutPrefix(str(p.Originator), importOrigin); ok {
 				_, count, _ := strings.Cut(suffix, "-")
@@ -479,9 +486,6 @@ func (c *collectChat) codexLines(lines iter.Seq[[]byte]) bool {
 			}
 		}
 		if imported && line > 0 {
-			if row.Type == "session_meta" {
-				return
-			}
 			// 每条导入正文后都有对应的可见事件，消费完这一对再接收新消息。
 			// Codex 重存历史时可能只保留正文，两类记录须各自计数。
 			if visible > 0 && row.Type == "event_msg" && (p.Type == "user_message" || p.Type == "agent_message") {
@@ -716,6 +720,7 @@ func (c *collectChat) localJSON(data []byte) error {
 	c.first = collectTime(pickValue(o["createdAt"], o["startTime"]))
 	c.last = collectTime(pickValue(o["updatedAt"], o["lastUpdated"]))
 	c.id = collectID(o["sessionId"], o["id"], c.id)
+	c.archive = archiveMetadata(o)
 	if len(rows) == 0 {
 		rows = maps(o["messages"])
 	}
@@ -726,6 +731,9 @@ func (c *collectChat) localJSON(data []byte) error {
 		c.model = pickText(c.model, "gemini-cli")
 	case "opencode":
 		t := obj(o["time"])
+		if archived, ok := t["archived"]; ok {
+			c.archive = archiveTime(archived)
+		}
 		c.first = collectTime(pickValue(t["created"], o["createdAt"]))
 		c.last = collectTime(pickValue(t["updated"], o["updatedAt"]))
 		c.cwd = pickText(o["directory"], o["cwd"])

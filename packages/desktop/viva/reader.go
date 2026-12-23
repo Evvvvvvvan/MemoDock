@@ -469,7 +469,7 @@ func (m *model) readerEmpty() {
 			if ui.Button(tr("重试")).Small().Clicked() {
 				m.refresh()
 			}
-		case m.query != "" || m.filter != "" || m.starred || m.manage.timeRange != "" || m.manage.tag != "":
+		case m.query != "" || m.filter != "" || m.starred || m.manage.timeRange != "" || m.manage.tag != "" || m.manage.sourceArchive != "":
 			m.icon("tool:magnifyingglass", 32)
 			ui.Text(tr("没有匹配的对话")).FontSize(18).Bold()
 			if ui.Button(tr("清除筛选")).Small().Clicked() {
@@ -516,6 +516,9 @@ func (m *model) readerHeader() {
 		ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
 			m.icon(d.Platform, 16)
 			meta := m.platformName(d.Platform)
+			if d.SourceArchive == "archived" || d.SourceArchive == "active" || m.manage.sourceArchive == "unknown" {
+				meta += "  ·  " + sourceArchiveLabel(d.SourceArchive)
+			}
 			if model := strings.TrimSpace(d.Model); model != "" && !strings.EqualFold(model, meta) && !strings.EqualFold(model, d.Platform) {
 				meta += "  ·  " + model
 			}

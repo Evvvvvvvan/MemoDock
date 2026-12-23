@@ -75,6 +75,7 @@ func (c *collectChat) pi(data []byte) error {
 			}
 			head = str(row["id"])
 			c.id, c.cwd = head, str(row["cwd"])
+			c.archive = archiveMetadata(row)
 			c.title = pickText(c.title, row["title"])
 			c.stamp(collectTime(row["timestamp"]))
 			legacy = integer(row["version"]) < 2

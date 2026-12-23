@@ -129,7 +129,17 @@ func TestDesktopLayoutBounds(t *testing.T) {
 				check("Trae CN", "Pi CLI", tr("开启新对话收录"), tr("导入历史对话…"))
 				m.adminState.sources.traeOn = true
 				check(tr("关闭新对话收录"))
+				m.adminState.sources = adminSources{expanded: "codex", rows: []adminAgent{
+					{Agent: "codex", Name: "Codex", Exists: true, DetectedFiles: 32, RecognizedSessions: 3,
+						MatchedSessions: 3, SyncedConversations: 3, ScanCheckedAt: "2026-01-01T01:02:00Z", UncollectedReasons: map[string]int{"joinedFiles": 29}},
+				}}
+				check(tr("可识别"), tr("已收录"), tr("本轮未变化"), tr("重扫此来源"))
 				m.pane = ""
+				m.manage.filterOpen, m.manage.sourceArchive = true, "archived"
+				m.rows[0].SourceArchive = "archived"
+				check(tr("来源归档状态"), tr("已归档"), tr("来源已归档"))
+				m.rows[0].SourceArchive = ""
+				m.resetFilters()
 				m.starred = true
 				check(tr("记忆坞"), tr("我的收藏"), tr("导入与续聊"))
 				m.starred = false

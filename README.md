@@ -131,6 +131,10 @@ Can’t remember which AI you asked? Search for a few words you remember. If all
 
 Drop a ChatGPT, Claude or DeepSeek export or Google Takeout’s Gemini activity into **Import to MemoDock**. Bring Markdown and plain text notes along, too. [Supported files](docs/guide.md#import-files)
 
+If a ChatGPT export exceeds 200 MiB or contains numbered JSON files, choose the original ZIP. The desktop reads the parts in order and saves the attachments they reference. [Limits and troubleshooting](docs/guide.md#import-files)
+
+Use **Filter → Source archive** to find chats you archived in the original app. If the list looks incomplete, expand the app in **Local sync** to see which records MemoDock could read and why others were skipped. You can [rescan that app](docs/guide.md#local-sources) on its own.
+
 The desktop app syncs changes from supported local tools. Pair the Chrome or Edge extension and open a web conversation to save the messages it can read on that page.
 
 <details>

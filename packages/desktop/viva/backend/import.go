@@ -2,7 +2,9 @@ package backend
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -10,8 +12,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf16"
 )
@@ -27,22 +33,30 @@ func importPrefix(text string, units int) string {
 }
 
 type importAssets struct {
+	ctx     context.Context
+	dir     string
 	entries []*zip.File
 	exact   map[string]*zip.File
 	names   map[string]*zip.File
+	fileIDs map[string]*zip.File
 }
 
-func importZip(data []byte) (*importAssets, *zip.File, error) {
-	reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+var importShard = regexp.MustCompile(`^conversations-(\d+)\.json$`)
+var importFileID = regexp.MustCompile(`^file[-_][a-z0-9]+`)
+
+func importZip(source io.ReaderAt, size int64) (*importAssets, []*zip.File, error) {
+	reader, err := zip.NewReader(source, size)
 	if err != nil {
 		return nil, nil, err
 	}
-	assets := &importAssets{exact: map[string]*zip.File{}, names: map[string]*zip.File{}}
+	assets := &importAssets{exact: map[string]*zip.File{}, names: map[string]*zip.File{}, fileIDs: map[string]*zip.File{}}
 	var target *zip.File
+	var parts []*zip.File
+	order := map[*zip.File]uint64{}
 	priority := 5
 	for _, f := range reader.File {
 		key := strings.TrimLeft(strings.ReplaceAll(f.Name, "\\", "/"), "/")
-		if strings.HasPrefix(key, "__MACOSX/") || strings.HasSuffix(key, "/") {
+		if strings.Contains("/"+key, "/__MACOSX/") || strings.HasSuffix(key, "/") {
 			continue
 		}
 		assets.entries = append(assets.entries, f)
@@ -51,7 +65,23 @@ func importZip(data []byte) (*importAssets, *zip.File, error) {
 		if assets.names[base] == nil {
 			assets.names[base] = f
 		}
+		if id := importFileID.FindString(base); id != "" && assets.fileIDs[id] == nil {
+			assets.fileIDs[id] = f
+		}
 		if !strings.HasSuffix(base, ".json") {
+			continue
+		}
+		if match := importShard.FindStringSubmatch(base); match != nil {
+			n, err := strconv.ParseUint(match[1], 10, 63)
+			if err != nil {
+				return nil, nil, errors.New("对话分片编号无效")
+			}
+			parts = append(parts, f)
+			order[f] = n + 1
+			continue
+		}
+		if base == "conversations.json" {
+			parts = append(parts, f)
 			continue
 		}
 		rank := 4
@@ -68,10 +98,23 @@ func importZip(data []byte) (*importAssets, *zip.File, error) {
 			target = f
 		}
 	}
-	if target == nil {
-		return nil, nil, errors.New("ZIP 压缩包内未找到可识别的 JSON 数据文件")
+	// 标准备份优先。编号分片按数值而非压缩包内顺序读取，所有分片共用同一份附件索引。
+	if len(parts) == 0 || priority == 1 && len(order) == 0 {
+		if target == nil {
+			return nil, nil, errors.New("ZIP 压缩包内未找到可识别的 JSON 数据文件")
+		}
+		parts = []*zip.File{target}
+	} else {
+		sort.SliceStable(parts, func(i, j int) bool { return order[parts[i]] < order[parts[j]] })
 	}
-	return assets, target, nil
+	remaining := uint64(4 << 30)
+	for _, f := range parts {
+		if f.UncompressedSize64 > remaining {
+			return nil, nil, errors.New("ZIP 内对话 JSON 解压后合计超过 4 GiB，请分包导入")
+		}
+		remaining -= f.UncompressedSize64
+	}
+	return assets, parts, nil
 }
 
 func (assets *importAssets) lookup(a M) *zip.File {
@@ -120,15 +163,23 @@ func (assets *importAssets) chatGPT(pointer string) *zip.File {
 	}
 	var fallback *zip.File
 	for _, prefix := range []string{id, alt} {
+		if f := assets.fileIDs[prefix]; f != nil {
+			return f
+		}
+	}
+	for _, prefix := range []string{id, alt} {
 		for _, f := range assets.entries {
 			base := strings.ToLower(path.Base(strings.ReplaceAll(f.Name, "\\", "/")))
-			if strings.HasSuffix(base, ".json") {
+			if strings.HasSuffix(base, ".json") && !importFileID.MatchString(base) {
 				continue
 			}
 			if base == prefix || strings.HasPrefix(base, prefix+".") || strings.HasPrefix(base, prefix+"-") || strings.HasPrefix(base, prefix+"_") {
 				return f
 			}
-			if fallback == nil && strings.Contains(base, prefix) {
+			// 导出路径可能在文件ID前附加目录标识，不能把 file_10 当作 file_1。
+			if before, after, ok := strings.Cut(base, prefix); ok && fallback == nil &&
+				(before == "" || strings.ContainsAny(before[len(before)-1:], "._-")) &&
+				(after == "" || strings.ContainsAny(after[:1], "._-")) {
 				fallback = f
 			}
 		}
@@ -161,7 +212,7 @@ func importMime(data []byte, name, fallback string) string {
 	return pickText(fallback, "application/octet-stream")
 }
 
-func importAsset(file *zip.File, name, mime, fallback, hashExpected string) (M, error) {
+func (assets *importAssets) importAsset(file *zip.File, name, mime, fallback, hashExpected string) (M, error) {
 	// 仅解压实际被消息引用的附件，永远不把 ZIP 内给出的路径作为本机路径打开。
 	const limit = 200 << 20
 	if file.UncompressedSize64 > limit {
@@ -172,24 +223,43 @@ func importAsset(file *zip.File, name, mime, fallback, hashExpected string) (M, 
 		return nil, err
 	}
 	defer r.Close()
-	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	reader := bufio.NewReader(r)
+	if mime == "" {
+		header, err := reader.Peek(12)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return nil, err
+		}
+		mime = importMime(header, name, fallback)
+	}
+	// 边解压边核对摘要，避免同一条消息的多个附件及其Base64副本同时驻留内存。
+	tmp, err := os.CreateTemp(filepath.Join(assets.dir, "attachments"), ".memodock-*")
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > limit {
+	defer os.Remove(tmp.Name())
+	sum := sha256.New()
+	n, err := io.Copy(zipContextWriter{assets.ctx, io.MultiWriter(tmp, sum)}, io.LimitReader(reader, limit+1))
+	if err = errors.Join(err, tmp.Close()); err != nil {
+		return nil, err
+	}
+	if n > limit {
 		return nil, errors.New("单个附件超过 200 MiB")
 	}
-	if zipDigest.MatchString(hashExpected) {
-		digest := sha256.Sum256(data)
-		if !strings.EqualFold(hex.EncodeToString(digest[:]), hashExpected) {
-			return nil, errors.New("附件内容与归档摘要不一致")
+	digest := hex.EncodeToString(sum.Sum(nil))
+	if zipDigest.MatchString(hashExpected) && !strings.EqualFold(digest, hashExpected) {
+		return nil, errors.New("附件内容与归档摘要不一致")
+	}
+	name, dest := attachmentTarget(assets.dir, name, mime, digest)
+	if !storeFileExists(dest) {
+		if err := os.Rename(tmp.Name(), dest); err != nil {
+			return nil, err
 		}
 	}
-	if mime == "" {
-		mime = importMime(data, name, fallback)
-	}
-	return importDataURL(name, mime, data), nil
+	return M{"filename": name, "mimeType": mime, "saved": savedAttachment{M{
+		"localPath": dest, "sha256": digest, "sizeBytes": n, "mimeType": mime,
+	}}}, nil
 }
+
 func importDataURL(name, mime string, data []byte) M {
 	return M{"filename": name, "mimeType": mime, "dataUrl": "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)}
 }
@@ -206,7 +276,7 @@ func (assets *importAssets) backup(c M, i int) (M, error) {
 				file["dataUrl"] = raw
 			} else if f := assets.lookup(a); f != nil {
 				var err error
-				file, err = importAsset(f, name, mime, "", str(a["sha256"]))
+				file, err = assets.importAsset(f, name, mime, "", str(a["sha256"]))
 				if err != nil {
 					return nil, err
 				}
@@ -239,7 +309,22 @@ func (assets *importAssets) backup(c M, i int) (M, error) {
 
 // 元数据与消息分开解码，保留每个 mapping 的原始节点顺序，并限制同时驻留的对话数量。
 func importWalk(r io.Reader, visit func(i int, raw json.RawMessage) error) (bool, error) {
-	decoder := json.NewDecoder(r)
+	reader := bufio.NewReader(r)
+	if p, _ := reader.Peek(3); bytes.Equal(p, []byte("\xef\xbb\xbf")) {
+		reader.Discard(3)
+	}
+	// 每条记录单独计量，分片可包含大量会话，不能让单个异常值耗尽进程内存。
+	const recordLimit = 200 << 20
+	budget := &io.LimitedReader{R: reader, N: recordLimit + 1}
+	decoder := json.NewDecoder(budget)
+	decode := func(raw *json.RawMessage) error {
+		err := decoder.Decode(raw)
+		if len(*raw) > recordLimit || err != nil && budget.N == 0 {
+			return errors.New("单条对话超过 200 MiB，请拆分后导入")
+		}
+		budget.N = recordLimit + 1
+		return err
+	}
 	root, err := decoder.Token()
 	if err != nil {
 		return false, err
@@ -247,7 +332,7 @@ func importWalk(r io.Reader, visit func(i int, raw json.RawMessage) error) (bool
 	readItems := func() error {
 		var raw json.RawMessage
 		for i := 0; decoder.More(); i++ {
-			if err := decoder.Decode(&raw); err != nil {
+			if err := decode(&raw); err != nil {
 				return err
 			}
 			if err := visit(i, raw); err != nil {
@@ -284,7 +369,7 @@ func importWalk(r io.Reader, visit func(i int, raw json.RawMessage) error) (bool
 				}
 			} else {
 				var ignored json.RawMessage
-				if e = decoder.Decode(&ignored); e != nil {
+				if e = decode(&ignored); e != nil {
 					return false, e
 				}
 			}
@@ -307,73 +392,109 @@ func importWalk(r io.Reader, visit func(i int, raw json.RawMessage) error) (bool
 	}
 	return backup, nil
 }
-func importDetect(samples []M) string {
-	chat, deep, gemini := false, false, false
-	for _, c := range samples {
-		if array(c["chat_messages"]) != nil {
-			return "claude"
-		}
-		if importGeminiEntry(c) {
-			gemini = true
-		}
-		if _, ok := c["chat_session_id"]; ok {
-			deep = true
-		}
-		if mapping := obj(c["mapping"]); mapping != nil {
-			chat = true
-			for _, node := range mapping {
-				if obj(obj(node)["message"])["fragments"] != nil {
-					deep = true
-					break
-				}
+
+func importDetect(c M, detected string) string {
+	if array(c["chat_messages"]) != nil || detected == "claude" {
+		return "claude"
+	}
+	if importGeminiEntry(c) || detected == "gemini" {
+		return "gemini"
+	}
+	if _, ok := c["chat_session_id"]; ok || detected == "deepseek" {
+		return "deepseek"
+	}
+	if mapping := obj(c["mapping"]); mapping != nil {
+		for _, node := range mapping {
+			if obj(obj(node)["message"])["fragments"] != nil {
+				return "deepseek"
 			}
 		}
-	}
-	switch {
-	case gemini:
-		return "gemini"
-	case deep:
-		return "deepseek"
-	case chat:
 		return "chatgpt"
-	default:
-		return "generic"
 	}
+	return detected
 }
 
 func (s *Store) Import(name, format string, data []byte) (M, error) {
+	zipped := strings.HasSuffix(strings.ToLower(name), ".zip") || bytes.HasPrefix(data, []byte("PK\x03\x04"))
+	return s.importReader(context.Background(), format, bytes.NewReader(data), int64(len(data)), zipped)
+}
+
+// 桌面选择的文件只通过进程内调用读取。HTTP导入不接受本机路径，仍受原请求体限制。
+func (s *service) importLocalZip(ctx context.Context, name, format string) (M, error) {
+	if !filepath.IsAbs(name) || !strings.EqualFold(filepath.Ext(name), ".zip") {
+		return nil, errors.New("请选择本机 ZIP 文件")
+	}
+	file, err := os.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("请选择普通文件")
+	}
+	summary, err := s.importReader(ctx, format, file, info.Size(), true)
+	if count := integer(summary["imported"]) + integer(summary["updated"]); count > 0 {
+		s.broadcast(M{"type": "sync_completed", "totalSynced": count})
+	}
+	return summary, err
+}
+
+func (s *Store) importReader(ctx context.Context, format string, source io.ReaderAt, size int64, zipped bool) (M, error) {
 	if format == "" {
 		format = "auto"
 	}
 	summary := M{"detectedFormat": format, "imported": 0, "updated": 0, "skipped": 0, "errors": []string{}}
 	fail := func(e error) (M, error) { summary["errors"] = []string{e.Error()}; return summary, nil }
 	var assets *importAssets
-	var target *zip.File
-	if strings.HasSuffix(strings.ToLower(name), ".zip") || bytes.HasPrefix(data, []byte("PK\x03\x04")) {
+	var targets []*zip.File
+	if zipped {
 		var err error
-		assets, target, err = importZip(data)
+		assets, targets, err = importZip(source, size)
 		if err != nil {
 			return fail(fmt.Errorf("ZIP 解压失败：%w", err))
 		}
+		assets.ctx, assets.dir = ctx, s.Dir
 	}
 	walk := func(fn func(int, json.RawMessage) error) (bool, error) {
-		if target == nil {
-			return importWalk(bytes.NewReader(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))), fn)
+		total := 0
+		visit := func(_ int, raw json.RawMessage) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			total++
+			return fn(total-1, raw)
 		}
-		file, e := target.Open()
-		if e != nil {
-			return false, e
+		if !zipped {
+			return importWalk(io.NewSectionReader(source, 0, size), visit)
 		}
-		defer file.Close()
-		return importWalk(file, fn)
+		backup := false
+		for _, target := range targets {
+			file, err := target.Open()
+			if err != nil {
+				return false, err
+			}
+			isBackup, readErr := importWalk(file, visit)
+			if err := errors.Join(readErr, file.Close()); err != nil {
+				return false, fmt.Errorf("%s: %w", path.Base(target.Name), err)
+			}
+			if isBackup && len(targets) != 1 {
+				return false, errors.New("对话分片必须是 JSON 数组")
+			}
+			backup = isBackup
+		}
+		return backup, nil
 	}
 	// 先验证完整 JSON 和 ZIP 校验和，避免在损坏尾部以前写入部分会话。
-	var samples []M
+	detected := "generic"
 	backup, err := walk(func(i int, raw json.RawMessage) error {
 		if format == "auto" && i < 5 {
 			var sample M
 			if json.Unmarshal(raw, &sample) == nil {
-				samples = append(samples, sample)
+				detected = importDetect(sample, detected)
 			}
 		}
 		return nil
@@ -384,9 +505,8 @@ func (s *Store) Import(name, format string, data []byte) (M, error) {
 	if backup {
 		format = "memodock"
 	} else if format == "auto" {
-		format = importDetect(samples)
+		format = detected
 	}
-	samples = nil
 	summary["detectedFormat"] = format
 	count := 0
 	problems := []string{}

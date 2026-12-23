@@ -2,15 +2,23 @@
 
 **[Mac ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-macos-arm64.zip) · [Windows EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64.exe)** · [Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-macos-arm64.dmg) · [Windows installer / 安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64.zip) · [Chrome / Edge 1.2.7](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-browser-extension.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/SHA256SUMS.txt)
 
-### English · Read before you update
+### English · Import large exports and find archived chats
 
+- **Import every ChatGPT part** Drop the original ZIP into Import to MemoDock. The desktop reads archives over 200 MiB, follows every numbered part and saves linked images and documents. Each attachment is limited to 200 MiB.
+- **Find chats archived in the original app** After syncing, use Filter → Source archive with an app, date, tag or keyword. Chats without a reliable archive flag appear under Unknown.
+- **Check for missing chats** Expand an app in Local sync to compare identified and saved chats. Check for missing files and joined parts. Choose Rescan source to recover chats. This may also restore ones deleted only in MemoDock.
+- **Keep Codex forks separate** Chats branched from a shared history now keep their own IDs. Sync after archiving or unarchiving a branch to find it under its new status.
 - **Decide before downloading** In Settings & data → General, select Check for updates. See the changes and file size before you download.
 - **Pick up where you left off** What’s new opens once after an upgrade. Close it to return to your work. It stays closed on later launches.
 - **Catch up offline** Open Changelog in General and choose a version. The app keeps the history offline in your interface language.
 - **Correct Gemini chat titles** Update the desktop first, then the extension to 1.2.7. Reopen affected chats and sync. Desktop renames and titles without a matching previous web record stay intact.
 
-### 中文 · 看懂更新，再决定是否升级
+### 中文 · 大包一次导入，归档对话也能找
 
+- **一次导入ChatGPT的全部分片** 把原始ZIP拖到「导入到记忆坞」。桌面可直接读超过200 MiB的包，会按编号导入各分片和包内关联的图片、文档。单个附件仍限200 MiB。
+- **找到在原工具里归档的对话** 同步后点「筛选 → 来源归档状态」，还能按来源、时间、标签或关键词缩小范围。没有明确标记的对话会显示「状态未知」。
+- **查清哪些对话没收进来** 在「本地同步」展开工具名，看有多少条能识别、多少条已收录，以及是否缺文件或合并了分卷。点「重扫此来源」能尝试补录。只在本机删过的对话也可能回来。
+- **分开保存Codex分叉对话** 从同一段历史分出多条讨论时，记忆坞会按各自的会话ID收录。归档或取消归档后再次同步，仍能找到对应的那一段。
 - **先看再决定** 在「数据与设置 → 常规」点「检查更新」。从这版起，发现新版会列出变化和下载大小。只检查不会下载或重启。
 - **升级后再看一次** 升级后首次打开时会显示新功能。关掉窗口即可回到原来的位置，以后启动不再重复提示。
 - **错过几版也能查** 在「常规」点「更新日志」，按版本查功能入口和使用限制。断网也能读，语言跟随桌面设置。

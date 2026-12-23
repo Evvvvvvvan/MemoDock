@@ -232,7 +232,7 @@ function findChatGptAssetInZip(
       : lowerId;
 
   // Prefer exact / prefix matches on non-json files
-  const nonJson = zipIndex.filter((e) => !e.lowerBase.endsWith('.json'));
+  const nonJson = zipIndex.filter((e) => !e.lowerBase.endsWith('.json') || /^file[-_]/.test(e.lowerBase));
   const hit =
     nonJson.find(
       (e) =>
@@ -248,7 +248,11 @@ function findChatGptAssetInZip(
         e.lowerBase.startsWith(`${altId}-`) ||
         e.lowerBase.startsWith(`${altId}_`)
     ) ||
-    nonJson.find((e) => e.lowerBase.includes(lowerId) || e.lowerBase.includes(altId));
+    nonJson.find((e) => [lowerId, altId].some((id) => {
+      const index = e.lowerBase.indexOf(id);
+      return index > 0 && /[._-]/.test(e.lowerBase[index - 1]) &&
+        /[._-]/.test(e.lowerBase[index + id.length] ?? '.');
+    }));
 
   if (!hit) return null;
   return { key: hit.key, filename: hit.base, bytes: zipFiles[hit.key] };
@@ -303,6 +307,7 @@ function parseChatGptExport(
       const parts = Array.isArray(contentObj?.parts) ? contentObj.parts : [];
       const textChunks: string[] = [];
       const attachments: AttachmentInput[] = [];
+      const attached = new Set<string>();
 
       for (const p of parts) {
         if (typeof p === 'string') {
@@ -315,6 +320,8 @@ function parseChatGptExport(
             const pointer = typeof po.asset_pointer === 'string' ? po.asset_pointer : '';
             const matchedAsset = findChatGptAssetInZip(pointer, zipFiles, zipIndex);
             if (matchedAsset) {
+              if (attached.has(matchedAsset.key)) continue;
+              attached.add(matchedAsset.key);
               const mimeType = sniffMimeType(matchedAsset.bytes, matchedAsset.filename, 'image/png');
               attachments.push({
                 filename: matchedAsset.filename,
@@ -328,6 +335,16 @@ function parseChatGptExport(
         }
       }
 
+      for (const item of Array.isArray(meta?.attachments) ? meta.attachments : []) {
+        const pointer = item?.id || item?.file_id || item?.asset_pointer;
+        if (typeof pointer !== 'string') continue;
+        const file = findChatGptAssetInZip(pointer, zipFiles, zipIndex);
+        if (!file || attached.has(file.key)) continue;
+        const filename = path.posix.basename(String(item.name || item.filename || file.filename).replace(/\\/g, '/'));
+        const mimeType = item.mime_type || sniffMimeType(file.bytes, filename, 'application/octet-stream');
+        attachments.push({ filename, mimeType, dataUrl: bytesToDataUrl(file.bytes, mimeType) });
+        attached.add(file.key);
+      }
       if (textChunks.length === 0 && typeof contentObj?.text === 'string') {
         textChunks.push(contentObj.text);
       }
@@ -827,43 +844,53 @@ export function importBufferIntoStore(
     errors: [],
   };
 
-  let jsonText = '';
+  let parsed: unknown;
   let zipFiles: Record<string, Uint8Array> | undefined;
-  const lowerName = filename.toLowerCase();
-
   // Check ZIP magic bytes PK\x03\x04
-  const isZip =
-    lowerName.endsWith('.zip') ||
+  const isZip = filename.toLowerCase().endsWith('.zip') ||
     (buffer.length >= 4 && buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04);
-
-  if (isZip) {
-    try {
-      const files = unzipSync(new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength));
+  const readJson = (text: string) => JSON.parse(text.replace(/^\uFEFF/, ''));
+  try {
+    if (isZip) {
+      // 缓冲区导入仍有内存上限。大包由桌面原生文件入口逐条读取。
+      let total = 0;
+      const files = unzipSync(new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength), {
+        filter(entry) {
+          if (entry.name.split(/[\\/]/).includes('__MACOSX') || entry.name.endsWith('/')) return false;
+          total += entry.originalSize;
+          if (entry.originalSize > 200 * 1024 * 1024 || total > 512 * 1024 * 1024) {
+            throw new Error('解压内容过大，请在桌面端直接选择原始ZIP');
+          }
+          return true;
+        },
+      });
       zipFiles = files;
       const names = Object.keys(files);
-      const target =
-        names.find((n) => n.endsWith('backup.json') && !n.startsWith('__MACOSX/')) ||
-        names.find((n) => n.endsWith('conversations.json') && !n.startsWith('__MACOSX/')) ||
-        names.find((n) => n.toLowerCase().includes('myactivity') && n.endsWith('.json') && !n.startsWith('__MACOSX/')) ||
-        names.find((n) => n.endsWith('.json') && !n.startsWith('__MACOSX/'));
-      if (!target) {
-        summary.errors.push('ZIP压缩包内未找到可识别的JSON数据文件');
-        return summary;
+      const base = (n: string) => path.posix.basename(n.replace(/\\/g, '/')).toLowerCase();
+      const shards = names.filter((n) => /^conversations(?:-\d+)?\.json$/.test(base(n)));
+      const backup = shards.some(n => base(n) !== 'conversations.json') ? undefined :
+        names.find(n => base(n).endsWith('backup.json'));
+      const order = (n: string) => Number(base(n).match(/-(\d+)\.json$/)?.[1] ?? -1);
+      shards.sort((a, b) => order(a) - order(b));
+      if (!backup && shards.length > 1) {
+        // 先校验全部分片，在写库前一次性拦住尾片损坏的归档。
+        parsed = shards.flatMap((name) => {
+          const items = readJson(strFromU8(files[name]));
+          if (!Array.isArray(items)) throw new Error(`${base(name)} 不是对话数组`);
+          return items;
+        });
+      } else {
+        const target = backup || shards[0] || names.find((n) => base(n).endsWith('conversations.json')) ||
+          names.find((n) => /myactivity/i.test(n) && base(n).endsWith('.json')) ||
+          names.find((n) => base(n).endsWith('.json'));
+        if (!target) throw new Error('ZIP压缩包内未找到可识别的JSON数据文件');
+        parsed = readJson(strFromU8(files[target]));
       }
-      jsonText = strFromU8(files[target]);
-    } catch (err) {
-      summary.errors.push(`ZIP解压失败：${err instanceof Error ? err.message : String(err)}`);
-      return summary;
+    } else {
+      parsed = readJson(buffer.toString('utf-8'));
     }
-  } else {
-    jsonText = buffer.toString('utf-8');
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(jsonText);
   } catch (err) {
-    summary.errors.push(`JSON解析失败：${err instanceof Error ? err.message : String(err)}`);
+    summary.errors.push(`${isZip ? 'ZIP解压失败' : 'JSON解析失败'}：${err instanceof Error ? err.message : String(err)}`);
     return summary;
   }
 

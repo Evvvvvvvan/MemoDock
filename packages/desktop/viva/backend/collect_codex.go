@@ -269,7 +269,7 @@ func (s *Store) codexHistory(last *codexVolume, id string, unchanged bool) (*col
 	return c, nil
 }
 
-func (s *Store) codexGroup(paths []string) (int, int, error) {
+func (s *Store) codexGroup(paths []string, scan *sourceScan) (int, int, error) {
 	volumes := map[string]*codexVolume{}
 	var sid string
 	skipped := 0
@@ -289,7 +289,7 @@ func (s *Store) codexGroup(paths []string) (int, int, error) {
 			return 0, 0, err
 		}
 		status := str(cache["status"])
-		synced := strings.HasPrefix(status, codexVolumePrefix) && math.Abs(num(cache["mtimeMs"])-mtime) < 1
+		synced := !scan.needsRead(path) && strings.HasPrefix(status, codexVolumePrefix) && math.Abs(num(cache["mtimeMs"])-mtime) < 1
 		if synced {
 			skipped++
 		}
@@ -307,6 +307,7 @@ func (s *Store) codexGroup(paths []string) (int, int, error) {
 	visited := 0
 	for _, leaf := range volumes {
 		if leaf.hasChild {
+			scan.skip(leaf.path, "volume")
 			continue
 		}
 		start := leaf
@@ -325,14 +326,26 @@ func (s *Store) codexGroup(paths []string) (int, int, error) {
 		if start.thread != sid {
 			id += "/thread/" + start.thread
 		}
-		c, err := s.codexHistory(leaf, id, unchanged && leaf.cached == leaf.current)
+		c, err := s.codexHistory(leaf, id, !scan.needsRead(leaf.path) && unchanged && leaf.cached == leaf.current)
 		if err != nil {
 			return 0, 0, err
 		}
 		if len(c.messages) == 0 {
 			return 0, 0, errLogGap
 		}
-		inputs = append(inputs, c.record(leaf.info, leaf.mtime))
+		input := c.record(leaf.info, leaf.mtime)
+		input["preserveSourceTitle"] = scan.rescan
+		scan.record(leaf.path, []M{input})
+		if scan.rescan || skipped > 0 {
+			same, err := s.sameSourceHistory(input)
+			if err != nil {
+				return 0, 0, err
+			}
+			if same {
+				continue
+			}
+		}
+		inputs = append(inputs, input)
 	}
 	if visited != len(paths) {
 		return 0, 0, errLogGap

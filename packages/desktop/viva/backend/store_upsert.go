@@ -286,6 +286,17 @@ func storeFileExists(path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
+func attachmentTarget(dir, name, mime, digest string) (string, string) {
+	ext := storeFirst(storeExtensions[mime], strings.ToLower(strings.TrimLeft(filepath.Ext(name), ".")))
+	if !safeStoreExt.MatchString(ext) {
+		ext = "bin"
+	}
+	if filepath.Ext(name) == "" {
+		name += "." + ext
+	}
+	return name, filepath.Join(dir, "attachments", digest+"."+ext)
+}
+
 func (s *Store) persistAttachment(id, msg, created string, a M, reuse map[string]M) (M, error) {
 	name := storeFirst(str(a["filename"]), "attachment")
 	mime := storeFirst(str(a["mimeType"]), "application/octet-stream")
@@ -314,14 +325,7 @@ func (s *Store) persistAttachment(id, msg, created string, a M, reuse map[string
 				sum := sha256.Sum256(buf)
 				digest = hex.EncodeToString(sum[:])
 				size = len(buf)
-				ext := storeFirst(storeExtensions[mime], strings.ToLower(strings.TrimLeft(filepath.Ext(name), ".")))
-				if !safeStoreExt.MatchString(ext) {
-					ext = "bin"
-				}
-				if filepath.Ext(name) == "" {
-					name += "." + ext
-				}
-				path = filepath.Join(s.Dir, "attachments", digest+"."+ext)
+				name, path = attachmentTarget(s.Dir, name, mime, digest)
 				if !storeFileExists(path) {
 					if err := writeAtomic(path, buf); err != nil {
 						return nil, err
@@ -370,7 +374,8 @@ func (s *Store) Upsert(in M) (M, error) {
 		}
 	}
 	err := s.Transaction(func(tx *Store) error {
-		existing, err := tx.One("SELECT starred,tags_json,created_at,title FROM conversations WHERE id=?", id)
+		existing, err := tx.One(`SELECT starred,tags_json,created_at,title,source_path,
+			EXISTS(SELECT 1 FROM manual_titles WHERE conversation_id=c.id) AS manual FROM conversations c WHERE id=?`, id)
 		if err != nil {
 			return err
 		}
@@ -497,7 +502,10 @@ func (s *Store) Upsert(in M) (M, error) {
 				title = str(saved["title"])
 			}
 		}
-		if platform == "workbuddy" && in["sourceKind"] == "agent_collector" && existing != nil {
+		if in["sourceKind"] == "agent_collector" && existing != nil &&
+			(truth(existing["manual"]) || in["preserveSourceTitle"] == true || existing["source_path"] != in["sourcePath"] && str(existing["source_path"]) != "") {
+			title = str(existing["title"])
+		} else if platform == "workbuddy" && in["sourceKind"] == "agent_collector" && existing != nil {
 			// 只允许重新生成自动标题，用户在本机改过的名字优先。
 			saved := str(existing["title"])
 			if saved != "" && saved != collectTitle(workBuddyTitle("", old), "") && !workBuddyStaleTitle(saved, old) {

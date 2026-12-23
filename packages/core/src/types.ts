@@ -171,6 +171,8 @@ export interface UpdateConversationPatch {
   tags?: string[];
 }
 
+export type SourceArchive = 'archived' | 'active' | 'unknown';
+
 export interface ConversationSummary {
   id: string;
   externalId: string;
@@ -188,6 +190,7 @@ export interface ConversationSummary {
   updatedAt: string;
   syncedAt: string;
   sourcePath: string;
+  sourceArchive?: SourceArchive;
 }
 
 export interface ConversationDetail extends ConversationSummary {
@@ -197,6 +200,7 @@ export interface ConversationDetail extends ConversationSummary {
 export interface SearchQuery {
   q?: string;
   platform?: PlatformId | 'all';
+  sourceArchive?: SourceArchive | 'all';
   starred?: boolean;
   tag?: string;
   from?: string;
@@ -521,7 +525,14 @@ export interface ServerUpdateEvent {
   callerId?: string;
 }
 
-export interface LocalAgentStatus {
+export interface SourceReport {
+  recognizedSessions?: number;
+  matchedSessions?: number;
+  scanCheckedAt?: string;
+  uncollectedReasons?: Record<string, number>;
+}
+
+export interface LocalAgentStatus extends SourceReport {
   agent: LocalAgentId;
   name: string;
   enabled: boolean;
@@ -558,7 +569,7 @@ export interface McpSearchResponse {
   items: McpSearchItem[];
 }
 
-export interface AgentSyncItem {
+export interface AgentSyncItem extends SourceReport {
   agent: LocalAgentId;
   scannedFiles: number;
   synced: number;

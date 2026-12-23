@@ -104,6 +104,13 @@ The desktop app starts with automatic sync enabled for local sources. The defaul
 
 In local sync, select a tool name to inspect its paths and last check. A source switch controls scheduled sync and the batch sync button. The individual sync button still runs that source once. Sync reads existing files and uses modification times and a scan cache to skip unchanged work.
 
+**If chats seem to be missing, expand the app name first.** One database can hold many chats. One chat can span several files. For example, an app might have eight identifiable chats and seven of those saved locally. If MemoDock also kept two older chats whose files moved away, **Saved** shows nine. The expanded row still shows one chat to recover.
+
+- **Local files** counts candidate files present now. **Unchanged** counts files that did not need another read at the last scan.
+- **Identified** counts distinct readable chats by source and conversation ID at the last scan. **Saved** includes all history kept locally for that source. Expand the row to see how many identified chats are saved.
+- Missing files, stale index entries, empty logs, subtasks, joined parts, duplicates and read errors appear separately. Adding these numbers will not give you a missing chat count. An index entry alone cannot recover the messages. Check the original app for the file.
+- Once the file is available or the app has finished writing it, choose **Rescan source**. This bypasses the timestamp cache for that app and keeps your local history and the originals intact. Chats you deleted in MemoDock may return if the original files remain.
+
 | Source | Default location on macOS | What to look for |
 | --- | --- | --- |
 | Antigravity | `~/.gemini/antigravity/brain/`, `antigravity-cli/brain/`, `antigravity-ide/brain/` | Session logs in `.system_generated/logs/`. MemoDock uses `transcript_full.jsonl` to supplement `transcript.jsonl` or on its own. |
@@ -136,9 +143,13 @@ Grok Bot accepts `id`, `title`, `messages[{role,content}]` or `conversationId`, 
 
 Drop a file on the import page or select it there. ZIP and JSON archives import immediately. Markdown and plain text open in a preview first.
 
+**Keep the original ZIP for large ChatGPT exports.** Select it in the desktop app even when it exceeds 200 MiB. MemoDock reads `conversations-000.json`, `conversations-001.json` and other numbered parts in order and looks up attachments across the ZIP. It checks the JSON and ZIP checksums of all conversation parts before saving chats. If a part is damaged, download or export again. Reimporting the same chat ID updates its existing copy.
+
+The conversation JSON in one ZIP can total up to 4 GiB uncompressed. Each chat, each attachment and a standalone JSON file can be up to 200 MiB. For a larger total, split the ZIP by part and keep the matching attachments and folders with each part. Split oversized individual items before importing. HTTP uploads retain the 200 MiB request limit and cannot supply a local path.
+
 | Source | Input |
 | --- | --- |
-| ChatGPT | Export ZIP or `conversations.json`. The importer follows the active branch and can resolve bundled images from the ZIP. |
+| ChatGPT | Original ZIP or `conversations.json`. MemoDock follows the active branch and uses image pointers and attachment metadata to find the original files in the ZIP. |
 | Claude | Export ZIP or JSON with messages, available attachments and separate `thinking` blocks. |
 | DeepSeek | ZIP or JSON. The importer follows the active branch and separates `THINK` from `RESPONSE`. |
 | Gemini | Google Takeout activity in JSON or a ZIP containing it. The importer recognizes English and Chinese activity prefixes. |
@@ -184,6 +195,12 @@ npm run build:extension
 Available text, reasoning sections and images depend on the page and its layout. The extension can queue captures locally while disconnected. Its [manifest builder](../packages/extension/build.mjs) lists the exact site, image host and loopback permissions.
 
 ## Search and attachments
+
+Choose **Filter → Source archive** in the chat list and select **All**, **Archived**, **Not archived** or **Unknown**. This describes the original app. Combine it with the app, keywords, stars, dates or tags. Sync after archiving or unarchiving a chat there. Moving a file keeps one copy when the source and chat ID stay the same.
+
+For Codex, MemoDock checks the active and archived folders and matching local thread index entries. For Hermes, ZCode, Cursor and OpenCode, it uses explicit archive flags or timestamps when present. Chats without a reliable signal stay under **Unknown**, including transcript-only Antigravity records, ordinary Claude Code and Pi sessions and compressed oh-my-pi logs without a flag. Age, compression and stars do not establish archive status.
+
+The local `GET /api/conversations` and `GET /api/search` endpoints accept an optional `sourceArchive=all|archived|active|unknown` filter and return `sourceArchive` on each chat. `GET /api/agents/status` and scanned sync results include `recognizedSessions`, `matchedSessions`, `scanCheckedAt` and `uncollectedReasons`. To rescan one source, send `{"agent":"codex","rescan":true}` to `POST /api/sync/agents`. Omitting `rescan` keeps incremental sync.
 
 Scroll the middle column to browse every matching chat, or open **Attachments** and scroll through all the files. You can drag either scrollbar to jump further. Scrolling past the selected chat leaves it open in the reader. In **Select** mode, **Select all** includes matches outside the visible area. Check the count before deleting anything.
 

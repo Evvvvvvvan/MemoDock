@@ -86,3 +86,76 @@ func TestCodexImportTranscript(t *testing.T) {
 		t.Fatal("无法还原首轮时不能虚构用户输入")
 	}
 }
+
+// 只向隔离用户目录写三段测试对话，通过客户端归档和取消归档，不发起模型回合。
+func checkClientArchive(t *testing.T, client *codexRPC, cwd string) {
+	t.Helper()
+	call := func(method, id string) M {
+		t.Helper()
+		args := M{"threadId": id}
+		if method == "thread/read" {
+			args["includeTurns"] = true
+		}
+		reply, err := client.call(method, args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return reply
+	}
+	ids := map[string]string{}
+	for _, key := range []string{"A", "B", "C"} {
+		want := []codexText{{role: "user", text: "Expedition " + key}, {role: "assistant", text: "Trail " + key}}
+		id, err := client.fork(cwd, "MemoDockArchive"+key, want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !matchesHistory(obj(call("thread/read", id)["thread"]), want, false) {
+			t.Fatal("客户端回读的分叉会话不完整", key)
+		}
+		ids[key] = id
+	}
+	s := newStoreFixture(t)
+	check := func(archived string, rescan bool) {
+		t.Helper()
+		report, err := s.syncSources("codex", s.Config(), rescan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range maps(report["results"]) {
+			if r["agent"] == "codex" && (integer(r["recognizedSessions"]) != 3 || integer(r["matchedSessions"]) != 3 || len(texts(r["errors"])) > 0) {
+				t.Fatal("未收齐三个客户端线程", r)
+			}
+		}
+		rows, err := s.Search(M{"platform": "codex", "q": "Expedition"})
+		if err != nil || integer(rows["total"]) != 3 {
+			t.Fatal("按关键词没有找到全部线程", err)
+		}
+		for key, id := range ids {
+			c, err := s.Conversation(StableID("codex", id))
+			messages := maps(c["messages"])
+			state := "active"
+			if key == archived {
+				state = "archived"
+			}
+			if err != nil || c["sourceArchive"] != state || len(messages) != 2 ||
+				messages[0]["content"] != "Expedition "+key || messages[1]["content"] != "Trail "+key {
+				t.Fatal("子线程ID、归档状态或正文不一致", key, err)
+			}
+		}
+		filtered, err := s.Search(M{"platform": "codex", "sourceArchive": "archived", "q": "Expedition"})
+		if err != nil || integer(filtered["total"]) != 1 || maps(filtered["items"])[0]["externalId"] != ids[archived] {
+			t.Fatal("客户端和归档筛选结果不一致", err)
+		}
+		t.Logf("客户端线程A/B/C均可检索，归档%s，重扫=%t，正文和稳定ID一致", archived, rescan)
+	}
+	call("thread/archive", ids["B"])
+	check("B", false)
+	call("thread/archive", ids["A"])
+	call("thread/unarchive", ids["B"])
+	check("A", false)
+	check("A", true)
+	call("thread/unarchive", ids["A"])
+	call("thread/archive", ids["B"])
+	check("B", false)
+	check("B", false)
+}

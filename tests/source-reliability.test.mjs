@@ -162,3 +162,92 @@ it('疑似缺口跨重启保留，单独重试可修复同时间戳的文件且�
   syncLocalAgents(store, options);
   assert.equal(health().skippedUnchanged, 1);
 });
+
+it('来源归档与收录分开统计，原路径来回移动、筛选与单独重扫保持稳定ID', async (t) => {
+  const root = fixture(t);
+  const home = process.platform === 'win32' ? 'USERPROFILE' : 'HOME';
+  const previous = process.env[home];
+  process.env[home] = root;
+  const store = new MemoDockStore(path.join(root, 'data'));
+  store.saveConfig({ autoSyncAgents: false });
+  const server = createMemoDockServer(store, { port: 0 });
+  try {
+    await server.ready;
+    const request = async (route, body, status = 200) => {
+      const res = await fetch(`http://127.0.0.1:${server.port}/api/${route}`, {
+        method: body ? 'POST' : 'GET',
+        headers: { Authorization: 'Bearer ' + store.getAuthToken(), 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      assert.equal(res.status, status, route);
+      return res.json();
+    };
+    const folder = (archived) => path.join(root, '.codex', archived ? 'archived_sessions' : 'sessions');
+    for (const b of [false, true]) fs.mkdirSync(folder(b), { recursive: true });
+    const file = (id, archived) => path.join(folder(archived), id + '.jsonl');
+    for (const id of ['a', 'b', 'c']) {
+      fs.writeFileSync(file(id, id === 'b'), lines(
+        { type: 'session_meta', payload: { id, session_id: id, forked_from_id: 'parent' } },
+        { type: 'session_meta', payload: { id: 'parent', session_id: 'parent' } },
+        { type: 'response_item', timestamp: '2026-06-02T11:22:33Z',
+          payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Atlas ' + id }] } }
+      ));
+    }
+    fs.writeFileSync(file('empty', false), lines({ type: 'session_meta', payload: { id: 'empty' } }));
+    fs.writeFileSync(file('child', false), lines({ type: 'session_meta', payload: { id: 'worker', session_id: 'a', source: { subagent: {} } } }));
+    const check = async (expected, rescan = false) => {
+      const out = await request('sync/agents', rescan ? { agent: 'codex', rescan: true } : { agent: 'codex' });
+      const item = out.summary.results.find(row => row.agent === 'codex');
+      assert.deepEqual(item.errors, []);
+      if (rescan) assert.ok(item.synced <= 1);
+      assert.equal(item.scannedFiles, 5);
+      assert.equal(item.recognizedSessions, 3);
+      assert.equal(item.matchedSessions, 3);
+      assert.equal(item.uncollectedReasons.emptyRecords, 1);
+      assert.equal(item.uncollectedReasons.subagents, 1);
+      const archived = await request('conversations?sourceArchive=archived&q=Atlas&platform=codex');
+      assert.deepEqual(archived.items.map(c => [c.externalId, c.sourceArchive]), [[expected, 'archived']]);
+      assert.equal((await request('search?sourceArchive=active')).total, 2);
+      assert.equal((await request('search?sourceArchive=unknown')).total, 0);
+      assert.equal((await request('conversations')).total, 3);
+      return archived.items[0].id;
+    };
+    const b = await check('b');
+    const concurrent = await Promise.all([
+      request('sync/agents', { agent: 'codex', rescan: true }),
+      request('sync/agents', { agent: 'codex' }),
+    ]);
+    for (const { summary } of concurrent) {
+      const row = summary.results.find(x => x.agent === 'codex');
+      assert.equal(row.matchedSessions, 3);
+      assert.equal(row.synced, 0);
+      assert.deepEqual(row.errors, []);
+    }
+    store.updateConversation(b, { title: '本机改名', tags: ['focus'], starred: true });
+    const move = (id, to) => fs.renameSync(file(id, !to), file(id, to));
+    move('a', true);
+    move('b', false);
+    const a = await check('a');
+    assert.equal(await check('a', true), a);
+    const combo = await request('search?sourceArchive=active&platform=codex&tag=focus&starred=true&q=Atlas&from=2026-01&to=2026-12');
+    assert.deepEqual(combo.items.map(c => [c.id, c.title]), [[b, '本机改名']]);
+    move('a', false);
+    move('b', true);
+    assert.equal(await check('b'), b);
+    assert.equal((await request('conversations/' + b)).conversation.sourceArchive, 'archived');
+    store.deleteConversation(a);
+    const row = (await request('agents/status')).agents.find(a => a.agent === 'codex');
+    assert.equal(row.recognizedSessions, 3);
+    assert.equal(row.matchedSessions, 2);
+    assert.equal(row.syncedConversations, 2);
+    assert.equal(await check('b', true), b);
+    await request('sync/agents', { rescan: true }, 400);
+    await request('sync/agents', { agent: 'codex', rescan: 'yes' }, 400);
+    await request('search?sourceArchive=invalid', undefined, 400);
+  } finally {
+    await server.close();
+    store.close();
+    if (previous === undefined) delete process.env[home];
+    else process.env[home] = previous;
+  }
+});

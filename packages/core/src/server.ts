@@ -611,7 +611,7 @@ export function createMemoDockServer(
   let lastSync: AgentSyncSummary | null = null;
   let syncTimer: NodeJS.Timeout | null = null;
   let inFlightFullSync: Promise<AgentSyncSummary> | null = null;
-  const pendingSyncs = new Set<Promise<AgentSyncSummary>>();
+  const pendingSyncs = new Map<Promise<AgentSyncSummary>, LocalAgentId[] | undefined>();
   let closing: Promise<void> | undefined;
   const runtimePath = path.join(store.dataDir, 'runtime.json');
   let runtimeWritten = false;
@@ -724,16 +724,22 @@ export function createMemoDockServer(
     return summary;
   };
 
-  const triggerAgentSyncAsync = async (only?: LocalAgentId[]): Promise<AgentSyncSummary> => {
+  const triggerAgentSyncAsync = async (only?: LocalAgentId[], rescan = false): Promise<AgentSyncSummary> => {
     if (closing) throw new HttpError(503, '服务正在关闭，无法开始同步');
     const isFull = !only || only.length === 0;
     if (isFull && inFlightFullSync) {
       return inFlightFullSync;
     }
-    const runPromise = syncLocalAgentsAsync(store, {
+    // 重扫和定时同步不能用两份不同的文件清单覆盖同一来源，互不相交的来源可以并行。
+    const conflicts = [...pendingSyncs].filter(([, active]) =>
+      isFull || !active?.length || only?.some(agent => active.includes(agent))
+    ).map(([running]) => running);
+    const sync = () => syncLocalAgentsAsync(store, {
       roots: options?.roots,
       only,
-    }).then((summary) => {
+      rescan,
+    });
+    const runPromise = (conflicts.length ? Promise.allSettled(conflicts).then(sync) : sync()).then((summary) => {
       lastSync = summary;
       broadcastEvent({
         type: 'sync_completed',
@@ -743,7 +749,7 @@ export function createMemoDockServer(
       return summary;
     });
 
-    pendingSyncs.add(runPromise);
+    pendingSyncs.set(runPromise, only);
     if (isFull) inFlightFullSync = runPromise;
     try {
       return await runPromise;
@@ -1061,7 +1067,11 @@ export function createMemoDockServer(
         const limit = Number(urlObj.searchParams.get('limit') || 50);
         const offset = Number(urlObj.searchParams.get('offset') || 0);
 
-        const result = store.search({ q, platform, starred, tag, from, to, limit, offset });
+        const sourceArchive = urlObj.searchParams.get('sourceArchive') || 'all';
+        if (sourceArchive !== 'archived' && sourceArchive !== 'active' && sourceArchive !== 'unknown' && sourceArchive !== 'all') {
+          throw new HttpError(400, '来源归档状态无效 / sourceArchive must be all, archived, active or unknown');
+        }
+        const result = store.search({ q, platform, starred, tag, from, to, limit, offset, sourceArchive });
         sendJson(res, 200, result);
         return;
       }
@@ -1301,7 +1311,7 @@ export function createMemoDockServer(
 
       // Local agent sync (full or single agent, non-blocking async)
       if (req.method === 'POST' && pathname === '/api/sync/agents') {
-        const body = await readJsonBody<{ agent?: unknown }>(req);
+        const body = await readJsonBody<{ agent?: unknown; rescan?: unknown }>(req);
         let only: LocalAgentId[] | undefined;
         if (body.agent !== undefined && body.agent !== null && body.agent !== '') {
           const agentStr = String(body.agent).trim();
@@ -1311,7 +1321,10 @@ export function createMemoDockServer(
           }
           only = [agentStr];
         }
-        const summary = await triggerAgentSyncAsync(only);
+        if ((body.rescan != null && typeof body.rescan !== 'boolean') || (body.rescan === true && !only)) {
+          throw new HttpError(400, '重扫需指定单个来源和布尔值 / Specify one agent and a boolean rescan flag');
+        }
+        const summary = await triggerAgentSyncAsync(only, body.rescan === true);
         sendJson(res, 200, { summary });
         return;
       }
@@ -1642,7 +1655,7 @@ export function createMemoDockServer(
         });
       }).then(async () => {
         // 定时同步和已断开连接的单来源任务仍会在文件之间让出事件循环，必须等它们停用数据库。
-        await Promise.allSettled(pendingSyncs);
+        await Promise.allSettled(pendingSyncs.keys());
       }),
   };
 }

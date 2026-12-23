@@ -136,6 +136,7 @@ jobs:
           npm run build:core
           node node_modules/typescript/bin/tsc -p packages/mcp
           node --test --test-name-pattern='completes JSON-RPC|MCP参数校验|executes recall' tests/mcp.test.mjs
+          node --test --test-name-pattern='numbered ChatGPT|来源归档与收录' tests/importers-collectors.test.mjs tests/source-reliability.test.mjs
       - name: Check Gemini sidebar titles in Edge
         run: |
           npm run build:extension
@@ -216,7 +217,7 @@ jobs:
             'TestProjectContext', 'TestProjectPreferences', 'TestProjectExchange', 'TestProjectCLI', 'TestProjectPermission',
             'TestProjectProgress', 'TestProjectExtraction',
             'TestNativeMCPClients', 'TestNativeStdio', 'TestNativeSecurityAndPairing',
-            'TestWindowsCodexImportLive', 'TestSearchLiteral', 'TestSearchPrefersCompleteSnippet',
+            'TestWindowsCodexImportLive', 'TestWindowsCodexArchiveLive', 'TestSearchLiteral', 'TestSearchPrefersCompleteSnippet',
             'TestDesktopListWindow', 'TestFirstPageResume',
             'TestCodexStream', 'TestCollectCodexActiveHistory', 'TestCollectMediaCodexArchive',
             'TestAdditionalLocalSessions', 'TestCodexVolumeChain', 'TestCodexImportTranscript',
@@ -226,6 +227,8 @@ jobs:
             'TestNativeAntigravity', 'TestWebHandoff',
             'TestPiNativeSession', 'TestPiHistory', 'TestOmpNativeSession', 'TestTraeCapture', 'TestTraePackagedHook', 'TestTraeHistory',
             'TestWorkBuddyTitleRecovery', 'TestWorkBuddyQueryTitle', 'TestZCodeSplitHistory', 'TestGeminiWebTitles',
+            'TestChatGPTShards', 'TestChatGPTLocalLargeZIP', 'TestImportZipRoundTrip', 'TestImportActiveBranchAndGemini',
+            'TestSourceArchive', 'TestSourceArchiveDatabase', 'TestSourceRescan', 'TestCollectMediaCodexSubagent',
             'TestHermesHistory', 'TestHermesImport', 'TestHermesProfileOwner', 'TestHermesIndexCompatibility', 'TestHermesImportRollback'
           )
           $pattern = '^(TestWindows.*|TestDSHTransfer.*|' + ($cases -join '|') + ')$'

@@ -160,7 +160,12 @@ func TestListClearFilters(t *testing.T) {
 	file := listPosition{ID: "file", Index: 82, Inset: 16}
 	m.chatView.position, m.fileView.position = chat, file
 	m.query, m.attachQuery, m.attachKind = "query", "png", "image"
+	m.manage.sourceArchive = "archived"
+	m.manage.selection = map[string]bool{"chat": true}
 	m.listFilters()
+	if m.manage.selection != nil || m.listFilters().Get("sourceArchive") != "archived" {
+		t.Fatal("更换归档筛选应清除原范围的多选")
+	}
 	m.chatView.changeScope(m.manage.scope, m.query)
 	m.fileView.changeScope(m.attachKind, m.attachQuery)
 	m.chatView.position = listPosition{ID: "match", Index: 4, Inset: 9}
@@ -172,11 +177,12 @@ func TestListClearFilters(t *testing.T) {
 	if err := next.restoreLayout(dir); err != nil {
 		t.Fatal(err)
 	}
-	if next.query != m.query || next.attachQuery != m.attachQuery || next.attachKind != m.attachKind ||
+	if next.query != m.query || next.attachQuery != m.attachQuery || next.attachKind != m.attachKind || next.manage.sourceArchive != "archived" ||
 		next.chatView.position != m.chatView.position || next.fileView.position != m.fileView.position {
 		t.Fatal("筛选条件和对应位置需要一起恢复")
 	}
 	next.query, next.attachQuery, next.attachKind = "", "", "all"
+	next.resetFilters()
 	next.listFilters()
 	next.chatView.changeScope(next.manage.scope, "")
 	next.fileView.changeScope(next.attachKind, "")
@@ -184,7 +190,7 @@ func TestListClearFilters(t *testing.T) {
 		t.Fatal("重启后清除筛选应返回原列表位置")
 	}
 	p := next.currentLayout()
-	if p.ChatQuery != "" || p.FileQuery != "" || p.AllChats.ID != "" || p.AllFiles.ID != "" {
+	if p.ChatQuery != "" || p.AgentArchive != "" || p.FileQuery != "" || p.AllChats.ID != "" || p.AllFiles.ID != "" {
 		t.Fatal("清除筛选后仍会写入旧查询或冗余位置")
 	}
 }

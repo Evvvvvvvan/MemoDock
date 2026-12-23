@@ -159,6 +159,48 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
     }
   });
 
+  it('reads every numbered ChatGPT shard with shared files and rejects an invalid last shard before writing', () => {
+    const store = new MemoDockStore(path.join(tmpRoot, 'chatgpt-shards'));
+    const shard = (id) => strToU8(JSON.stringify([{
+      id, current_node: 'n',
+      mapping: { n: { id: 'n', message: {
+        author: { role: 'user' },
+        content: { parts: [id, { asset_pointer: 'file-service://file_1' }] },
+        metadata: { attachments: [{ id: 'file_1' }, { id: 'file-doc', name: 'map.pdf' }, { id: 'file-table', name: 'table.json' }] },
+      } } },
+    }]));
+    const entries = {
+      'profile.json': strToU8('{}'),
+      'preferences-backup.json': strToU8('{}'),
+      'data/__MACOSX/conversations-000.json': strToU8('ignored'),
+      'data/conversations-010.json': shard('last'),
+      'data/conversations-002.json': shard('first'),
+      'files/file-10-image.png': SAMPLE_PNG_BYTES,
+      'files/file_doc-map.pdf': SAMPLE_PDF_BYTES,
+      'files/file_table-table.json': strToU8('{"id":42}'),
+    };
+    const read = (data) => importBufferIntoStore(store, Buffer.from(zipSync(data)), 'export.zip', 'auto');
+    try {
+      const failure = read({ ...entries, 'data/conversations-010.json': strToU8('[') });
+      assert.equal(failure.imported, 0);
+      assert.equal(failure.errors.length, 1);
+      assert.equal(store.search({}).total, 0);
+      assert.equal(read(entries).imported, 2);
+      assert.equal(read(entries).updated, 2);
+      const items = store.search({ platform: 'chatgpt' }).items;
+      assert.equal(items.length, 2);
+      for (const { id } of items) {
+        const files = store.getConversation(id).messages[0].attachments;
+        assert.equal(files.length, 2);
+        assert.equal(files[0].filename, 'map.pdf');
+        assert.deepEqual(fs.readFileSync(files[0].localPath), SAMPLE_PDF_BYTES);
+        assert.equal(fs.readFileSync(files[1].localPath, 'utf8'), '{"id":42}');
+      }
+    } finally {
+      store.close();
+    }
+  });
+
   it('imports Claude official conversations.json export with thinking blocks and attachments', () => {
     const claudeExport = [
       {
@@ -820,6 +862,7 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
           tabs: [
             {
               tabId: 'cursor-tab-1',
+              isArchived: false,
               chatTitle: 'Cursor调试Vite构建产物',
               bubbles: [
                 { id: 'b1', type: 'user', text: 'Vite打包后chunk体积太大怎么拆分？' },
@@ -842,6 +885,7 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
         'composerData:comp-99',
         JSON.stringify({
           composerId: 'comp-99',
+          isArchived: true,
           name: 'Cursor Composer重构',
           fullConversationHeadersOnly: [
             { bubbleId: 'bub-u1', type: 1 },
@@ -867,6 +911,7 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
       opencodeFile,
       JSON.stringify({
         id: 'oc-ses-1',
+        time: { archived: 1797500000000 },
         title: 'OpenCode终端测试会话',
         messages: [
           { id: '1', role: 'user', content: '帮我写一个Makefile构建目标' },
@@ -1118,8 +1163,17 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
         assert.equal(item.errors.length, 0, `${item.agent} had errors: ${item.errors.join('; ')}`);
         const expected = item.agent === 'cursor' ? 2 : 1;
         assert.equal(item.synced, expected, `${item.agent} expected ${expected} synced`);
+        assert.equal(item.recognizedSessions, expected, item.agent);
+        assert.equal(item.matchedSessions, expected, item.agent);
+        assert.ok(item.scanCheckedAt);
+        const unknown = ['codex', 'cursor', 'opencode'].includes(item.agent) ? 0 : expected;
+        assert.equal(store.search({ platform: item.agent, sourceArchive: 'unknown' }).total, unknown, item.agent);
         assert.equal(item.skippedUnchanged, 0);
       }
+      assert.equal(store.search({ platform: 'cursor', sourceArchive: 'archived' }).total, 1);
+      assert.equal(store.search({ platform: 'cursor', sourceArchive: 'active' }).total, 1);
+      assert.equal(store.search({ platform: 'opencode', sourceArchive: 'archived' }).total, 1);
+      assert.equal(store.search({ platform: 'codex', sourceArchive: 'active' }).total, 1);
 
       // Verify empty / subagent files were recorded in source_scan_cache as 'empty'
       assert.equal(store.getSourceScanRecord(agEmptyFile)?.status, 'empty');
@@ -1163,6 +1217,8 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
       assert.equal(second.totalSynced, 0);
       for (const item of second.results) {
         assert.equal(item.synced, 0);
+        assert.equal(item.recognizedSessions, item.agent === 'cursor' ? 2 : 1);
+        assert.equal(item.matchedSessions, item.recognizedSessions);
         assert.equal(
           item.skippedUnchanged,
           item.scannedFiles,

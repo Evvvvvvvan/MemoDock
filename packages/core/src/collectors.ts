@@ -6,6 +6,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import zlib from 'node:zlib';
 import { MemoDockStore } from './db.js';
+import { archiveMetadata, type CollectedChat, type SourceScan } from './source-inventory.js';
 import { makeStableId } from './stable-id.js';
 import { workBuddyTitle, workBuddyWrapped } from './workbuddy.js';
 import {
@@ -17,6 +18,7 @@ import {
   MessageInput,
   PLATFORM_META,
   PlatformId,
+  SourceArchive,
   UpsertConversationInput,
 } from './types.js';
 
@@ -146,13 +148,14 @@ function piSessionsDir(home: string): string {
 
 type AgentEntry = Record<string, unknown>;
 
-function parseAgentFile(filePath: string, platform: 'pi' | 'omp' | 'trae_cn'): UpsertConversationInput | null {
+function parseAgentFile(filePath: string, platform: 'pi' | 'omp' | 'trae_cn'): CollectedChat | null {
   const stat = fs.statSync(filePath);
   const raw = platform === 'omp' && filePath.endsWith('.jsonl.gz')
     ? zlib.gunzipSync(fs.readFileSync(filePath), { maxOutputLength: 256 << 20 }).toString()
     : fs.readFileSync(filePath, 'utf-8');
   const messages: MessageInput[] = [];
   let externalId = path.basename(filePath, '.jsonl');
+  let sourceArchive: SourceArchive = 'unknown';
   let title = '';
   let model = '';
   let workspaceCwd = '';
@@ -214,6 +217,7 @@ function parseAgentFile(filePath: string, platform: 'pi' | 'omp' | 'trae_cn'): U
       if (header?.type !== 'session' || !header.id || Number(header.version) > 3) throw new LogGapError('无法识别会话头');
       title ||= String(header.title || '');
       externalId = String(header.id);
+      sourceArchive = archiveMetadata(header);
       workspaceCwd = String(header.cwd || '');
       createdAt = toIsoTime(header.timestamp);
       let leaf = '';
@@ -273,7 +277,7 @@ function parseAgentFile(filePath: string, platform: 'pi' | 'omp' | 'trae_cn'): U
     }
   }
   if (!messages.length) return null;
-  return { platform, externalId, workspaceCwd, model, messages,
+  return { platform, externalId, workspaceCwd, model, messages, sourceArchive,
     title: cleanTitle(title || messages.find(m => m.role === 'user')?.content || messages[0].content, PLATFORM_META[platform].name),
     createdAt: createdAt || messages[0].createdAt || stat.birthtime.toISOString(),
     updatedAt: messages[messages.length - 1].createdAt || stat.mtime.toISOString(),
@@ -662,11 +666,11 @@ interface CodexPart {
   linked?: boolean;
 }
 
-function syncCodexGroup(files: string[], store: MemoDockStore, item: AgentSyncItem): void {
+function syncCodexGroup(files: string[], store: MemoDockStore, item: AgentSyncItem, scan: SourceScan): void {
   const mtimes = files.map(file => fs.statSync(file).mtimeMs);
   if (files.every((file, i) => {
     const cache = store.getSourceScanRecord(file);
-    return cache?.status === 'synced' && Math.abs(cache.mtimeMs - mtimes[i]) < 1;
+    return !scan.needsRead(file) && cache?.status === 'synced' && Math.abs(cache.mtimeMs - mtimes[i]) < 1;
   })) {
     item.skippedUnchanged += files.length;
     return;
@@ -708,7 +712,10 @@ function syncCodexGroup(files: string[], store: MemoDockStore, item: AgentSyncIt
   }
   const chats: UpsertConversationInput[] = [];
   for (const leaf of parts.values()) {
-    if (leaf.linked) continue;
+    if (leaf.linked) {
+      scan.skip(leaf.file, 'volume');
+      continue;
+    }
     const chain = [leaf.bytes];
     let start = leaf;
     while (start.parent) {
@@ -718,12 +725,12 @@ function syncCodexGroup(files: string[], store: MemoDockStore, item: AgentSyncIt
     const chat = parseCodexData(leaf.file, chain.reverse(), start.header.ordinal);
     if (!chat || chat.parseHadBadLines || new Set(chat.messages.map(m => m.externalId)).size !== chat.messages.length) throw gap;
     if (start.thread !== chat.externalId) chat.externalId += '/thread/' + start.thread;
+    scan.record(leaf.file, [chat]);
     chats.push(chat);
   }
   if (files.some((file, i) => fs.statSync(file).mtimeMs !== mtimes[i])) throw gap;
-  for (const chat of chats) store.upsertConversation({ ...chat, sourceKind: 'agent_collector' });
+  item.synced += syncSessionDb(chats, store, scan.rescan);
   files.forEach((file, i) => store.setSourceScanMtime(file, mtimes[i], 'synced'));
-  item.synced += chats.length;
 }
 
 // 未压缩的长会话按块读取，跨块的 UTF-8 字符要等到整行凑齐后再解码。
@@ -765,8 +772,9 @@ export function parseCodexSession(filePath: string): UpsertConversationInput | n
   return parseCodexData(filePath, [readCodexData(filePath)]);
 }
 
-function parseCodexData(filePath: string, parts: (Buffer | string)[], ordinal?: number): UpsertConversationInput | null {
+function parseCodexData(filePath: string, parts: (Buffer | string)[], ordinal?: number, subagent?: () => void): UpsertConversationInput | null {
   const lines = codexLines(parts);
+  let forked = false;
   let imported = false, remaining = 0, visible = 0;
   let parseHadBadLines = false;
   const messages: MessageInput[] = [];
@@ -798,10 +806,14 @@ function parseCodexData(filePath: string, parts: (Buffer | string)[], ordinal?: 
       : {}) as Record<string, unknown>;
 
     if (ordinal !== undefined && obj.ordinal !== ordinal++) throw new LogGapError('Codex 分卷序号不连续');
+    // 继承的会话头属于父线程，不覆盖当前分支的ID、工作目录或来源类型。
+    if (forked && t === 'session_meta') continue;
     if (t === 'session_meta' && payload.source && typeof payload.source === 'object' &&
-        'subagent' in payload.source && payload.session_id && payload.id !== payload.session_id) return null;
+        'subagent' in payload.source && payload.session_id && payload.id !== payload.session_id) {
+      subagent?.();
+      return null;
+    }
     if (imported) {
-      if (t === 'session_meta') continue;
       if (visible > 0 && t === 'event_msg' && (payload.type === 'user_message' || payload.type === 'agent_message')) {
         if (--visible === 0) remaining = 0;
         continue;
@@ -813,6 +825,7 @@ function parseCodexData(filePath: string, parts: (Buffer | string)[], ordinal?: 
     }
     if (t === 'session_meta') {
       if (payload.forked_from_id || payload.memodock_import === true) {
+        forked = true;
         const count = /^MemoDock-Import-[0-9a-f]+-(\d+)$/.exec(String(payload.originator || ''));
         remaining = visible = Number(count?.[1] || 0);
         imported = remaining > 0;
@@ -1085,7 +1098,7 @@ export function parseClaudeCodeSession(filePath: string): UpsertConversationInpu
   };
 }
 
-export function parseGeminiCliSession(filePath: string): UpsertConversationInput | null {
+export function parseGeminiCliSession(filePath: string): CollectedChat | null {
   let obj: Record<string, unknown>;
   try {
     obj = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as Record<string, unknown>;
@@ -1162,6 +1175,7 @@ export function parseGeminiCliSession(filePath: string): UpsertConversationInput
   return {
     externalId: extId,
     platform: 'gemini_cli',
+    sourceArchive: archiveMetadata(obj),
     title: cleanTitle(explicitTitle || firstUser, `Gemini CLI ${extId.slice(0, 8)}`),
     model: model || 'gemini-cli',
     workspaceCwd: cwd,
@@ -1231,8 +1245,8 @@ function parseCursorTabsList(
   filePath: string,
   stat: fs.Stats,
   workspaceCwd: string
-): UpsertConversationInput[] {
-  const out: UpsertConversationInput[] = [];
+): CollectedChat[] {
+  const out: CollectedChat[] = [];
   for (let idx = 0; idx < tabs.length; idx++) {
     const tab = tabs[idx];
     const bubbles = Array.isArray(tab.bubbles) ? (tab.bubbles as Record<string, unknown>[]) : [];
@@ -1256,6 +1270,7 @@ function parseCursorTabsList(
     out.push({
       externalId: tabId,
       platform: 'cursor',
+      sourceArchive: archiveMetadata(tab),
       title: cleanTitle(String(tab.chatTitle || tab.title || firstUser), 'Cursor对话'),
       model,
       workspaceCwd,
@@ -1275,7 +1290,7 @@ function parseCursorComposerObj(
   stat: fs.Stats,
   workspaceCwd: string,
   bubbleLookup?: (composerId: string, bubbleId: string) => Record<string, unknown> | null
-): UpsertConversationInput | null {
+): CollectedChat | null {
   const compId = String(comp.composerId || comp.id || '');
   if (!compId) return null;
 
@@ -1332,6 +1347,7 @@ function parseCursorComposerObj(
   return {
     externalId: `composer-${compId}`,
     platform: 'cursor',
+    sourceArchive: archiveMetadata(comp),
     title: cleanTitle(String(comp.name || comp.title || firstUser), `Cursor Composer ${compId.slice(0, 8)}`),
     model,
     workspaceCwd,
@@ -1523,14 +1539,6 @@ export function parseCursorDb(filePath: string): UpsertConversationInput[] {
   return results;
 }
 
-function syncCursorWorkspaceDb(filePath: string, store: MemoDockStore): number {
-  const convs = parseCursorDb(filePath);
-  for (const conv of convs) {
-    store.upsertConversation({ ...conv, sourceKind: 'agent_collector' });
-  }
-  return convs.length;
-}
-
 function collectOpenCodeSplitMessages(sessionFile: string, sessionId: string): MessageInput[] {
   // OpenCode split storage: .../storage/session/<projectId>/<sessionId>.json
   // messages in: .../storage/message/<sessionId>/*.json
@@ -1622,7 +1630,7 @@ function collectOpenCodeSplitMessages(sessionFile: string, sessionId: string): M
   return loaded.map((x) => x.msg);
 }
 
-export function parseOpenCodeSession(filePath: string): UpsertConversationInput | null {
+export function parseOpenCodeSession(filePath: string): CollectedChat | null {
   let obj: Record<string, unknown>;
   try {
     obj = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as Record<string, unknown>;
@@ -1669,6 +1677,7 @@ export function parseOpenCodeSession(filePath: string): UpsertConversationInput 
   return {
     externalId: sessionId,
     platform: 'opencode',
+    sourceArchive: 'archived' in timeObj ? archiveMetadata({ time_archived: timeObj.archived }) : archiveMetadata(obj),
     title: cleanTitle(String(obj.title || firstUser), `OpenCode会话 ${sessionId.slice(0, 8)}`),
     model: typeof obj.model === 'string' ? obj.model : '',
     workspaceCwd: cwd,
@@ -2149,14 +2158,14 @@ function parseMaybeJsonContent(raw: unknown): { content: string; thinking: strin
   return { content: trimmed, thinking: '' };
 }
 
-function parseHermesDb(filePath: string, sourceMtimeMs: number): UpsertConversationInput[] {
+function parseHermesDb(filePath: string, sourceMtimeMs: number): CollectedChat[] {
   const db = new DatabaseSync(filePath, { readOnly: true });
   try {
     db.exec('PRAGMA busy_timeout=3000; PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; BEGIN');
     const columns = (table: string) => new Set(db.prepare('SELECT name FROM pragma_table_info(?)').all(table).map(r => r.name));
     const sessions = columns('sessions');
     const messages = columns('messages');
-    const fields = ['id', 'started_at', ...['title', 'cwd', 'model', 'ended_at'].filter(k => sessions.has(k))];
+    const fields = ['id', 'started_at', ...['title', 'cwd', 'model', 'ended_at', 'archived'].filter(k => sessions.has(k))];
     const rows = db.prepare('SELECT ' + fields.join(',') + ' FROM sessions' + (sessions.has('hidden') ? ' WHERE hidden=0' : '')).all();
     // 压缩历史与重写后的活动版本共享同一个显示位置，只收录可见问答。
     const where = ['session_id=?'];
@@ -2177,7 +2186,7 @@ function parseHermesDb(filePath: string, sourceMtimeMs: number): UpsertConversat
         source + ') WHERE choice=1 AND visible ORDER BY COALESCE(display_order,id),id'
       : select + source + ' AND ' + keep + ' ORDER BY id');
     const prefix = 'hermes-' + createHash('sha256').update(path.dirname(filePath)).digest('hex').slice(0, 16) + '-';
-    const result: UpsertConversationInput[] = [];
+    const result: CollectedChat[] = [];
     for (const row of rows) {
       if (typeof row.id !== 'string' || !row.id) continue;
       const lines: MessageInput[] = [];
@@ -2205,6 +2214,7 @@ function parseHermesDb(filePath: string, sourceMtimeMs: number): UpsertConversat
       const first = lines.find(m => m.role === 'user') ?? lines[0];
       result.push({
         externalId: prefix + row.id, platform: 'hermes',
+        sourceArchive: archiveMetadata(row),
         title: cleanTitle(String(row.title || first.content), 'Hermes ' + row.id.slice(0, 8)),
         model: String(row.model || ''), workspaceCwd: String(row.cwd || ''),
         createdAt: toIsoTime(row.started_at) ?? lines[0].createdAt,
@@ -2222,27 +2232,30 @@ function readZCodeParts(
   db: DatabaseSync,
   filePath: string,
   columns: (table: string) => Set<string>
-): UpsertConversationInput[] {
+): CollectedChat[] {
   const stat = fs.statSync(filePath);
   const sourceMtimeMs = getEffectiveFileMtime('zcode', filePath);
   const messages = columns('message');
   const parts = columns('part');
   const order = ['s.id', messages.has('sequence') && 'm.sequence', 'm.time_created', 'm.id',
     parts.has('sequence') && 'p.sequence', parts.has('time_created') && 'p.time_created', 'p.id'];
-  const where = columns('session').has('time_deleted') ? 'AND (s.time_deleted IS NULL OR s.time_deleted=0)' : '';
-  const rows = db.prepare(`SELECT s.id AS sid,s.title,s.directory,s.time_created AS created,s.time_updated AS updated,
+  const sessions = columns('session');
+  const archived = sessions.has('time_archived') ? 's.time_archived,' : '';
+  const where = sessions.has('time_deleted') ? 'AND (s.time_deleted IS NULL OR s.time_deleted=0)' : '';
+  const rows = db.prepare(`SELECT ${archived}s.id AS sid,s.title,s.directory,s.time_created AS created,s.time_updated AS updated,
     m.id AS mid,m.time_created AS stamp,m.data AS message,p.data AS part
     FROM session s JOIN message m ON m.session_id=s.id
     JOIN part p ON p.session_id=s.id AND p.message_id=m.id
     WHERE CASE WHEN json_valid(p.data) THEN json_extract(p.data,'$.type') IN ('text','reasoning','thinking') ELSE 1 END
     ${where} ORDER BY ${order.filter(Boolean).join(',')}`).iterate();
-  const results: UpsertConversationInput[] = [];
-  let current: UpsertConversationInput | undefined;
+  const results: CollectedChat[] = [];
+  let current: CollectedChat | undefined;
   let previous = '';
   for (const row of rows) {
     const id = 'zcode-' + row.sid;
     if (current?.externalId !== id) {
       current = {
+        sourceArchive: archiveMetadata(row),
         externalId: id, platform: 'zcode', title: String(row.title ?? ''), workspaceCwd: String(row.directory || ''),
         createdAt: toIsoTime(row.created) || stat.birthtime.toISOString(),
         updatedAt: toIsoTime(row.updated) || stat.mtime.toISOString(),
@@ -2287,8 +2300,8 @@ function readZCodeParts(
   return results.filter(conv => conv.messages.length || conv.parseHadBadLines);
 }
 
-export function parseZCodeDb(filePath: string): UpsertConversationInput[] {
-  const results: UpsertConversationInput[] = [];
+export function parseZCodeDb(filePath: string): CollectedChat[] {
+  const results: CollectedChat[] = [];
   const stat = fs.statSync(filePath);
   let db: DatabaseSync | null = null;
 
@@ -2325,7 +2338,7 @@ export function parseZCodeDb(filePath: string): UpsertConversationInput[] {
       tables.get('sessions') || tables.get('conversations') || tables.get('chats') || null;
     const sessionMetaById = new Map<
       string,
-      { title: string; cwd: string; model: string; createdAt?: string; updatedAt?: string }
+      { title: string; cwd: string; model: string; sourceArchive: SourceArchive; createdAt?: string; updatedAt?: string }
     >();
 
     if (sessionTable) {
@@ -2344,6 +2357,7 @@ export function parseZCodeDb(filePath: string): UpsertConversationInput[] {
           const sid = String(row[idCol] || '').trim();
           if (!sid) continue;
           sessionMetaById.set(sid, {
+            sourceArchive: archiveMetadata(row),
             title: titleCol && typeof row[titleCol] === 'string' ? row[titleCol] : '',
             cwd: cwdCol && typeof row[cwdCol] === 'string' ? row[cwdCol] : '',
             model: modelCol && typeof row[modelCol] === 'string' ? row[modelCol] : '',
@@ -2412,6 +2426,7 @@ export function parseZCodeDb(filePath: string): UpsertConversationInput[] {
       results.push({
         externalId: `zcode-${sid}`,
         platform: 'zcode',
+        sourceArchive: meta?.sourceArchive,
         title: cleanTitle(meta?.title || firstUser, `ZCode会话 ${sid.slice(0, 8)}`),
         model: meta?.model || '',
         workspaceCwd: meta?.cwd || '',
@@ -2471,7 +2486,7 @@ function parseLocalChatJson(
   filePath: string,
   platform: 'qwen_work' | 'grok_bot',
   stat = fs.statSync(filePath)
-): UpsertConversationInput | null {
+): CollectedChat | null {
   const isGrok = platform === 'grok_bot';
   let parsed: unknown;
   try {
@@ -2551,6 +2566,7 @@ function parseLocalChatJson(
   return {
     externalId: sessionId,
     platform,
+    sourceArchive: archiveMetadata(obj),
     title: cleanTitle(titleStr || firstUser, `${PLATFORM_META[platform].name} ${sessionId.slice(0, 8)}`),
     model: model || (isGrok ? 'grok' : 'qwen'),
     workspaceCwd: cwd,
@@ -2702,7 +2718,7 @@ function findFilesByAgent(roots: ResolvedCollectorRoots): Record<LocalAgentId, (
 
 function getEffectiveFileMtime(agent: LocalAgentId, filePath: string): number {
   let mtimeMs = fs.statSync(filePath).mtimeMs;
-  if (agent === 'hermes' || agent === 'zcode') {
+  if (agent === 'hermes' || agent === 'zcode' || agent === 'cursor') {
     const wal = fs.statSync(filePath + '-wal', { throwIfNoEntry: false });
     if (wal?.isFile()) mtimeMs = Math.max(mtimeMs, wal.mtimeMs);
   }
@@ -2843,16 +2859,16 @@ export function detectLocalAgents(
       detectedFiles,
       estimatedSessions,
       syncedConversations,
+      ...store?.sourceReport(agent, detectedFiles),
     };
   });
 }
 
 const SINGLE_FILE_PARSERS: Record<
-  Exclude<LocalAgentId, 'cursor' | 'zcode' | 'hermes'>,
+  Exclude<LocalAgentId, 'cursor' | 'zcode' | 'hermes' | 'codex'>,
   (filePath: string) => UpsertConversationInput | null
 > = {
   antigravity: parseAntigravityTranscript,
-  codex: parseCodexSession,
   claude_code: parseClaudeCodeSession,
   gemini_cli: parseGeminiCliSession,
   opencode: parseOpenCodeSession,
@@ -2865,17 +2881,27 @@ const SINGLE_FILE_PARSERS: Record<
   grok_bot: (file) => parseLocalChatJson(file, 'grok_bot'),
 };
 
-function syncSessionDb(convs: UpsertConversationInput[], store: MemoDockStore): number {
+function syncSessionDb(convs: UpsertConversationInput[], store: MemoDockStore, compare: boolean, verifyCached = false): number {
   let count = 0;
   for (const conv of convs) {
-    if (conv.platform === 'zcode') {
+    if (compare || verifyCached) {
       const prior = store.getConversation(makeStableId(conv.platform, conv.externalId));
+      if (verifyCached && !prior) continue;
       if (prior && prior.sourcePath === conv.sourcePath && prior.title === conv.title &&
           prior.workspaceCwd === (conv.workspaceCwd || '') && prior.model === (conv.model || '') &&
           prior.messages.length === conv.messages.length && prior.messages.every((old, i) => {
             const row = conv.messages[i];
-            return old.externalId === row.externalId && old.role === row.role && old.content === row.content &&
-              (old.thinking || '') === (row.thinking || '') && (!row.createdAt || old.createdAt === row.createdAt);
+            if (old.externalId !== row.externalId || old.role !== row.role || old.content !== row.content ||
+                (old.thinking || '') !== (row.thinking || '') || (row.createdAt && old.createdAt !== row.createdAt)) return false;
+            const attachments = row.attachments ?? [];
+            return old.attachments.length === attachments.length && old.attachments.every((saved, index) => {
+              const file = attachments[index];
+              if (saved.filename !== file.filename) return false;
+              if (!file.dataUrl) return true;
+              const bytes = file.dataUrl.split(';base64,')[1];
+              return !!bytes && !!saved.localPath && fs.existsSync(saved.localPath) &&
+                saved.sha256 === createHash('sha256').update(bytes, 'base64').digest('hex');
+            });
           })) continue;
     }
     store.upsertConversation({ ...conv, sourceKind: 'agent_collector' });
@@ -2960,24 +2986,30 @@ function processOneAgentFile(
   agent: LocalAgentId,
   source: string | string[],
   item: AgentSyncItem,
+  scan: SourceScan,
   retryPartial: boolean,
   reader?: DshReader
 ): boolean | Promise<boolean> {
   const file = Array.isArray(source) ? source[0] : source;
   const fail = (err: unknown) => {
+    for (const path of Array.isArray(source) ? source : [file]) scan.skip(path, 'unreadable');
     // Do NOT cache as 'empty' on read/lock/decompress errors so next sync retries cleanly
     item.errors.push(`${path.basename(file)}: ${err instanceof Error ? err.message : String(err)}`);
     return err instanceof LogGapError;
   };
   try {
     if (Array.isArray(source)) {
-      syncCodexGroup(source, store, item);
+      syncCodexGroup(source, store, item, scan);
       return false;
     }
     const mtimeMs = getEffectiveFileMtime(agent, file);
     const cached = store.getSourceScanRecord(file);
     const prevMtime = cached?.mtimeMs ?? store.getSourceMtime(file);
-    const unchanged = prevMtime !== null && Math.abs(prevMtime - mtimeMs) < 1;
+    const database = agent === 'zcode' || agent === 'hermes' || agent === 'cursor';
+    const sameTime = prevMtime !== null && (database ? prevMtime === mtimeMs : Math.abs(prevMtime - mtimeMs) < 1);
+    const verifyCached = sameTime && scan.needsRead(file) && !scan.rescan &&
+      (cached?.status === 'synced' || cached?.status === 'synced-media-v1');
+    const unchanged = !scan.needsRead(file) && sameTime;
     const partial = cached?.status === 'partial';
     const recheck = unchanged && cached?.status === 'recheck';
     const retryZCode = agent === 'zcode' && cached?.status === 'empty';
@@ -2987,44 +3019,41 @@ function processOneAgentFile(
       return partial;
     }
 
-    if (agent === 'cursor') {
-      const count = syncCursorWorkspaceDb(file, store);
-      store.setSourceScanMtime(file, mtimeMs, count > 0 ? 'synced' : 'empty');
-      item.synced += count;
-      return false;
-    }
-
-    if (agent === 'zcode' || agent === 'hermes') {
-      const sessions = agent === 'hermes' ? parseHermesDb(file, mtimeMs) : parseZCodeDb(file);
+    if (agent === 'zcode' || agent === 'hermes' || agent === 'cursor') {
+      const sessions = agent === 'hermes' ? parseHermesDb(file, mtimeMs) : agent === 'cursor' ? parseCursorDb(file) : parseZCodeDb(file);
       const complete = agent === 'zcode' ? sessions.filter(conv => !conv.parseHadBadLines) : sessions;
-      const count = syncSessionDb(complete, store);
+      scan.record(file, complete);
+      const count = syncSessionDb(complete, store, true, verifyCached);
       item.synced += count;
       if (complete.length !== sessions.length) {
         store.setSourceScanMtime(file, mtimeMs, 'partial');
-        throw new LogGapError('ZCode会话内容不完整，已保留该会话的原归档');
+        item.errors.push(path.basename(file) + ': ZCode会话内容不完整，已保留该会话的原归档');
+        return true;
       }
-      store.setSourceScanMtime(file, mtimeMs, count > 0 ? 'synced' : agent === 'zcode' ? 'empty-zcode-v2' : 'empty');
+      store.setSourceScanMtime(file, mtimeMs, complete.length ? 'synced' : agent === 'zcode' ? 'empty-zcode-v2' : 'empty');
       return false;
     }
 
+    let reason = 'empty';
     const archive = (parsed: UpsertConversationInput | null) => {
       if (agent === 'deepseek_harness' && (getEffectiveFileMtime(agent, file) !== mtimeMs ||
           (parsed && parsed.sourceMtimeMs !== mtimeMs))) {
         throw new Error('DSH日志在读取时发生变化，将在下次同步时重试');
       }
       if (!parsed) {
-        if (prevMtime !== null && cached?.status !== 'empty' && store.getSourceMtime(file) !== null) {
+        if (reason !== 'subagent' && prevMtime !== null && cached?.status !== 'empty' && store.getSourceMtime(file) !== null) {
           throw new LogGapError('文件暂时无法还原会话，已保留原归档');
         }
+        scan.skip(file, reason);
         store.setSourceScanMtime(file, mtimeMs, 'empty');
         return false;
       }
+      scan.record(file, [parsed]);
       // 旧缓存回查只补项目字段，避免覆盖归档后手动编辑的标题及内容。
       if (recheck) {
         if (parsed.workspaceCwd) item.synced += store.fillSourceWorkspace(agent, file, parsed.workspaceCwd);
       } else if (!(unchanged && partial && parsed.parseHadBadLines)) {
-        store.upsertConversation({ ...parsed, sourceKind: 'agent_collector' });
-        item.synced += 1;
+        item.synced += syncSessionDb([parsed], store, scan.rescan, verifyCached);
       }
       store.setSourceScanMtime(file, mtimeMs, parsed.parseHadBadLines ? 'partial' : 'synced');
       if (parsed.parseHadBadLines) {
@@ -3045,10 +3074,25 @@ function processOneAgentFile(
       }
       return archive(dshResult(reply));
     }
+    if (agent === 'codex') {
+      return archive(parseCodexData(file, [readCodexData(file)], undefined, () => { reason = 'subagent'; }));
+    }
     return archive(SINGLE_FILE_PARSERS[agent](file));
   } catch (err) {
     return fail(err);
   }
+}
+
+function startSourceScan(store: MemoDockStore, item: AgentSyncItem, files: string[], roots: ResolvedCollectorRoots, rescan: boolean) {
+  const scan = store.startSourceScan(item.agent, files, rescan);
+  if (item.agent === 'codex') {
+    try {
+      scan.codexIndex(roots.codexSessionsDirs, files);
+    } catch (err) {
+      item.errors.push('Codex index: ' + (err instanceof Error ? err.message : String(err)));
+    }
+  }
+  return scan;
 }
 
 export function syncLocalAgents(
@@ -3056,6 +3100,7 @@ export function syncLocalAgents(
   options?: {
     roots?: CollectorRoots;
     only?: LocalAgentId[];
+    rescan?: boolean;
   }
 ): AgentSyncSummary {
   const startedAt = new Date().toISOString();
@@ -3081,11 +3126,12 @@ export function syncLocalAgents(
     const files = filesByAgent[agent]();
     item.scannedFiles = files.length;
     store.prepareSourceCheck(agent);
+    const scan = startSourceScan(store, item, files, roots, options?.rescan === true && options.only?.length === 1);
     let suspectedGaps = 0;
     for (const file of agentSources(agent, files)) {
-      if (processOneAgentFile(store, agent, file, item, Boolean(options?.only))) suspectedGaps += 1;
+      if (processOneAgentFile(store, agent, file, item, scan, Boolean(options?.only))) suspectedGaps += 1;
     }
-    store.recordSourceHealth(item, suspectedGaps);
+    store.finishSourceScan(scan, item, suspectedGaps);
     results.push(item);
   }
 
@@ -3107,6 +3153,7 @@ export async function syncLocalAgentsAsync(
   options?: {
     roots?: CollectorRoots;
     only?: LocalAgentId[];
+    rescan?: boolean;
   }
 ): Promise<AgentSyncSummary> {
   const startedAt = new Date().toISOString();
@@ -3132,17 +3179,18 @@ export async function syncLocalAgentsAsync(
     const files = filesByAgent[agent]();
     item.scannedFiles = files.length;
     store.prepareSourceCheck(agent);
+    const scan = startSourceScan(store, item, files, roots, options?.rescan === true && options.only?.length === 1);
     let suspectedGaps = 0;
     const reader = agent === 'deepseek_harness' && dshReaderPath ? new DshReader() : undefined;
     try {
       for (const file of agentSources(agent, files)) {
-        if (await processOneAgentFile(store, agent, file, item, Boolean(options?.only), reader)) suspectedGaps += 1;
+        if (await processOneAgentFile(store, agent, file, item, scan, Boolean(options?.only), reader)) suspectedGaps += 1;
         await yieldEventLoop();
       }
     } finally {
       reader?.close();
     }
-    store.recordSourceHealth(item, suspectedGaps);
+    store.finishSourceScan(scan, item, suspectedGaps);
     results.push(item);
   }
 

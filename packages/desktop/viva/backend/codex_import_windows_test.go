@@ -183,8 +183,8 @@ func TestWindowsCodexImportLinks(t *testing.T) {
 	}
 }
 
-// 只接受显式提供的测试程序。子进程使用空白目录和独立环境，协议仅初始化、列举、回读和恢复。
-func TestWindowsCodexImportLive(t *testing.T) {
+func windowsTestCodex(t *testing.T) string {
+	t.Helper()
 	exe := os.Getenv("MEMODOCK_TEST_CODEX_EXE")
 	if exe == "" {
 		t.Skip("未指定真实Codex测试程序")
@@ -192,6 +192,62 @@ func TestWindowsCodexImportLive(t *testing.T) {
 	if !filepath.IsAbs(exe) || len(filepath.VolumeName(exe)) != 2 || !strings.EqualFold(filepath.Ext(exe), ".exe") {
 		t.Fatal("请指定本地官方Codex程序的绝对路径")
 	}
+	return exe
+}
+
+func TestWindowsCodexArchiveLive(t *testing.T) {
+	exe := windowsTestCodex(t)
+	_, opts, home := windowsCodexFixture(t)
+	cwd := str(opts["cwd"])
+	client, _, closeClient := startWindowsCodex(t, exe, home, cwd)
+	defer closeClient()
+	checkClientArchive(t, client, cwd)
+}
+
+func startWindowsCodex(t *testing.T, exe, home, cwd string) (*codexRPC, context.Context, func()) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	t.Cleanup(cancel)
+	cmd := exec.CommandContext(ctx, exe, "app-server", "--listen", "stdio://", "-c", "analytics.enabled=false",
+		"-c", "check_for_update_on_startup=false", "-c", "mcp_servers={}", "-c", "features.plugins=false")
+	root := filepath.Dir(home)
+	system := os.Getenv("SystemRoot")
+	cmd.Dir = cwd
+	cmd.Env = []string{"CODEX_HOME=" + home, "USERPROFILE=" + root, "HOME=" + root, "APPDATA=" + root, "LOCALAPPDATA=" + root,
+		"TEMP=" + root, "TMP=" + root, "SystemRoot=" + system, "WINDIR=" + system, "PATH=" + filepath.Join(system, "System32")}
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stop := context.AfterFunc(ctx, func() { in.Close(); out.Close() })
+	closeClient := sync.OnceFunc(func() {
+		stop()
+		in.Close()
+		out.Close()
+		cancel()
+		cmd.Wait()
+	})
+	t.Cleanup(closeClient)
+	client := codexRPC{in: json.NewEncoder(in), out: json.NewDecoder(out)}
+	if _, err := client.call("initialize", M{"clientInfo": M{"name": "memodock-test", "version": version}, "capabilities": M{"experimentalApi": true}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.in.Encode(M{"method": "initialized"}); err != nil {
+		t.Fatal(err)
+	}
+	return &client, ctx, closeClient
+}
+
+// 只接受显式提供的测试程序。子进程使用空白目录和独立环境，协议仅初始化、列举、回读和恢复。
+func TestWindowsCodexImportLive(t *testing.T) {
+	exe := windowsTestCodex(t)
 	s, opts, home := windowsCodexFixture(t)
 	page, err := s.transferInfo(M{"id": opts["id"], "syncedAt": opts["syncedAt"], "reviewStart": 0})
 	rows := maps(page["review"])
@@ -216,41 +272,8 @@ func TestWindowsCodexImportLive(t *testing.T) {
 func checkWindowsCodex(t *testing.T, exe, home string, s *service, opts M, want []codexText, expectedID string) string {
 	t.Helper()
 	cwd := str(opts["cwd"])
-	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, exe, "app-server", "--listen", "stdio://", "-c", "analytics.enabled=false",
-		"-c", "check_for_update_on_startup=false", "-c", "mcp_servers={}", "-c", "features.plugins=false")
-	root := filepath.Dir(home)
-	system := os.Getenv("SystemRoot")
-	cmd.Dir = cwd
-	cmd.Env = []string{"CODEX_HOME=" + home, "USERPROFILE=" + root, "HOME=" + root, "APPDATA=" + root, "LOCALAPPDATA=" + root,
-		"TEMP=" + root, "TMP=" + root, "SystemRoot=" + system, "WINDIR=" + system, "PATH=" + filepath.Join(system, "System32")}
-	in, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	stop := context.AfterFunc(ctx, func() { in.Close(); out.Close() })
-	defer func() {
-		stop()
-		in.Close()
-		out.Close()
-		cancel()
-		cmd.Wait()
-	}()
-	client := codexRPC{in: json.NewEncoder(in), out: json.NewDecoder(out)}
-	if _, err := client.call("initialize", M{"clientInfo": M{"name": "memodock-test", "version": version}, "capabilities": M{"experimentalApi": true}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := client.in.Encode(M{"method": "initialized"}); err != nil {
-		t.Fatal(err)
-	}
+	client, ctx, closeClient := startWindowsCodex(t, exe, home, cwd)
+	defer closeClient()
 	list := func(onlyDB bool) []M {
 		t.Helper()
 		page, err := client.call("thread/list", M{"cwd": cwd, "limit": 10, "useStateDbOnly": onlyDB})

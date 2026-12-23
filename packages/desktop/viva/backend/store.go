@@ -32,6 +32,12 @@ func storeUnique(items []string) []string {
 	return out
 }
 
+// 来源没有明确的归档信息时不能把历史记录算作未归档。
+const sourceArchiveSQL = `COALESCE((SELECT MIN(i.archive_state) FROM source_inventory i
+  WHERE i.agent=c.platform AND i.conversation_id=c.id AND i.reason='' AND i.archive_state IN ('active','archived')
+  HAVING MIN(i.archive_state)=MAX(i.archive_state)),'unknown')`
+const conversationColumns = "c.*," + sourceArchiveSQL + " AS source_archive"
+
 func storeSummary(row M) M {
 	if row == nil {
 		return nil
@@ -40,7 +46,8 @@ func storeSummary(row M) M {
 		"title": row["title"], "url": row["url"], "model": row["model"], "workspaceCwd": row["workspace_cwd"],
 		"tags": storeTags(row["tags_json"]), "starred": truth(row["starred"]), "messageCount": integer(row["message_count"]),
 		"attachmentCount": integer(row["attachment_count"]), "preview": row["preview"], "createdAt": row["created_at"],
-		"updatedAt": row["updated_at"], "syncedAt": row["synced_at"], "sourcePath": row["source_path"]}
+		"updatedAt": row["updated_at"], "syncedAt": row["synced_at"], "sourcePath": row["source_path"],
+		"sourceArchive": pickText(row["source_archive"], "unknown")}
 }
 
 const attachmentCols = `a.id,a.conversation_id AS conversationId,a.message_id AS messageId,a.sha256,a.filename,
@@ -49,7 +56,7 @@ const attachmentCols = `a.id,a.conversation_id AS conversationId,a.message_id AS
 func (s *Store) Conversation(id string) (M, error) {
 	var out M
 	err := s.View(func(tx *Store) error {
-		row, err := tx.One("SELECT * FROM conversations WHERE id=?", id)
+		row, err := tx.One("SELECT "+conversationColumns+" FROM conversations c WHERE c.id=?", id)
 		if err != nil || row == nil {
 			return err
 		}
@@ -104,7 +111,7 @@ func (s *Store) HasAttachment(platform, externalID, sourceURL string) (bool, err
 func (s *Store) Update(id string, patch M) (M, error) {
 	var out M
 	err := s.Transaction(func(tx *Store) error {
-		r, err := tx.One("SELECT * FROM conversations WHERE id=?", id)
+		r, err := tx.One("SELECT "+conversationColumns+" FROM conversations c WHERE c.id=?", id)
 		if err != nil || r == nil {
 			return err
 		}
@@ -114,7 +121,7 @@ func (s *Store) Update(id string, patch M) (M, error) {
 			if title == "" {
 				return errors.New("标题不能为空")
 			}
-			if r["platform"] == "gemini" {
+			if r["platform"] == "gemini" || IsLocalAgent(str(r["platform"])) {
 				if err := tx.Exec("INSERT OR IGNORE INTO manual_titles(conversation_id) VALUES(?)", id); err != nil {
 					return err
 				}

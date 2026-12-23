@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,5 +109,129 @@ func TestImportActiveBranchAndGemini(t *testing.T) {
 	summary, err = s.Import("bad.json", "auto", []byte(broken))
 	if err != nil || summary["imported"] != 0 || len(texts(summary["errors"])) == 0 {
 		t.Fatal("损坏尾部未能阻止部分导入", err, summary)
+	}
+}
+
+func TestChatGPTShards(t *testing.T) {
+	// 多个分片共用附件目录。编号倒序且同时出现相似ID，防止误选无关JSON或串图。
+	build := func(last string) []byte {
+		var data bytes.Buffer
+		w := zip.NewWriter(&data)
+		add := func(name, value string) {
+			dst, err := w.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.WriteString(dst, value); err != nil {
+				t.Fatal(err)
+			}
+		}
+		add("account.json", `{}`)
+		add("preferences-backup.json", `{}`)
+		add("export/__MACOSX/conversations-000.json", "ignored")
+		add("export/files/file-10-sample.png", "ten")
+		add("file_doc-report.pdf", "%PDF-report")
+		add("file_table-data.json", `{"id":42}`)
+		for i := 10; i >= 0; i-- {
+			body := fmt.Sprintf(`[{"id":"id-%[1]d","current_node":"n","mapping":{"n":{"message":{"author":{"role":"user"},"content":{"parts":["note %[1]d",{"asset_pointer":"file-service://file_%[1]d"}]},"metadata":{"attachments":[{"id":"file_%[1]d"},{"id":"file_doc","name":"report.pdf"},{"id":"file_table","name":"data.json"}]}}}}}]`, i)
+			if i == 10 && last != "" {
+				body = last
+			}
+			add(fmt.Sprintf("export/conversations-%d.json", i), body)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return data.Bytes()
+	}
+	s := newStoreFixture(t)
+	valid := build("")
+	_, targets, err := importZip(bytes.NewReader(valid), int64(len(valid)))
+	if err != nil || len(targets) != 11 || targets[2].Name != "export/conversations-2.json" || targets[10].Name != "export/conversations-10.json" {
+		t.Fatal("分片排序有误", err)
+	}
+	for _, data := range [][]byte{build("["), bytes.Replace(valid, []byte("note 10"), []byte("note 11"), 1)} {
+		out, err := s.Import("archive.zip", "auto", data)
+		if err != nil || out["imported"] != 0 || !strings.Contains(strings.Join(texts(out["errors"]), " "), "conversations-10.json") {
+			t.Fatal("未拦截尾片损坏", out, err)
+		}
+		if got, err := s.Search(M{}); err != nil || integer(got["total"]) != 0 {
+			t.Fatal("不应写入部分对话", err)
+		}
+	}
+	service := newService(t.Context(), s, "")
+	name := filepath.Join(t.TempDir(), "完整导出.ZIP")
+	if err := os.WriteFile(name, valid, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{"history.zip", name + ".txt", filepath.Dir(name)} {
+		if _, err := service.invoke(t.Context(), "importLocalZip", []any{invalid, "auto"}, nil); err == nil {
+			t.Fatal("应拒绝非本机压缩文件")
+		}
+	}
+	for _, key := range []string{"imported", "updated"} {
+		out, err := service.invoke(t.Context(), "importLocalZip", []any{name, "auto"}, nil)
+		if err != nil || obj(out)[key] != 11 || len(texts(obj(out)["errors"])) > 0 {
+			t.Fatal("分片漏导或重复写入", err, out)
+		}
+	}
+	for i := 0; i <= 10; i++ {
+		c, err := s.Conversation(StableID("chatgpt", fmt.Sprintf("id-%d", i)))
+		if err != nil || len(maps(c["messages"])) != 1 {
+			t.Fatalf("缺少第%d条: %v", i, err)
+		}
+		files := maps(maps(c["messages"])[0]["attachments"])
+		want := []string{"%PDF-report", `{"id":42}`}
+		if i == 10 {
+			want = append([]string{"ten"}, want...)
+		}
+		if len(files) != len(want) {
+			t.Fatalf("第%d条附件归属错误: %d", i, len(files))
+		}
+		for j, f := range files {
+			data, err := os.ReadFile(str(f["localPath"]))
+			if err != nil || string(data) != want[j] {
+				t.Fatal("附件内容不一致", err)
+			}
+		}
+	}
+}
+
+func TestChatGPTLocalLargeZIP(t *testing.T) {
+	if testing.Short() {
+		t.Skip("需要400 MiB临时磁盘空间")
+	}
+	out, err := os.CreateTemp(t.TempDir(), "export-*.zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := zip.NewWriter(out)
+	for i := 0; i < 2; i++ {
+		f, err := z.Create(fmt.Sprintf("conversations-%03d.json", i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fmt.Fprintf(f, `[{"id":"c%d","mapping":{"n":{"message":{"author":{"role":"user"},"content":{"parts":["large export"]}}}}}]`, i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 未被引用的大文件仍在原始ZIP中，不应由导入器读取或解压。
+	padding, err := z.CreateHeader(&zip.FileHeader{Name: "media/video.bin", Method: zip.Store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := make([]byte, 1<<20)
+	for range 400 {
+		if _, err := padding.Write(block); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(z.Close(), out.Close()); err != nil {
+		t.Fatal(err)
+	}
+	service := newService(t.Context(), newStoreFixture(t), "")
+	summary, err := service.importLocalZip(t.Context(), out.Name(), "auto")
+	if err != nil || summary["imported"] != 2 || len(texts(summary["errors"])) != 0 {
+		t.Fatal("本地大包分片未完整导入", summary, err)
 	}
 }

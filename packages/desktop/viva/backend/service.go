@@ -327,6 +327,11 @@ func (s *service) invoke(ctx context.Context, method string, args []any, preview
 		arg = args[0]
 	}
 	switch method {
+	case "importLocalZip":
+		if len(args) != 2 {
+			return nil, errors.New("请选择本机 ZIP 文件")
+		}
+		return s.importLocalZip(ctx, str(arg), str(args[1]))
 	case "traeCapture":
 		var enabled *bool
 		if len(args) > 0 {
@@ -427,22 +432,30 @@ func (s *service) withSyncLock(fn func() (M, error)) (M, error) {
 }
 
 func (s *service) syncAgents(agent string) (M, error) {
+	return s.runAgentSync(agent, false)
+}
+
+func (s *service) runAgentSync(agent string, rescan bool) (M, error) {
+	key := agent
+	if rescan {
+		key = "rescan:" + agent
+	}
 	s.syncMu.Lock()
-	if run := s.syncs[agent]; run != nil {
+	if run := s.syncs[key]; run != nil {
 		s.syncMu.Unlock()
 		<-run.done
 		return run.summary, run.err
 	}
 	run := &syncRun{done: make(chan struct{})}
-	s.syncs[agent] = run
+	s.syncs[key] = run
 	s.syncMu.Unlock()
-	defer func() { s.syncMu.Lock(); delete(s.syncs, agent); close(run.done); s.syncMu.Unlock() }()
+	defer func() { s.syncMu.Lock(); delete(s.syncs, key); close(run.done); s.syncMu.Unlock() }()
 	run.summary, run.err = s.withSyncLock(func() (M, error) {
 		cfg, err := s.readConfig()
 		if err != nil {
 			return nil, err
 		}
-		return s.Sync(agent, cfg)
+		return s.syncSources(agent, cfg, rescan)
 	})
 	if run.err == nil {
 		s.syncMu.Lock()

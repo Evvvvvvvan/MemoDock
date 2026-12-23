@@ -84,6 +84,18 @@ const archiveSchema = `
         updated_at TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS source_inventory (
+        agent TEXT NOT NULL,
+        source_path TEXT NOT NULL,
+        conversation_id TEXT NOT NULL,
+        archive_state TEXT NOT NULL,
+        reason TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY(agent, source_path, conversation_id)
+      ) WITHOUT ROWID;
+
+      CREATE INDEX IF NOT EXISTS idx_source_identity
+        ON source_inventory(agent,conversation_id) WHERE reason='';
+
       CREATE TABLE IF NOT EXISTS source_sync_health (
         agent TEXT PRIMARY KEY,
         checked_at TEXT NOT NULL,

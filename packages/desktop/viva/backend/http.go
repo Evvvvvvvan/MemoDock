@@ -439,7 +439,7 @@ func (s *service) zip(w http.ResponseWriter, r *http.Request, body M) error {
 }
 func queryParams(q url.Values) M {
 	v := M{"starred": q.Get("starred") == "true"}
-	for _, key := range []string{"q", "platform", "tag", "from", "to", "kind"} {
+	for _, key := range []string{"q", "platform", "tag", "from", "to", "kind", "sourceArchive"} {
 		if val := q.Get(key); val != "" {
 			v[key] = val
 		}

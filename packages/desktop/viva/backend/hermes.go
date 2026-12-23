@@ -153,7 +153,7 @@ func collectHermes(db *Store, path string) ([]*collectChat, error) {
 		return nil, err
 	}
 	fields := "id,started_at"
-	for _, col := range []string{"title", "model", "cwd", "ended_at"} {
+	for _, col := range []string{"title", "model", "cwd", "ended_at", "archived"} {
 		if sessions[col] {
 			fields += "," + col
 		}
@@ -175,6 +175,7 @@ func collectHermes(db *Store, path string) ([]*collectChat, error) {
 			continue
 		}
 		c := &collectChat{id: prefix + id, model: str(row["model"]), title: str(row["title"]), cwd: str(row["cwd"]), first: collectTime(row["started_at"])}
+		c.archive = archiveMetadata(row)
 		lines, err := db.Query(history, id)
 		if err != nil {
 			return nil, err

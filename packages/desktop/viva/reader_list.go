@@ -14,6 +14,7 @@ import (
 type listManagement struct {
 	filterOpen               bool
 	timeRange, tag, batchTag string
+	sourceArchive            string
 	tags                     []string
 	selection                map[string]bool
 	scope                    string
@@ -25,10 +26,26 @@ func (m *model) resetFilters() {
 	m.manage = listManagement{tagID: m.manage.tagID + 1}
 }
 
+func sourceArchiveLabel(state string) string {
+	switch state {
+	case "archived":
+		return tr("已归档")
+	case "active":
+		return tr("未归档")
+	case "unknown":
+		return tr("状态未知")
+	default:
+		return tr("全部")
+	}
+}
+
 func (m *model) extraFilters(params url.Values) {
 	f := &m.manage
 	if f.tag != "" {
 		params.Set("tag", f.tag)
+	}
+	if f.sourceArchive != "" {
+		params.Set("sourceArchive", f.sourceArchive)
 	}
 	now := time.Now()
 	var from time.Time
@@ -44,7 +61,7 @@ func (m *model) extraFilters(params url.Values) {
 		params.Set("from", from.UTC().Format("2006-01-02T15:04:05.000Z"))
 	}
 	// 翻页保留选择，搜索或筛选范围变化后禁止误操作上一组会话。
-	scope := strings.Join([]string{params.Get("q"), params.Get("platform"), params.Get("starred"), f.tag, f.timeRange}, "\x00")
+	scope := strings.Join([]string{params.Get("q"), params.Get("platform"), params.Get("starred"), f.tag, f.timeRange, f.sourceArchive}, "\x00")
 	if len(params) == 0 {
 		scope = "all"
 	}
@@ -107,14 +124,16 @@ func (m *model) listTools() {
 			scope = "#" + f.tag
 		case m.filter != "":
 			scope = m.platformName(m.filter)
+		case f.sourceArchive != "":
+			scope = sourceArchiveLabel(f.sourceArchive)
 		}
 		ui.Text(scope).PadLeft(5).Bold().FontSize(13).Width(0).Grow(1).Ellipsis().EllipsisTooltip(true)
 		label := tr("筛选")
-		if f.timeRange != "" || f.tag != "" || m.filter != "" {
+		if f.timeRange != "" || f.tag != "" || m.filter != "" || f.sourceArchive != "" {
 			label = tr("已筛选")
 		}
 		filter := ui.Button(label).Icon(m.symbol("line.3.horizontal.decrease.circle")).Ghost().XSmall().Color(ui.PageTheme().MutedForeground)
-		compactTools := m.filter != "" || f.tag != "" || m.listSplit.Pos < 324 && (m.starred || m.query != "" || f.timeRange != "")
+		compactTools := m.filter != "" || f.tag != "" || f.sourceArchive != "" || m.listSplit.Pos < 324 && (m.starred || m.query != "" || f.timeRange != "")
 		if compactTools {
 			filter.IconOnly().Size(26, 26).Tooltip(label)
 		}
@@ -127,7 +146,7 @@ func (m *model) listTools() {
 				m.loadReaderTags()
 			}
 		}
-		if m.query != "" || f.tag != "" || f.timeRange != "" || m.filter != "" || m.starred {
+		if m.query != "" || f.tag != "" || f.timeRange != "" || f.sourceArchive != "" || m.filter != "" || m.starred {
 			if ui.Button(tr("重置")).XSmall().Ghost().Color(ui.PageTheme().Info).Clicked() {
 				m.query = ""
 				m.choose("", false)
@@ -164,6 +183,12 @@ func (m *model) listTools() {
 			}).FillWidth().Small().Changed() {
 				m.searchList(false)
 			}
+			ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+				ui.Text(tr("来源归档状态")).Muted().FontSize(12)
+				if ui.Select(&f.sourceArchive, []string{"", "archived", "active", "unknown"}, sourceArchiveLabel).Width(0).Grow(1).Small().Changed() {
+					m.searchList(false)
+				}
+			})
 			ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
 				if ui.Select(&f.timeRange, []string{"", "今天", "近7天", "近30天"}, func(v string) string {
 					if v == "" {

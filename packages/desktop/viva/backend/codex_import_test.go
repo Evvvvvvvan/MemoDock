@@ -3,8 +3,11 @@ package backend
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCodexImportTranscript(t *testing.T) {
@@ -87,6 +90,42 @@ func TestCodexImportTranscript(t *testing.T) {
 	}
 }
 
+// Windows临时目录可能有长短路径等不同写法。直接核对客户端返回的目录对象、父线程和新线程。
+func forkArchiveSample(t *testing.T, client *codexRPC, cwd, key string, lines []codexText) string {
+	t.Helper()
+	parent := importUUID()
+	var input bytes.Buffer
+	if err := writeRollout(&input, parent, "MemoDockArchive"+key, cwd, lines); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "rollout-"+time.Now().Format("2006-01-02T15-04-05-")+parent+".jsonl")
+	if err := os.WriteFile(file, input.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := client.call("thread/fork", M{"threadId": parent, "path": file, "cwd": cwd, "ephemeral": false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread := obj(reply["thread"])
+	id := str(thread["id"])
+	if !threadUUID.MatchString(id) || id == parent {
+		t.Fatal("分叉后未获得独立线程ID")
+	}
+	if thread["forkedFromId"] != parent {
+		t.Fatal("分叉的父线程与输入不一致")
+	}
+	expected, err := os.Stat(cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actual, err := os.Stat(str(thread["cwd"]))
+	if err != nil || !os.SameFile(expected, actual) {
+		t.Fatal("分叉的项目目录与测试目录不是同一目录", err)
+	}
+	t.Logf("分叉%s的父子ID和目录对象一致，路径字符串相同=%t", key, thread["cwd"] == cwd)
+	return id
+}
+
 // 只向隔离用户目录写三段测试对话，通过客户端归档和取消归档，不发起模型回合。
 func checkClientArchive(t *testing.T, client *codexRPC, cwd string) {
 	t.Helper()
@@ -105,10 +144,7 @@ func checkClientArchive(t *testing.T, client *codexRPC, cwd string) {
 	ids := map[string]string{}
 	for _, key := range []string{"A", "B", "C"} {
 		want := []codexText{{role: "user", text: "Expedition " + key}, {role: "assistant", text: "Trail " + key}}
-		id, err := client.fork(cwd, "MemoDockArchive"+key, want)
-		if err != nil {
-			t.Fatal(err)
-		}
+		id := forkArchiveSample(t, client, cwd, key, want)
 		if !matchesHistory(obj(call("thread/read", id)["thread"]), want, false) {
 			t.Fatal("客户端回读的分叉会话不完整", key)
 		}

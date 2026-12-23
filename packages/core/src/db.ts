@@ -399,7 +399,7 @@ export class MemoDockStore {
         }
 
         // 先恢复父记录，缺少原对话或快照的引用交由外键过滤。
-        for (const table of ['relay_links', 'relay_marks', 'relay_progress', 'relay_items', 'relay_cursor', 'relay_proposals']) {
+        for (const table of ['relay_links', 'relay_marks', 'relay_progress', 'relay_items', 'relay_cursor', 'relay_proposals', 'project_options', 'project_hidden', 'personal_rules']) {
           if (!existingTables.has(table)) continue;
           const cols = targetDb.prepare(`PRAGMA table_info(${table})`).all().map((col) => String(col.name));
           const insert = targetDb.prepare(

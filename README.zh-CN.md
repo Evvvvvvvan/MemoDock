@@ -19,9 +19,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="下载macOS版ZIP，6.5 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="下载Windows安装包，7.7 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="下载Chrome和Edge扩展，0.33 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="下载macOS版ZIP，6.6 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="下载Windows安装包，7.7 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="下载Chrome和Edge扩展，0.33 MiB"></a>
   <a href="https://docs.qq.com/doc/DUFpJcFBHdWNkVm9G" title="记忆坞微信交流群，在腾讯文档查看进群二维码"><img src="docs/readme/wechat-zh.svg" width="156" height="46" alt="记忆坞微信交流群，在腾讯文档查看进群二维码"></a>
 </p>
 
@@ -108,7 +108,8 @@
 
 | 留下什么 | 下次怎么用 |
 | --- | --- |
-| 项目事实与经验规则 | Agent可以提交建议。你确认后，接入MCP的不同Agent能按项目读取同一份记忆。 |
+| 项目事实与经验规则 | 自动提炼简短的用户要求和偏好。重要决定、冲突和Agent提交的候选由你核对。 |
+| 个人偏好 | 在来源项目选择共享，再到需要的项目开启接收。可以随时撤销。 |
 | 操作步骤 | 把验证过的做法保存为本机Skill文件，预览后自行安装。 |
 | 项目进度 | 在交接稿里分清已决定、已验证、待验证和下一步，每一条都能查到原文。 |
 
@@ -156,13 +157,13 @@ AI厂商之间的竞争越激烈，对我们越有利。今天这家好用就用
 
 ## 快速开始
 
-| 平台 | 下载v0.0.19 | 其他格式 |
+| 平台 | 下载v0.0.20 | 其他格式 |
 | --- | --- | --- |
-| macOS 14+ · Apple芯片 | [应用ZIP · 6.5 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-macos-arm64.dmg) |
-| Windows x64 | [安装包 · 7.7 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64-setup.exe) | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64.exe) · [便携ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64.zip) |
-| Chrome / Edge 116+ | [浏览器扩展](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-browser-extension.zip) | [安装与配对](docs/guide.zh-CN.md#浏览器扩展) |
+| macOS 14+ · Apple芯片 | [应用ZIP · 6.6 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-macos-arm64.dmg) |
+| Windows x64 | [安装包 · 7.7 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64-setup.exe) | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64.exe) · [便携ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64.zip) |
+| Chrome / Edge 116+ | [浏览器扩展](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-browser-extension.zip) | [安装与配对](docs/guide.zh-CN.md#浏览器扩展) |
 
-上表列的是下载大小。Mac版采用临时签名，未经Apple公证，Windows版未签名。打开前请按[安装指南](docs/guide.zh-CN.md#安装桌面应用)核对[SHA-256](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/SHA256SUMS.txt)。
+上表列的是下载大小。Mac版采用临时签名，未经Apple公证，Windows版未签名。打开前请按[安装指南](docs/guide.zh-CN.md#安装桌面应用)核对[SHA-256](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/SHA256SUMS.txt)。
 
 1. **打开桌面端。** Mac用户请先把MemoDock拖到「应用程序」，从那里打开。[旧版提示更新失败？](docs/guide.zh-CN.md#在应用内升级) 首次启动会自动同步支持的本机历史。在「本地同步」里可以逐个开关来源。如果只想看示例，请使用没有个人历史的独立系统账号。
 2. **按需配对浏览器扩展。** 解压扩展，在浏览器的扩展管理页开启开发者模式，加载解压后的目录。在桌面端「数据与设置 → 配对与安全」生成6位配对码，填到扩展侧栏。打开网页对话，回复结束后扩展就会收录页面上可读的消息。
@@ -231,7 +232,9 @@ Codex、Claude Code、Gemini CLI、Cursor、OpenCode、DeepSeek Harness、Hermes
 
 ## MCP接入
 
-记忆坞内置MCP Server，提供[10个工具](docs/mcp.md#tools)。在「MCP接入」选择客户端，预览配置并确认写入，然后在客户端重新加载MCP。用Stdio可以按需启动服务，使用本机Streamable HTTP时请保持桌面端运行。
+**换一个Agent继续。** 在「项目接力 → 上下文」看它能带走什么，再从项目根目录启动。项目Stdio和HTTP项目密钥提供6个工具，可以读取上下文、只取上次之后的变化、核对证据和提交候选。查看[开场命令、SDK与记忆交换格式](docs/project-context.md#中文上手)。
+
+原有全库连接提供[10个工具](docs/mcp.md#tools)。在「MCP接入」选择客户端，预览配置并确认写入，然后在客户端重新加载MCP。用Stdio可以按需启动服务，使用本机Streamable HTTP时请保持桌面端运行。
 
 | Agent要做的事 | 工具 | 返回或写入的内容 |
 | --- | --- | --- |
@@ -239,13 +242,13 @@ Codex、Claude Code、Gemini CLI、Cursor、OpenCode、DeepSeek Harness、Hermes
 | 核对原话 | `recall` | 按估算的Token预算取回原文片段和出处。沿用同一个 `processId` 可跳过已读片段。 |
 | 提交新经验 | `propose_project_memory` | 附上来源会话和消息序号，等你在桌面端确认。 |
 
-**只接入可信客户端。** 项目筛选只限定当前查询。其他MCP工具仍可检索全库，客户端也可能把取到的内容发送给模型。
+**只接入可信客户端。** 使用全库连接时，项目筛选只限定当前查询。其他MCP工具仍可检索全库，客户端也可能把取到的内容发送给模型。
 
 [连接步骤](docs/mcp.md#接入步骤) · [客户端配置](docs/mcp.md#clients) · [接口定义](packages/desktop/viva/backend/mcp.json)
 
 ## 技术实现
 
-我希望记忆坞能一直开着，想查一句话时随手就能查。桌面端用Go和Viva，Mac版ZIP为6.5 MiB，Windows安装包为7.7 MiB。全文检索在本机运行，不用先下载模型。
+我希望记忆坞能一直开着，想查一句话时随手就能查。桌面端用Go和Viva，Mac版ZIP为6.6 MiB，Windows安装包为7.7 MiB。全文检索在本机运行，不用先下载模型。
 
 **内存占用。** 在一台Mac上测试v0.0.13时，本地归档中有252段对话、11,852条消息和206条附件记录。用系统进程接口采样21次，物理内存占用的中位数约为111 MiB。这个数字只反映当时的负载。
 

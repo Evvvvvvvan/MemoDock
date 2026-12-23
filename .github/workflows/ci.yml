@@ -60,6 +60,8 @@ jobs:
       - run: npm --workspace=@memodock/extension run typecheck
       - run: npm run build:extension
       - run: npm test
+        env:
+          MEMODOCK_PROJECT_BIN: ${{ github.workspace }}/packages/desktop/release/viva/mac-arm64/MemoDock.app/Contents/MacOS/MemoDock
       - name: Set up the Windows cross-compiler
         run: |
           cd "$RUNNER_TEMP"
@@ -132,6 +134,12 @@ jobs:
           npm run build:core
           node node_modules/typescript/bin/tsc -p packages/mcp
           node --test --test-name-pattern='completes JSON-RPC|MCP参数校验|executes recall' tests/mcp.test.mjs
+      - name: Test the project SDK against the standalone Windows app
+        run: |
+          $app = @(Get-ChildItem -Path bundle -Filter 'MemoDock-*-windows-x64.exe')
+          if ($app.Count -ne 1) { throw 'Expected one standalone app' }
+          $env:MEMODOCK_PROJECT_BIN = $app[0].FullName
+          node --test tests/project-sdk.test.mjs
       - name: Test Windows upgrades and rollback from 0.0.15
         if: github.repository == 'Evvvvvvvan/MemoDock'
         run: python -B scripts/check-upgrade.py --legacy bundle
@@ -160,7 +168,7 @@ jobs:
           ./tests-bin/update.test.exe '-test.v' '-test.run' '^(TestFeed.*|TestUpgrade.*)$'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $cases = @(
-            'TestEditedDraftPrivacy', 'TestBlankMessageActions', 'TestUpdateOfferRefresh',
+            'TestProjectContextPanel', 'TestEditedDraftPrivacy', 'TestBlankMessageActions', 'TestUpdateOfferRefresh',
             'TestReaderReloadErrors', 'TestRelayDraftRecovery', 'TestRelayDetachDuringSync',
             'TestUpdateSettings', 'TestUpdateRestartGuard', 'TestWindowsEmbeddedResources', 'TestWindowsMathJSRT', 'TestWindowsMathUntrustedScript',
             'TestOfflineMathLayout', 'TestReaderFormulaBoundaries', 'TestReaderFormulaAndLinks',
@@ -196,6 +204,8 @@ jobs:
           $test = Resolve-Path ./tests-bin/backend.test.exe
           Set-Location packages/desktop/viva/backend
           $cases = @(
+            'TestProjectContext', 'TestProjectPreferences', 'TestProjectExchange', 'TestProjectCLI', 'TestProjectPermission',
+            'TestProjectProgress', 'TestProjectExtraction',
             'TestNativeMCPClients', 'TestNativeStdio', 'TestNativeSecurityAndPairing',
             'TestWindowsCodexImportLive', 'TestSearchLiteral', 'TestSearchPrefersCompleteSnippet',
             'TestDesktopListWindow', 'TestFirstPageResume',

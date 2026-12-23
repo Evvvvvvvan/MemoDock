@@ -30,7 +30,7 @@ func (m *model) relayPage() {
 				if ui.Button(tr("返回")).Icon(m.symbol("chevron.left")).Small().Ghost().PadX(4).Clicked() {
 					r.back()
 				}
-				title := map[string]string{"links": tr("关联项目对话"), "overview": tr("记忆概览"), "history": tr("进度记录"), "review": tr("待审核记忆"), "edit": tr("项目记忆"), "skill": tr("技能预览"), "privacy": tr("交接前检查"), "digest": tr("项目复盘"), "replace": tr("替代旧决定")}
+				title := map[string]string{"context": tr("项目上下文"), "links": tr("关联项目对话"), "overview": tr("记忆概览"), "history": tr("进度记录"), "review": tr("待审核记忆"), "edit": tr("项目记忆"), "skill": tr("技能预览"), "privacy": tr("交接前检查"), "digest": tr("项目复盘"), "replace": tr("替代旧决定")}
 				ui.Text(title[r.panel]).FontSize(19).Bold()
 				ui.Text(r.project).Grow(1).Muted().FontSize(12).Ellipsis().EllipsisTooltip(true)
 			} else {
@@ -54,6 +54,10 @@ func (m *model) relayPage() {
 					ui.Spacer()
 				}
 				if r.project != "" {
+					if ui.Button(tr("上下文")).Small().Outline().PadX(7).Disabled(r.busy).Clicked() {
+						r.panel, r.contextTab, r.contextPage = "context", "自动装载", 0
+						m.contextRequest("read", nil)
+					}
 					if ui.Button(tr("关联对话")).Small().Ghost().PadX(7).Disabled(r.busy).Clicked() {
 						r.panel = "links"
 					}
@@ -113,6 +117,8 @@ func (m *model) relayPage() {
 
 func (r *relayState) back() {
 	switch r.panel {
+	case "context":
+		r.resetContext()
 	case "skill":
 		r.panel = "overview"
 	case "edit":
@@ -213,7 +219,7 @@ func (m *model) relayFeed() {
 				relayHint(tr("自 ") + relayTime(b.Snapshots[0].CreatedAt, "01/02 15:04") + tr(" 起新收录或重新标记的内容"))
 			}
 			if r.tab == "项目记忆" {
-				relayHint(tr("建议只在本机显示，确认后的摘要才可供 Agent 读取。"))
+				relayHint(tr("此处审核已确认记忆。低风险自动提炼项可在「上下文」中查看和撤下。"))
 			}
 		})
 		divider()

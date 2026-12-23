@@ -12,21 +12,21 @@
 
 ## 安装桌面应用
 
-打开[MemoDock 0.0.19](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.19)，按系统选一个文件。下载地址已公开，无需登录GitHub。
+打开[MemoDock 0.0.20](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.20)，按系统选一个文件。下载地址已公开，无需登录GitHub。
 
-**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.19。以后可以[在应用内升级](#在应用内升级)。
+**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.20。以后可以[在应用内升级](#在应用内升级)。
 
 | 系统 | 免安装 | 其他下载 |
 | --- | --- | --- |
-| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-macos-arm64.dmg) |
-| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64.zip) |
+| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-macos-arm64.dmg) |
+| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64.zip) |
 
 GitHub自动生成的 **Source code** 只包含源码，想直接运行应用，请选上表里的文件。
 
-**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
+**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
 
-- macOS终端用 `shasum -a 256 MemoDock-0.0.19-macos-arm64.zip`
-- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.19-windows-x64.exe).Hash`
+- macOS终端用 `shasum -a 256 MemoDock-0.0.20-macos-arm64.zip`
+- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.20-windows-x64.exe).Hash`
 
 Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即使校验值一致，系统也可能拦截首次启动。请保持安全防护开启。
 
@@ -40,7 +40,7 @@ Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即�
 
 首次启动时，记忆坞会自动读取支持的本地历史。如果只想试样例，避免收录个人对话，可以使用没有个人历史的独立系统账号。单独更改归档目录不会改变读取来源。
 
-在「数据与设置 → 常规」确认版本号是 `0.0.19`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
+在「数据与设置 → 常规」确认版本号是 `0.0.20`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
 
 桌面端默认跟随系统首选语言，也可以指定简体中文或英文，重启后生效。程序位置有变动时，请核对[Stdio客户端配置](mcp.md)里的启动路径。
 
@@ -143,7 +143,7 @@ Grok Bot支持两种结构。一种用 `id`、`title`、`messages[{role,content}
 
 ## 浏览器扩展
 
-下载[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-browser-extension.zip)，解压到准备长期保留的文件夹，确认里面有 `manifest.json`。Chrome和Edge需为116或更高版本。扩展跟随浏览器语言，支持英文和简体中文。对话原文和导出的内容保持原样。
+下载[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-browser-extension.zip)，解压到准备长期保留的文件夹，确认里面有 `manifest.json`。Chrome和Edge需为116或更高版本。扩展跟随浏览器语言，支持英文和简体中文。对话原文和导出的内容保持原样。
 
 如果你想从源码构建，可以在仓库根目录用Node.js 24运行以下命令。
 
@@ -343,13 +343,19 @@ macOS版会在 `/Applications` 下的ChatGPT或Codex应用中找兼容的可执�
 
 「记忆概览」里能看到项目来源、近七日活动和确认的经验规则、项目事实、操作步骤。操作步骤可以先预览，再存成本机技能文件，不会自动安装或执行。默认按关键词检索。想给某个项目启用语义检索，可查看[本机模型设置和检索对测](local-memory-search.md)。
 
+### 让新会话接手
+
+点「上下文」查看当前项目会带给Agent的资料。短事实和偏好可以自动提炼，开场背景和助手报告会注明需要核实。点出处核对原话，选「隐藏」可阻止这条内容继续自动装载。停用「自动提炼本项目」仍会保留已确认记忆。个人偏好只在来源项目选择共享、目标项目选择接收后生效。
+
+在「MCP接入」里可选「项目Stdio」，从项目根目录启动。需要固定授权一个项目时，开启严格配对，再从「上下文 → 接入Agent」签发项目密钥。切换项目时重新连接。Pi、oh-my-pi和Codex CLI的开场方式、交换文件和SDK示例见[项目上下文指南](project-context.md#中文上手)。
+
 ### 下次怎么查到这条决定
 
 用Atlas示例时，先把对话关联到项目。可以把「断网时先显示上次保存的路线」记成项目决定。至于「恢复联网后地图会不会跳回起点」，还没实际测过就保留「待验证」标记。确认摘要时，看一眼原文是否支持这个结论。
 
 [接入可信的MCP客户端](mcp.md)后，可以让它用 `read_project_memory` 按项目完整路径查询离线地图的要求，并给出出处。这个工具只返回已确认且来源仍有效的摘要和定位信息。原文变了或决定被替代后，旧摘要会退出检索结果。想查原话时让客户端用 `recall`，需要排除单独存储的思考过程时，把 `includeThinking` 设为 `false`。
 
-**项目筛选只限定这次查询的范围。** 客户端仍能用其他MCP工具检索全库。浏览器访问本机服务要配对。如果也想让其他本机HTTP客户端提供令牌，请在「数据与设置 → 配对与安全」开启「严格配对」。补下载远程图片时，记忆坞会访问图片来源站点。
+**使用原有全库连接时，项目筛选只限定这次查询的范围。** 客户端仍能用其他MCP工具检索全库。浏览器访问本机服务要配对。如果也想让其他本机HTTP客户端提供令牌，请在「数据与设置 → 配对与安全」开启「严格配对」。补下载远程图片时，记忆坞会访问图片来源站点。
 
 ## 备份与恢复
 

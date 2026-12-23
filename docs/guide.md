@@ -12,21 +12,21 @@
 
 ## Install the desktop app
 
-Open [MemoDock 0.0.19](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.19) and choose one file for your system. Downloads are public. You don’t need a GitHub account.
+Open [MemoDock 0.0.20](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.20) and choose one file for your system. Downloads are public. You don’t need a GitHub account.
 
-**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.19 once. For future releases, [update from settings](#update-memodock).
+**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.20 once. For future releases, [update from settings](#update-memodock).
 
 | System | Run without an installer | Other downloads |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-macos-arm64.dmg) |
-| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64.zip) |
+| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-macos-arm64.dmg) |
+| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64.zip) |
 
 Skip GitHub’s **Source code** archives. They contain source files for developers.
 
-**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
+**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
 
-- macOS Terminal — `shasum -a 256 MemoDock-0.0.19-macos-arm64.zip`
-- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.19-windows-x64.exe).Hash`
+- macOS Terminal — `shasum -a 256 MemoDock-0.0.20-macos-arm64.zip`
+- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.20-windows-x64.exe).Hash`
 
 The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch, even if the checksum matches. Leave its protections enabled.
 
@@ -40,7 +40,7 @@ If macOS only warns that it cannot verify the developer, check the source and SH
 
 On first launch MemoDock reads supported local histories automatically. To try the sample without collecting personal chats, use a separate OS account with no personal histories. Changing the archive location alone still leaves the source folders in scope.
 
-Check **Settings &amp; data → General** for `0.0.19` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
+Check **Settings &amp; data → General** for `0.0.20` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
 
 The app follows your system language. Select English or Simplified Chinese and restart MemoDock to override it. If the executable moved, check the path in any [Stdio client configuration](mcp.md).
 
@@ -143,7 +143,7 @@ Drop a file on the import page or select it there. ZIP and JSON archives import 
 
 ## Browser extension
 
-Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
+Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
 
 To build the extension from source instead, run the following commands from the repository root with Node.js 24.
 
@@ -339,13 +339,19 @@ These options affect only the draft. If you switch back to **Import chat**, the 
 
 The memory overview shows sources, seven days of activity, confirmed rules, facts and procedures. Preview and save a procedure as a local skill file. MemoDock does not install or execute it. Project retrieval uses keywords by default. An optional [local embedding model](local-memory-search.md) can rank matches for a specific project. The setup and evaluation notes are in Chinese.
 
+### Start with the project in view
+
+Open **Context** to check what the next agent can load. MemoDock extracts short facts and preferences locally and labels historical background and assistant reports for verification. Follow a source or choose **Hide**. Turning off extraction keeps confirmed memory. Personal preferences require a choice at both ends.
+
+Choose **Project Stdio** under MCP and start the client in the project root. Reconnect on project switches. To grant access to a fixed project, turn on strict pairing and create a key under **Context → Connect an agent**. See [Project context](project-context.md) for Pi, oh-my-pi and Codex CLI examples, the exchange file format and the SDK.
+
 ### Retrieve a decision later
 
 For the Atlas example, link the conversation to a project first. Save the requirement to show the last saved route as a decision. Keep the reconnect test under **To verify** until someone runs it. Only confirm a memory summary if the original supports it.
 
 After [connecting a trusted MCP client](mcp.md), ask it to use `read_project_memory` for the full project path and show the sources for the offline requirement. This tool returns confirmed summaries with valid source locations. It skips a summary if its source changes or the decision is superseded. To check the original wording, ask for excerpts with `recall` and set `includeThinking` to `false` to exclude separate reasoning fields.
 
-**Access scope matters.** The project path filters this lookup. Other MCP tools can still search the entire archive. Browsers must pair with the desktop service. Turn on **Strict pairing** to require a token from other local HTTP clients too. Downloading a missing remote image contacts its host.
+**On an archive connection**, the project path filters this lookup. Other MCP tools can still search the entire archive. Browsers must pair with the desktop service. Turn on **Strict pairing** to require a token from other local HTTP clients too. Downloading a missing remote image contacts its host.
 
 ## Backup and restore
 

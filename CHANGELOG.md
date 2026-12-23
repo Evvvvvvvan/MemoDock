@@ -1,3 +1,31 @@
+## MemoDock 0.0.20
+
+**[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64.exe)**
+
+[Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-macos-arm64.dmg) · [Windows installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/SHA256SUMS.txt)
+
+### Carry project context into a new session
+
+- **Project handoff → Context** shows short facts and preferences drawn from local conversations. Check the original wording, hide an item or confirm it. The app marks assistant reports as unverified and holds conflicting or outdated suggestions for review.
+- **Choose what to share.** Start a trusted client in the project folder with Project Stdio. For an integration limited to a single project, enable strict pairing and create a project key. Share an individual preference only with projects that opt in.
+- **For developers**, six project tools, a CLI and a TypeScript SDK let independent clients read changes and submit proposals. Export memory as JSON and import it for review. [Examples and limits](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.20/docs/project-context.md)
+
+Existing connections retain full archive access. Select the project connection explicitly. Local extraction needs no model download. A connected agent can send what it reads to its model provider.
+
+### 换个Agent，接着做同一个项目
+
+- 打开「项目接力 → 上下文」，查看从本机历史中提取的简短事实和偏好。点出处回到原文，也可以隐藏或确认。助手报告会注明待核实，冲突和过期项留给你核对。
+- 在项目根目录用「项目Stdio」启动可信客户端。希望把访问限制在指定项目时，开启严格配对并签发项目密钥。个人偏好逐条选择共享，接收项目也要主动开启。
+- 开发者可以通过6个项目工具、CLI和TypeScript SDK获取增量、核对证据、提交候选。记忆可以导出为JSON，导入后先审核。[接入示例和限制](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.20/docs/project-context.md#中文上手)
+
+旧连接仍有全库访问权限，请按需选择项目接入。提炼在本机完成，无需下载模型。接入的Agent可能把读取的内容发给其模型服务。
+
+**Upgrade / 升级**
+
+From 0.0.2 or later, choose **Settings &amp; data → General → Check for updates**. On 0.0.1 install manually after backing up your archive. Use the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-browser-extension.zip) for a new browser installation. The extension stays at 1.2.6.
+
+0.0.2及以上在「数据与设置 → 常规」检查更新。0.0.1请先备份再手动安装。扩展仍为1.2.6。Mac版采用临时签名且未经Apple公证，Windows版未签名，安装前请[核对下载文件](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.20/docs/guide.zh-CN.md#安装桌面应用)。The Mac app is ad hoc signed and unnotarized. Windows builds are unsigned.
+
 ## MemoDock 0.0.19
 
 **[Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-macos-arm64.zip) · [Windows standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64.exe)**

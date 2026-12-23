@@ -19,9 +19,9 @@ I built **MemoDock** to keep my chats on my computer. I can [take a few messages
 </p>
 
 <p align="center">
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="Download macOS ZIP, 6.5 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="Download Windows installer, 7.7 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="Download Chrome and Edge extension, 0.33 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="Download macOS ZIP, 6.6 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="Download Windows installer, 7.7 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="Download Chrome and Edge extension, 0.33 MiB"></a>
   <a href="https://docs.qq.com/doc/DUFpJcFBHdWNkVm9G" title="Join the MemoDock WeChat group. View the QR code in Tencent Docs."><img src="docs/readme/wechat-en.svg" width="156" height="46" alt="Join the MemoDock WeChat group. View the QR code in Tencent Docs."></a>
 </p>
 
@@ -106,7 +106,8 @@ When I write, I want the next AI to remember the edits I keep making. When a col
 
 | What to keep | How to reuse it |
 | --- | --- |
-| Project facts and working rules | Agents can suggest a memory. Once you confirm it, other agents connected over MCP can read the same entry for that project. |
+| Project facts and working rules | Pick up short user statements and preferences automatically. Review important decisions, conflicts and agent proposals. |
+| Personal preferences | Choose a rule to share and enable it in the projects that need it. Revoke access at any time. |
 | Procedures | Preview a workflow you’ve tested and save it as a local skill file for manual installation. |
 | Project status | Hand off decisions, verified results, open questions and next steps, each linked to its source. |
 
@@ -152,13 +153,13 @@ I like seeing AI companies compete. I can use whichever tool works best today an
 
 ## Quick start
 
-| Platform | Download v0.0.19 | Other options |
+| Platform | Download v0.0.20 | Other options |
 | --- | --- | --- |
-| macOS 14+ · Apple silicon | [App ZIP · 6.5 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-macos-arm64.dmg) |
-| Windows x64 | [Installer · 7.7 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64-setup.exe) | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-windows-x64.zip) |
-| Chrome or Edge 116+ | [Browser extension](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/MemoDock-0.0.19-browser-extension.zip) | [Install and pair](docs/guide.md#browser-extension) |
+| macOS 14+ · Apple silicon | [App ZIP · 6.6 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-macos-arm64.dmg) |
+| Windows x64 | [Installer · 7.7 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64-setup.exe) | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-windows-x64.zip) |
+| Chrome or Edge 116+ | [Browser extension](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/MemoDock-0.0.20-browser-extension.zip) | [Install and pair](docs/guide.md#browser-extension) |
 
-Sizes refer to downloads. The Mac app has an ad hoc signature and no Apple notarization. Windows executables are unsigned. [Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.19/SHA256SUMS.txt) before opening it.
+Sizes refer to downloads. The Mac app has an ad hoc signature and no Apple notarization. Windows executables are unsigned. [Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.20/SHA256SUMS.txt) before opening it.
 
 1. **Launch the desktop app.** On a Mac, drag MemoDock into Applications first and launch it there. [Trouble updating?](docs/guide.md#update-memodock) MemoDock syncs supported local histories on first launch. Adjust individual sources under **Local sync**. To try only the samples, use a separate computer account with no personal history.
 2. **Pair the extension if you use web chats.** Unzip the extension, enable developer mode in your browser’s extension manager and choose **Load unpacked**. Enter the six-digit code from the app’s pairing settings in the extension side panel. The extension saves the visible conversation when a reply finishes.
@@ -227,7 +228,9 @@ Codex, Claude Code, Gemini CLI, Cursor, OpenCode, DeepSeek Harness, Hermes, Pi C
 
 ## MCP integration
 
-The built-in MCP server offers [10 tools](docs/mcp.md#tools). Select a client in the desktop MCP panel, review the configuration, confirm the write and reload MCP in your client. Stdio starts the server on demand. Local Streamable HTTP requires the desktop app to stay open.
+**Switch agents without repeating the setup.** Open **Project handoff → Context** and check what will be loaded. Project Stdio and HTTP project keys expose six tools for context, changes, evidence and proposals. See [startup commands, SDK and memory exchange](docs/project-context.md).
+
+The original archive connection offers [10 tools](docs/mcp.md#tools). Select a client in the desktop MCP panel, review the configuration, confirm the write and reload MCP in your client. Stdio starts the server on demand. Local Streamable HTTP requires the desktop app to stay open.
 
 | Task | Tool | Behavior |
 | --- | --- | --- |
@@ -235,13 +238,13 @@ The built-in MCP server offers [10 tools](docs/mcp.md#tools). Select a client in
 | Check the wording | `recall` | Retrieve excerpts with sources within an estimated token budget. Reuse the same `processId` to skip excerpts already returned. |
 | Suggest a memory | `propose_project_memory` | Attach the conversation ID and message index for your review in the desktop app. |
 
-**Only connect clients you trust.** Project filters scope one query. Other MCP tools can search the full archive and the client may send retrieved content to its model.
+**Only connect clients you trust.** On an archive connection, project filters scope one query. Other MCP tools can search the full archive and the client may send retrieved content to its model.
 
 [Connection steps](docs/mcp.md#connect-a-client) · [Client settings](docs/mcp.md#clients) · [Tool definitions](packages/desktop/viva/backend/mcp.json)
 
 ## Under the hood
 
-I wanted to leave MemoDock running while I worked and look things up as I went. The Go and Viva desktop app comes in a 6.5 MiB ZIP for Mac or a 7.7 MiB installer for Windows. Full-text search runs locally without a model download.
+I wanted to leave MemoDock running while I worked and look things up as I went. The Go and Viva desktop app comes in a 6.6 MiB ZIP for Mac or a 7.7 MiB installer for Windows. Full-text search runs locally without a model download.
 
 **Memory use on one Mac.** The v0.0.13 archive held 252 conversations, 11,852 messages and 206 attachment records. Over 21 readings from the OS process API, the median physical memory footprint was about 111 MiB for that workload.
 

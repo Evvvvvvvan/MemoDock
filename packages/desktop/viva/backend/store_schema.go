@@ -147,6 +147,17 @@ const archiveSchema = `
     message_id TEXT NOT NULL, stamp TEXT NOT NULL, kind TEXT NOT NULL, summary TEXT NOT NULL, created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_relay_proposals ON relay_proposals(project);
+  CREATE TABLE IF NOT EXISTS project_options (
+    project TEXT PRIMARY KEY, automatic INTEGER NOT NULL DEFAULT 1,
+    personal INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS project_hidden (
+    project TEXT NOT NULL, item TEXT NOT NULL, PRIMARY KEY(project,item)
+  );
+  CREATE TABLE IF NOT EXISTS personal_rules (
+    project TEXT NOT NULL, message_id TEXT NOT NULL, approved_hash TEXT NOT NULL,
+    PRIMARY KEY(project,message_id)
+  );
   CREATE TABLE IF NOT EXISTS relay_cursor (
     project TEXT NOT NULL, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     seq INTEGER NOT NULL, PRIMARY KEY(project, conversation_id)
@@ -262,7 +273,7 @@ func (s *Store) salvage(path string) (int, int, error) {
 	defer src.Close()
 	counts := map[string]int{}
 	err = s.Transaction(func(tx *Store) error {
-		for _, table := range []string{"conversations", "messages", "attachments", "relay_links", "relay_marks", "relay_progress", "relay_items", "relay_cursor", "relay_proposals", "recall_contexts", "recall_deliveries"} {
+		for _, table := range []string{"conversations", "messages", "attachments", "relay_links", "relay_marks", "relay_progress", "relay_items", "relay_cursor", "relay_proposals", "project_options", "project_hidden", "personal_rules", "recall_contexts", "recall_deliveries"} {
 			info, err := tx.Query("PRAGMA table_info(" + table + ")")
 			if err != nil {
 				return err

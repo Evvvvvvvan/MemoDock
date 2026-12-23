@@ -59,7 +59,7 @@ func main() {
 			return
 		}
 		fmt.Fprintln(os.Stderr, err)
-		if os.Getenv("MEMODOCK_UPDATE_STATUS") == "" && (len(os.Args) < 2 || (os.Args[1] != "--stdio" && os.Args[1] != update.Mode && filepath.Base(os.Args[1]) != "index.cjs")) {
+		if os.Getenv("MEMODOCK_UPDATE_STATUS") == "" && (len(os.Args) < 2 || (os.Args[1] != "--stdio" && os.Args[1] != "--project" && os.Args[1] != update.Mode && filepath.Base(os.Args[1]) != "index.cjs")) {
 			alert(err.Error())
 		}
 		os.Exit(1)
@@ -88,6 +88,9 @@ func run() error {
 			return err
 		}
 		dir = filepath.Join(home, ".memodock")
+	}
+	if len(os.Args) >= 2 && os.Args[1] == "--project" {
+		return backend.ProjectCLI(dir, exe, os.Args[2:], os.Stdin, os.Stdout)
 	}
 	updateStatus := os.Getenv("MEMODOCK_UPDATE_STATUS")
 	if updateStatus == update.Probe {

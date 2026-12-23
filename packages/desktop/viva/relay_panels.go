@@ -23,6 +23,8 @@ func (m *model) relayPanel() {
 	}
 	ui.Scroll().FillWidth().Grow(1).PadX(20).PadY(16).Gap(12).Scrollbars().Children(func() {
 		switch r.panel {
+		case "context":
+			m.contextPanel()
 		case "overview":
 			m.relayOverview()
 		case "links":

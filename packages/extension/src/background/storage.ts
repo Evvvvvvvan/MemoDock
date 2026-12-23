@@ -258,6 +258,9 @@ export async function upsertLocalSnapshot(
     syncedAt: now,
     pendingSync: meta.pendingSync,
   };
+  if (payload.platform === 'gemini' && meta.pendingSync && payload.previousWebTitle) {
+    record.previousWebTitle = payload.previousWebTitle;
+  }
 
   snapshots[key] = record;
 

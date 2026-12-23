@@ -482,6 +482,21 @@ func (s *Store) Upsert(in M) (M, error) {
 		created := storeFirst(str(in["createdAt"]), str(existing["created_at"]), str(prior["created_at"]), str(first["createdAt"]), synced)
 		updated := storeFirst(str(in["updatedAt"]), str(last["createdAt"]), created)
 		title := storeClip(strings.TrimSpace(storeFirst(str(in["title"]), "未命名对话")), 200)
+		moveManualTitle := false
+		if platform == "gemini" && in["sourceKind"] == "web_dom" && (existing != nil || prior != nil) {
+			// 临时会话并入正式编号时优先保留手动标题。旧库缺少改名记录，只有网页旧名吻合才允许覆盖。
+			saved, err := tx.One(`SELECT c.id,c.title,m.conversation_id IS NOT NULL AS manual
+				FROM conversations c LEFT JOIN manual_titles m ON m.conversation_id=c.id
+				WHERE c.id IN (?,?) ORDER BY manual DESC,c.id=? DESC LIMIT 1`, id, oldID, id)
+			if err != nil {
+				return err
+			}
+			moveManualTitle = truth(saved["manual"]) && saved["id"] != id
+			last := strings.TrimSpace(str(in["previousWebTitle"]))
+			if truth(saved["manual"]) || last == "" || last != saved["title"] || strings.TrimSpace(str(in["title"])) == "" {
+				title = str(saved["title"])
+			}
+		}
 		if platform == "workbuddy" && in["sourceKind"] == "agent_collector" && existing != nil {
 			// 只允许重新生成自动标题，用户在本机改过的名字优先。
 			saved := str(existing["title"])
@@ -510,6 +525,11 @@ func (s *Store) Upsert(in M) (M, error) {
 		}
 		if err := tx.Exec(upsertStatement, id, external, platform, title, str(in["url"]), str(in["model"]), str(in["workspaceCwd"]), jsonText(tags), starred, len(messages), count, preview, created, updated, synced, str(in["sourcePath"]), num(in["sourceMtimeMs"])); err != nil {
 			return err
+		}
+		if moveManualTitle {
+			if err := tx.Exec("INSERT OR IGNORE INTO manual_titles(conversation_id) VALUES(?)", id); err != nil {
+				return err
+			}
 		}
 		if existing != nil {
 			if err := tx.Exec("DELETE FROM messages WHERE conversation_id=?", id); err != nil {

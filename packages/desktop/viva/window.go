@@ -98,7 +98,7 @@ func (m *model) menu() []app.MenuItem {
 }
 
 func (m *model) page() {
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == "windows" && !m.changelog.open {
 		m.windowsShortcuts()
 	}
 	ui.Row().Fill().Children(func() {
@@ -154,6 +154,7 @@ func (m *model) page() {
 			})
 		})
 	}
+	m.releaseDialog()
 	m.rememberLayout()
 }
 

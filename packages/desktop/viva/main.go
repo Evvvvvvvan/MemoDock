@@ -242,7 +242,8 @@ func run() error {
 				case <-m.connected:
 					m.post(func() {
 						if updateStatus == update.Probe {
-							file, err := os.OpenFile(update.ReadyPath(dir, os.Getpid()), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+							ready := update.ReadyPath(dir, os.Getpid())
+							file, err := os.OpenFile(ready, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 							if err == nil {
 								_, err = file.WriteString(m.service.Version)
 								err = errors.Join(err, file.Close())
@@ -251,7 +252,7 @@ func run() error {
 								application.Quit()
 								return
 							}
-							m.notice(tr("已启动新版本") + " " + m.service.Version)
+							go m.awaitUpgrade(ready)
 						} else {
 							m.notice(tr(update.RollbackMessage(updateStatus)))
 						}
@@ -306,6 +307,9 @@ func (m *model) connect(msg packet) error {
 		return errors.New(tr("本地服务未能启动，请检查数据目录权限及其他正在运行的版本。"))
 	}
 	m.service = info
+	if os.Getenv("MEMODOCK_UPDATE_STATUS") == "" {
+		m.recordRelease(false)
+	}
 	close(m.connected)
 	return nil
 }

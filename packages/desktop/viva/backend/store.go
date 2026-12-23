@@ -114,6 +114,11 @@ func (s *Store) Update(id string, patch M) (M, error) {
 			if title == "" {
 				return errors.New("标题不能为空")
 			}
+			if r["platform"] == "gemini" {
+				if err := tx.Exec("INSERT OR IGNORE INTO manual_titles(conversation_id) VALUES(?)", id); err != nil {
+					return err
+				}
+			}
 			r["title"] = title
 			refresh = true
 		}

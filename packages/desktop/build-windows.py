@@ -151,6 +151,7 @@ def copy_assets(resources):
             raise SystemExit(f"缺少有效图标 {icon.name}，请先运行 python3 packages/desktop/build-mac.py build")
         shutil.copyfile(icon, icons / icon.name)
     shutil.copyfile(ROOT / "assets/icon.png", resources / "icon.png")
+    shutil.copyfile(ROOT.parents[1] / "CHANGELOG.md", resources / "assets/CHANGELOG.md")
     shutil.copyfile(ROOT / "assets/math/katex.min.js", resources / "assets/katex.min.js")
 
 

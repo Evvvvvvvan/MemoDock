@@ -3,6 +3,8 @@ param(
     [Parameter(Mandatory=$true)][int]$ProcessId,
     [Parameter(Mandatory=$true)][string]$Directory,
     [Parameter(Mandatory=$true)][string]$SettingsLabel,
+    [Parameter(Mandatory=$true)][string]$ChangelogLabel,
+    [Parameter(Mandatory=$true)][string]$DoneLabel,
     [Parameter(Mandatory=$true)][string]$OpenLabel
 )
 
@@ -36,6 +38,10 @@ function Invoke-MemoDockButton([string[]]$Labels) {
 }
 
 Invoke-MemoDockButton @("Settings & data", $SettingsLabel)
+Invoke-MemoDockButton @("Changelog", $ChangelogLabel)
+$previous = Select-String -Path "$PSScriptRoot/../CHANGELOG.md" -Pattern '^## MemoDock ([0-9.]+)$' | Select-Object -Skip 1 -First 1
+Invoke-MemoDockButton @($previous.Matches[0].Groups[1].Value)
+Invoke-MemoDockButton @("Done", $DoneLabel)
 Invoke-MemoDockButton @("Open folder", $OpenLabel)
 $shell = New-Object -ComObject Shell.Application
 $deadline = [DateTime]::UtcNow.AddSeconds(15)

@@ -1,6 +1,6 @@
 {
   "name": "memodock",
-  "version": "0.0.20",
+  "version": "0.0.21",
   "license": "Apache-2.0",
   "private": true,
   "description": "Keep AI chats, attachments and notes on your computer. Search across services, continue in another AI and trace decisions to the original messages.",

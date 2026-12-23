@@ -59,6 +59,8 @@ jobs:
       - run: npm run build:mcp
       - run: npm --workspace=@memodock/extension run typecheck
       - run: npm run build:extension
+      - name: Check Gemini sidebar titles in Chrome
+        run: node scripts/check-gemini.mjs "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
       - run: npm test
         env:
           MEMODOCK_PROJECT_BIN: ${{ github.workspace }}/packages/desktop/release/viva/mac-arm64/MemoDock.app/Contents/MacOS/MemoDock
@@ -84,7 +86,7 @@ jobs:
         run: python3 -B scripts/check-upgrade.py --legacy packages/desktop/release/viva
       - name: Download the previous Mac release for upgrade testing
         id: mac_baseline
-        if: github.event_name != 'pull_request' && github.repository == 'Evvvvvvvan/MemoDock' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/windows-parity')
+        if: github.event_name != 'pull_request' && github.repository == 'Evvvvvvvan/MemoDock' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/codex/'))
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B scripts/check-upgrade.py --download "$RUNNER_TEMP/baseline"
@@ -134,6 +136,12 @@ jobs:
           npm run build:core
           node node_modules/typescript/bin/tsc -p packages/mcp
           node --test --test-name-pattern='completes JSON-RPC|MCP参数校验|executes recall' tests/mcp.test.mjs
+      - name: Check Gemini sidebar titles in Edge
+        run: |
+          npm run build:extension
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $edge = Join-Path ${env:ProgramFiles(x86)} "Microsoft\Edge\Application\msedge.exe"
+          node scripts/check-gemini.mjs $edge
       - name: Test the project SDK against the standalone Windows app
         run: |
           $app = @(Get-ChildItem -Path bundle -Filter 'MemoDock-*-windows-x64.exe')
@@ -145,7 +153,7 @@ jobs:
         run: python -B scripts/check-upgrade.py --legacy bundle
       - name: Download the original 0.0.1 installer for upgrade testing
         id: windows_baseline
-        if: github.event_name != 'pull_request' && github.repository == 'Evvvvvvvan/MemoDock' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/windows-parity')
+        if: github.event_name != 'pull_request' && github.repository == 'Evvvvvvvan/MemoDock' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/codex/'))
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -170,7 +178,8 @@ jobs:
           $cases = @(
             'TestProjectContextPanel', 'TestEditedDraftPrivacy', 'TestBlankMessageActions', 'TestUpdateOfferRefresh',
             'TestReaderReloadErrors', 'TestRelayDraftRecovery', 'TestRelayDetachDuringSync',
-            'TestUpdateSettings', 'TestUpdateRestartGuard', 'TestWindowsEmbeddedResources', 'TestWindowsMathJSRT', 'TestWindowsMathUntrustedScript',
+            'TestUpdateSettings', 'TestUpdateRestartGuard', 'TestReleaseHistory', 'TestReleaseStartup', 'TestReleaseDisplay',
+            'TestWindowsEmbeddedResources', 'TestWindowsMathJSRT', 'TestWindowsMathUntrustedScript',
             'TestOfflineMathLayout', 'TestReaderFormulaBoundaries', 'TestReaderFormulaAndLinks',
             'TestDesktopLanguage', 'TestArchiveLayoutFile', 'TestArchiveLayout', 'TestArchivePreview', 'TestDataDirectoryAfterLayout',
             'TestSyncKeepsEditedDraft', 'TestDraftChangesNeedReview', 'TestReopenTransfer', 'TestResumeDestination', 'TestLocalSessionLinks',
@@ -216,7 +225,7 @@ jobs:
             'TestNativeImport', 'TestNativeImportStores', 'TestNativeImportClientHistory', 'TestNativeImportTransaction', 'TestClaudeDesktopImport',
             'TestNativeAntigravity', 'TestWebHandoff',
             'TestPiNativeSession', 'TestPiHistory', 'TestOmpNativeSession', 'TestTraeCapture', 'TestTraePackagedHook', 'TestTraeHistory',
-            'TestWorkBuddyTitleRecovery', 'TestWorkBuddyQueryTitle', 'TestZCodeSplitHistory',
+            'TestWorkBuddyTitleRecovery', 'TestWorkBuddyQueryTitle', 'TestZCodeSplitHistory', 'TestGeminiWebTitles',
             'TestHermesHistory', 'TestHermesImport', 'TestHermesProfileOwner', 'TestHermesIndexCompatibility', 'TestHermesImportRollback'
           )
           $pattern = '^(TestWindows.*|TestDSHTransfer.*|' + ($cases -join '|') + ')$'

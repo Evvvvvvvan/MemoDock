@@ -69,6 +69,7 @@ def copy_assets(assets):
         for source in (ROOT.parent / "shared/platforms").iterdir():
             if source.suffix in {".png", ".svg", ".ico"}:
                 shutil.copy2(DIST / "native-assets/platforms" / (source.stem + ".bgra"), assets / "platforms")
+    shutil.copyfile(ROOT.parents[1] / "CHANGELOG.md", assets / "CHANGELOG.md")
     for name in ("trayTemplate.png", "trayTemplate@2x.png", "math/katex.min.js"):
         shutil.copy2(ROOT / "assets" / name, assets)
 

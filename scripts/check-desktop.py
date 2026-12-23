@@ -193,7 +193,8 @@ def verify(executable, launch, standalone=False, open_folder=False):
                         script = Path(__file__).with_name("check-open-folder.ps1").resolve()
                         subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-File", script,
                                         "-Handle", str(hwnd), "-ProcessId", str(app.pid), "-Directory", data,
-                                        "-SettingsLabel", "数据与设置", "-OpenLabel", "打开目录"], check=True, timeout=60)
+                                        "-SettingsLabel", "数据与设置", "-OpenLabel", "打开目录",
+                                        "-ChangelogLabel", "更新日志", "-DoneLabel", "完成"], check=True, timeout=60)
                         if wait_for_main_window(app, 5) != hwnd:
                             raise RuntimeError("Opening the data folder replaced the desktop window")
                         print("The same window responded after opening the data folder")

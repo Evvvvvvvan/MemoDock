@@ -266,6 +266,41 @@ console.log(1);
     assert.ok(md.includes('- 父项二'), md);
   });
 
+  it('Gemini只采用当前会话的标题，兼容新旧侧栏及切换中的选中状态', () => {
+    const gemini = findAdapterForUrl('https://gemini.google.com/app');
+    const read = (path, html, title = 'Google Gemini') => {
+      const doc = parseHtmlToDomLike(html);
+      doc.URL = 'https://gemini.google.com' + path;
+      doc.title = title;
+      return gemini.getTitle(doc, [{ role: 'user', content: 'Current question' }]);
+    };
+    const old = `<conversations-list>
+      <a class="selected" href="/app/first"><span class="conversation-title">第一段</span></a>
+      <a href="/app/second-more"><span class="conversation-title">相似编号</span></a>
+      <a href="/app/second"><span class="conversation-title">第二段</span></a>
+    </conversations-list>`;
+    assert.equal(read('/app/first', old), '第一段');
+    assert.equal(read('/app/second?hl=zh-CN', old, '第一段'), '第二段');
+    assert.equal(read('/app/third', old, '第一段'), 'Current question');
+    assert.equal(read('/app', old), 'Current question');
+    assert.equal(read('/app/second', `<conversations-list>
+      <div class="conversation-title">First</div>
+      <div class="selected"><span data-test-id="conversation-title">Second</span></div>
+    </conversations-list>`), 'Second');
+    const menu = `<nav>
+      <a href="https://outside.example/app/second"><span class="title-text">External</span></a>
+      <a href="/u/1/app/second"><span class="title-text">Other account</span></a>
+      <a href="/app/first"><span class="title-text">First</span></a>
+      <a aria-current="page" class="gem-nav-list-item is-active" href="/app/second/">
+        <span class="title-text gds-emphasized-body-s">Second session</span><span>Pinned</span>
+      </a>
+    </nav>`;
+    assert.equal(read('/app/second', menu, 'First'), 'Second session');
+    assert.equal(read('/app/first', menu), 'First');
+    assert.equal(read('/share/xyz', '', 'Shared chat - Google Gemini'), 'Shared chat');
+    assert.equal(read('/gem/abc/xyz', '<div class="conversation-title">Not selected</div>'), 'Current question');
+  });
+
   it('registers all 15 web AI adapters, matches URLs & Google AI Mode DOM safely, separates explicit vs unassigned routes, and enforces route isolation', () => {
     const supported = getSupportedWebPlatforms();
     assert.equal(ADAPTERS.length, 15);

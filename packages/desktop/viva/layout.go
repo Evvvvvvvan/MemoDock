@@ -28,6 +28,7 @@ const (
 
 type layoutPreferences struct {
 	Language     string       `json:"language,omitempty"`
+	LastVersion  string       `json:"lastVersion,omitempty"`
 	Width        int          `json:"windowWidth"`
 	Height       int          `json:"windowHeight"`
 	Conversation string       `json:"conversationId,omitempty"`
@@ -56,6 +57,7 @@ type layoutPreferences struct {
 
 type desktopLayout struct {
 	path          string
+	restored      bool
 	width, height int
 	preference    layoutPreferences
 	saved         layoutPreferences
@@ -87,8 +89,9 @@ func (m *model) loadLayout(dir string) error {
 	if p.Height < minWindowHeight || p.Height > 16384 {
 		p.Height = defaultWindowHeight
 	}
-	m.layout = desktopLayout{path: path, preference: p, saved: p, width: p.Width, height: p.Height}
+	m.layout = desktopLayout{path: path, preference: p, saved: p, width: p.Width, height: p.Height, restored: err == nil}
 	m.language = p.Language
+	m.changelog.lastVersion = p.LastVersion
 	return nil
 }
 
@@ -154,7 +157,8 @@ func (m *model) currentLayout() layoutPreferences {
 	l := &m.layout
 	p := layoutPreferences{
 		Width: l.width, Height: l.height, Language: m.language,
-		ChatList: m.chatView.positionFor(m.manage.scope, strings.TrimSpace(m.query)), FileList: m.fileView.position, Attachments: m.pane == "attachments",
+		LastVersion: m.changelog.lastVersion,
+		ChatList:    m.chatView.positionFor(m.manage.scope, strings.TrimSpace(m.query)), FileList: m.fileView.position, Attachments: m.pane == "attachments",
 		ChatQuery: m.query, Platform: m.filter, Starred: m.starred, Tag: m.manage.tag, TimeRange: m.manage.timeRange,
 		FileQuery: m.attachQuery, FileKind: m.attachKind,
 		Sidebar: preferredWidth(&m.sidebarSplit, m.layout.preference.Sidebar),

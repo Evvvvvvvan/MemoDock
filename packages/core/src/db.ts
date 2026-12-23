@@ -399,7 +399,7 @@ export class MemoDockStore {
         }
 
         // 先恢复父记录，缺少原对话或快照的引用交由外键过滤。
-        for (const table of ['relay_links', 'relay_marks', 'relay_progress', 'relay_items', 'relay_cursor', 'relay_proposals', 'project_options', 'project_hidden', 'personal_rules']) {
+        for (const table of ['manual_titles', 'relay_links', 'relay_marks', 'relay_progress', 'relay_items', 'relay_cursor', 'relay_proposals', 'project_options', 'project_hidden', 'personal_rules']) {
           if (!existingTables.has(table)) continue;
           const cols = targetDb.prepare(`PRAGMA table_info(${table})`).all().map((col) => String(col.name));
           const insert = targetDb.prepare(
@@ -595,6 +595,10 @@ export class MemoDockStore {
         ON conversations(updated_at DESC);
       CREATE INDEX IF NOT EXISTS idx_conv_source_path
         ON conversations(source_path);
+
+      CREATE TABLE IF NOT EXISTS manual_titles (
+        conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE
+      );
 
       CREATE TABLE IF NOT EXISTS messages (
         id TEXT PRIMARY KEY,
@@ -1260,6 +1264,22 @@ export class MemoDockStore {
       this.db.prepare('DELETE FROM attachments WHERE conversation_id = ?').run(id);
       // 在同一事务中核对主键，避免其他进程抢先写入时产生重复索引。
       const replacing = Boolean(existing || this.db.prepare('SELECT 1 FROM conversations WHERE id = ?').get(id));
+      let moveManualTitle = false;
+      if (input.platform === 'gemini' && input.sourceKind === 'web_dom' && (replacing || prevId)) {
+        // 在写入事务内核对旧名，保护手动改名和从临时编号迁移的标题。
+        const saved = this.db.prepare(
+          `SELECT c.id,c.title,m.conversation_id IS NOT NULL AS manual
+           FROM conversations c LEFT JOIN manual_titles m ON m.conversation_id=c.id
+           WHERE c.id IN (?,?) ORDER BY manual DESC,c.id=? DESC LIMIT 1`
+        ).get(id, prevId, id) as { id: string; title: string; manual: number } | undefined;
+        if (saved) {
+          moveManualTitle = Boolean(saved.manual) && saved.id !== id;
+          const last = typeof input.previousWebTitle === 'string' ? input.previousWebTitle.trim() : '';
+          if (saved.manual || !last || last !== saved.title || !input.title?.trim()) {
+            title = saved.title;
+          }
+        }
+      }
       this.db
         .prepare(
           `INSERT INTO conversations (
@@ -1302,6 +1322,9 @@ export class MemoDockStore {
           input.sourceMtimeMs || 0
         );
 
+      if (moveManualTitle) {
+        this.db.prepare('INSERT OR IGNORE INTO manual_titles(conversation_id) VALUES(?)').run(id);
+      }
       this.db.prepare('DELETE FROM messages WHERE conversation_id = ?').run(id);
 
       const insertMsg = this.db.prepare(
@@ -1398,6 +1421,9 @@ export class MemoDockStore {
         this.db
           .prepare(`UPDATE conversations SET ${updates.join(', ')} WHERE id = ?`)
           .run(...params, id);
+        if (existing.platform === 'gemini' && patch.title !== undefined) {
+          this.db.prepare('INSERT OR IGNORE INTO manual_titles(conversation_id) VALUES(?)').run(id);
+        }
         if (needsFtsRebuild) {
           this.rebuildConversationFts(id);
         }

@@ -40,6 +40,10 @@ const archiveSchema = `
       CREATE INDEX IF NOT EXISTS idx_conv_source_path
         ON conversations(source_path);
 
+      CREATE TABLE IF NOT EXISTS manual_titles (
+        conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE
+      );
+
       CREATE TABLE IF NOT EXISTS messages (
         id TEXT PRIMARY KEY,
         conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
@@ -273,7 +277,7 @@ func (s *Store) salvage(path string) (int, int, error) {
 	defer src.Close()
 	counts := map[string]int{}
 	err = s.Transaction(func(tx *Store) error {
-		for _, table := range []string{"conversations", "messages", "attachments", "relay_links", "relay_marks", "relay_progress", "relay_items", "relay_cursor", "relay_proposals", "project_options", "project_hidden", "personal_rules", "recall_contexts", "recall_deliveries"} {
+		for _, table := range []string{"conversations", "manual_titles", "messages", "attachments", "relay_links", "relay_marks", "relay_progress", "relay_items", "relay_cursor", "relay_proposals", "project_options", "project_hidden", "personal_rules", "recall_contexts", "recall_deliveries"} {
 			info, err := tx.Query("PRAGMA table_info(" + table + ")")
 			if err != nil {
 				return err

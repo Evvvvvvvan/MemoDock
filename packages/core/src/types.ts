@@ -146,6 +146,8 @@ export type ConversationSourceKind = 'web_dom' | 'agent_collector' | 'import' | 
 export interface UpsertConversationInput {
   externalId: string;
   previousExternalId?: string;
+  /** Gemini上次成功同步的网页标题，用于核对归档中的旧标题。 */
+  previousWebTitle?: string;
   platform: PlatformId;
   title: string;
   url?: string;

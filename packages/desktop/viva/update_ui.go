@@ -14,6 +14,7 @@ import (
 
 type updateUI struct {
 	release update.Release
+	preview releaseNote
 	cancel  context.CancelFunc
 	note    string
 	failed  bool
@@ -60,6 +61,9 @@ func (m *model) updateLine() {
 			title += " → " + u.release.Version
 		}
 		adminCaption(title, note)
+		if ui.Button(tr("更新日志")).Small().Height(28).Ghost().Clicked() {
+			m.openChangelog(false)
+		}
 		if u.cancel != nil {
 			if ui.Button(tr("取消")).Small().Height(28).Outline().Clicked() {
 				u.cancel()
@@ -95,6 +99,14 @@ func (m *model) updateLine() {
 			}
 		})
 	}
+	if available {
+		divider()
+		if u.preview.version == u.release.Version {
+			u.preview.body()
+		} else {
+			adminHint(tr("此版本没有可显示的说明，可打开发布页查看详情。"))
+		}
+	}
 }
 
 func (m *model) updateBusy() bool {
@@ -127,7 +139,7 @@ func (m *model) updateEdits() string {
 
 // 下载期间仍可操作其他页面。只在设置页且未产生新编辑、没有写入任务时允许重启。
 func (m *model) canRestart(edits string) bool {
-	return m.pane == "settings" && m.adminState.settings.tab == "常规" && !m.updateBusy() &&
+	return m.pane == "settings" && m.adminState.settings.tab == "常规" && !m.changelog.open && !m.updateBusy() &&
 		(m.reading.draft == nil || !m.reading.draft.headerConflict) && m.updateEdits() == edits
 }
 
@@ -157,7 +169,7 @@ func (m *model) runUpdate(edits string) {
 				case next.Version == "":
 					*u = updateUI{note: tr("已是最新版本")}
 				default:
-					*u = updateUI{release: next}
+					*u = updateOffer(next)
 				}
 			})
 		}()
@@ -189,6 +201,14 @@ func (m *model) runUpdate(edits string) {
 	}()
 }
 
+func updateOffer(release update.Release) updateUI {
+	u := updateUI{release: release}
+	if notes := parseNotes(release.Notes, useEnglish.Load()); len(notes) == 1 && notes[0].version == release.Version {
+		u.preview = notes[0]
+	}
+	return u
+}
+
 func (u *updateUI) refreshOffer(ctx context.Context, latest update.Release, err error) {
 	switch {
 	case ctx.Err() != nil:
@@ -198,7 +218,8 @@ func (u *updateUI) refreshOffer(ctx context.Context, latest update.Release, err 
 	case latest.Version == "":
 		*u = updateUI{note: tr("此更新已撤回，当前版本未更改。")}
 	default:
-		*u = updateUI{release: latest, note: tr("发布内容有变，请核对版本后再升级。")}
+		*u = updateOffer(latest)
+		u.note = tr("发布内容有变，请核对版本后再升级。")
 	}
 }
 
@@ -208,7 +229,7 @@ func (m *model) finishUpgrade(ctx context.Context, rev int, edits string, start 
 		if discard != nil {
 			discard()
 		}
-		*u = updateUI{release: u.release}
+		*u = updateOffer(u.release)
 		if ctx.Err() == nil {
 			u.note = tr("操作状态已变化，未重启。请确认后重试。")
 		}

@@ -34,6 +34,8 @@ var (
 type Release struct {
 	Version, URL, Name, SHA256 string
 	Size                       int64
+	// 发布说明仅用于桌面预览，不占用传给安装助手的任务空间。
+	Notes string `json:"-"`
 }
 
 func versionParts(raw string) ([3]int, bool) {
@@ -164,6 +166,7 @@ func Check(ctx context.Context, current string) (Release, error) {
 	defer resp.Body.Close()
 	var latest struct {
 		Tag               string `json:"tag_name"`
+		Body              string
 		Draft, Prerelease bool
 		Assets            []struct {
 			Size                int64
@@ -197,6 +200,9 @@ func Check(ctx context.Context, current string) (Release, error) {
 	}
 	if !result.valid() {
 		return Release{}, ErrInvalid
+	}
+	if len(latest.Body) <= 40_000 {
+		result.Notes = latest.Body
 	}
 	return result, nil
 }

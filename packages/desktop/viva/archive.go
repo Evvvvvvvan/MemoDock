@@ -79,6 +79,7 @@ type model struct {
 
 	sidebarSplit, listSplit ui.SplitterState
 	layout                  desktopLayout
+	changelog               releaseHistory
 
 	stats                               stats
 	status, query, filter               string

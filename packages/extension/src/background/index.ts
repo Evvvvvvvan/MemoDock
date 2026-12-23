@@ -754,6 +754,14 @@ async function handleSyncConversation(rawPayload: UpsertConversationInput): Prom
   // Hydrate cross-origin CDN images in Service Worker (with cookies) before persisting
   const payload = await hydratePayloadImages(normalizedPayload);
 
+  if (payload.platform === 'gemini' && payload.sourceKind === 'web_dom') {
+    // 只用同一会话成功送达桌面端的快照核对，待重试的网页标题不能当作已保存的旧名。
+    const snapshots = await getLocalSnapshots();
+    const saved = snapshots[makeConversationKey('gemini', payload.externalId)] ??
+      (payload.previousExternalId ? snapshots[makeConversationKey('gemini', payload.previousExternalId)] : undefined);
+    payload.previousWebTitle = saved?.pendingSync ? saved.previousWebTitle : saved?.remoteId ? saved.title : undefined;
+  }
+
   // Clean up any superseded fallback pending key immediately
   if (payload.previousExternalId && payload.previousExternalId !== payload.externalId) {
     const oldKey = makeConversationKey(payload.platform, payload.previousExternalId);

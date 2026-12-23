@@ -418,6 +418,30 @@ describe('MemoDockStore Core Suite', () => {
     assert.equal(store.diagnose().orphanAttachmentCount, 0);
   });
 
+  it('Gemini旧标题需核对，并在后续同步和临时编号迁移时保留手动改名', () => {
+    const sync = (externalId, title, previousWebTitle, previousExternalId) => {
+      const { id } = store.upsertConversation({
+        platform: 'gemini', sourceKind: 'web_dom', externalId, title, previousWebTitle, previousExternalId,
+        messages: [{ role: 'user', content: 'Which route?' }],
+      });
+      return store.getConversation(id);
+    };
+    const draft = 'gemini-unassigned';
+    assert.equal(sync(draft, 'Wrong').title, 'Wrong');
+    assert.equal(sync(draft, 'Second').title, 'Wrong');
+    assert.equal(sync(draft, 'Second', 'Another').title, 'Wrong');
+    const corrected = sync(draft, 'Second', 'Wrong');
+    assert.equal(corrected.title, 'Second');
+    assert.equal(store.search({ q: 'Second', platform: 'gemini' }).items[0].id, corrected.id);
+    store.updateConversation(corrected.id, { title: 'MapleDrive' });
+    assert.equal(sync(draft, 'New', 'Second').title, 'MapleDrive');
+    const migrated = sync('gemini-permanent', 'Changed', 'MapleDrive', draft);
+    assert.equal(migrated.title, 'MapleDrive');
+    assert.equal(sync('gemini-permanent', 'Final', 'MapleDrive').title, 'MapleDrive');
+    assert.equal(store.getConversation(corrected.id), null);
+    assert.deepEqual(store.search({ q: 'MapleDrive' }).items.map((x) => x.id), [migrated.id]);
+  });
+
   it('preserves early history on web_dom virtual-scroll partial upserts, migrates previousExternalId metadata, and guards agent_collector truncation', () => {
     const baseMsgs = Array.from({ length: 8 }, (_, idx) => ({
       role: idx % 2 === 0 ? 'user' : 'assistant',

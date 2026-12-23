@@ -38,15 +38,26 @@ func formatted(v any) string {
 }
 func configObject(entry M) M  { return M{"mcpServers": M{"memodock": entry}} }
 func httpObject(url string) M { return configObject(M{"type": "http", "url": url}) }
-func dshBlock(url, exe, dir string) string {
+func dshBlock(url, exe, dir string, args ...string) string {
 	rows := []string{blockStart, "- insert:", "    - id: memodock", `      name: "@deepseek-ai/dsh-mcp-client"`, "      config:", "        serverName: memodock"}
 	if url != "" {
 		rows = append(rows, "        transport: streamable-http", "        url: "+jsonText(url))
 	} else {
-		rows = append(rows, "        transport: stdio", "        command: "+jsonText(exe), "        args:", `          - "--stdio"`, "        env:", "          MEMODOCK_DATA_DIR: "+jsonText(dir))
+		rows = append(rows, "        transport: stdio", "        command: "+jsonText(exe), "        args:")
+		for _, arg := range args {
+			rows = append(rows, "          - "+jsonText(arg))
+		}
+		rows = append(rows, "        env:", "          MEMODOCK_DATA_DIR: "+jsonText(dir))
 	}
 	return strings.Join(append(rows, blockEnd), "\n")
 }
+
+var projectArgs = []string{"--project", ".", "stdio"}
+
+func (s *service) projectConfig() M {
+	return configObject(M{"command": s.exe, "args": projectArgs, "env": M{"MEMODOCK_DATA_DIR": s.Dir}})
+}
+
 func (s *service) mcpConfig(transport string) M {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -76,15 +87,19 @@ func (s *service) mcpConfig(transport string) M {
 		}
 		url := base + "/" + strings.ReplaceAll(id, "_", "-")
 		format := "json"
-		var web, local any = httpObject(url), stdio
+		var web, local, scoped any = httpObject(url), stdio, s.projectConfig()
 		switch id {
 		case "codex":
 			web, local, format = httpToml, toml, "toml"
+			scoped = strings.Replace(toml, jsonText(args), jsonText(projectArgs), 1)
 		case "deepseek_harness":
-			web, local, format = yaml, dshBlock("", s.exe, s.Dir), "yaml"
+			web, local, format = yaml, dshBlock("", s.exe, s.Dir, args...), "yaml"
+			scoped = dshBlock("", s.exe, s.Dir, projectArgs...)
 		}
 		cfg := web
-		if transport == "stdio" || transport != "http" && def == "stdio" {
+		if transport == "project" {
+			cfg = scoped
+		} else if transport == "stdio" || transport != "http" && def == "stdio" {
 			cfg = local
 		}
 		raw, e := os.ReadFile(path)
@@ -93,9 +108,9 @@ func (s *service) mcpConfig(transport string) M {
 			_, installed, _ = mergeClient(string(raw), format, nil)
 		}
 		_, skillErr := os.Stat(skill)
-		clients[id] = M{"id": id, "name": name, "configPath": path, "skillPath": skill, "format": format, "exists": e == nil, "installed": installed, "skillInstalled": skillErr == nil, "defaultTransport": def, "httpUrl": url, "httpConfig": web, "stdioConfig": local, "config": cfg}
+		clients[id] = M{"id": id, "name": name, "configPath": path, "skillPath": skill, "format": format, "exists": e == nil, "installed": installed, "skillInstalled": skillErr == nil, "defaultTransport": def, "httpUrl": url, "httpConfig": web, "stdioConfig": local, "projectConfig": scoped, "config": cfg}
 	}
-	if transport != "stdio" {
+	if transport != "stdio" && transport != "project" {
 		transport = "http"
 	}
 	_, err = os.Stat(s.exe)
@@ -208,8 +223,8 @@ func (s *service) install(body M, remove bool) (M, error) {
 	defer s.installMu.Unlock()
 	target := strings.ToLower(strings.TrimSpace(str(body["target"])))
 	transport := strings.ToLower(strings.TrimSpace(str(body["transport"])))
-	if transport != "" && transport != "stdio" && transport != "http" {
-		return nil, errors.New("transport仅支持 http 或 stdio")
+	if transport != "" && transport != "stdio" && transport != "http" && transport != "project" {
+		return nil, errors.New("transport仅支持 http、stdio 或 project")
 	}
 	clients := obj(s.mcpConfig(transport)["clients"])
 	c := obj(clients[target])
@@ -250,7 +265,8 @@ func (s *service) install(body M, remove bool) (M, error) {
 		if e != nil && !os.IsNotExist(e) {
 			return nil, e
 		}
-		managed := e == nil && (string(previous) == recallSkill || hash(string(previous)) == "982fa230487d6daf0f419a6ef19291350dd57723cef30911c1927d427de6ee06")
+		fingerprint := hash(string(previous))
+		managed := e == nil && (string(previous) == recallSkill || fingerprint == "982fa230487d6daf0f419a6ef19291350dd57723cef30911c1927d427de6ee06" || fingerprint == "306b5ec1620d5fd69c822642d0e07554aa3e2d7144abe696d8e622774d8293ad")
 		if !remove && e == nil && !managed {
 			return nil, errors.New("同名Skill已有其他内容，请取消同时安装Skill后重试")
 		}

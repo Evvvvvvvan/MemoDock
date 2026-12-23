@@ -13,8 +13,15 @@ type relayScope struct {
 }
 
 func loadRelayScope(tx *Store, req M) (*relayScope, error) {
-	rows, err := tx.Query(`SELECT c.id,c.platform,c.title,c.url,c.tags_json tags,c.workspace_cwd cwd,l.project linked
- FROM conversations c LEFT JOIN relay_links l ON l.conversation_id=c.id ORDER BY c.updated_at DESC,c.id`)
+	return readRelayScope(tx, req, false)
+}
+
+func readRelayScope(tx *Store, req M, projectOnly bool) (*relayScope, error) {
+	fields := "c.id,c.platform,c.workspace_cwd cwd,l.project linked"
+	if !projectOnly {
+		fields += ",c.title,c.url,c.tags_json tags"
+	}
+	rows, err := tx.Query("SELECT " + fields + " FROM conversations c LEFT JOIN relay_links l ON l.conversation_id=c.id ORDER BY c.updated_at DESC,c.id")
 	if err != nil {
 		return nil, err
 	}
@@ -23,6 +30,9 @@ func loadRelayScope(tx *Store, req M) (*relayScope, error) {
 	order := []string{}
 	for _, c := range rows {
 		project := memoryProject(c)
+		if projectOnly && (project != s.project || project == "") {
+			continue
+		}
 		c["project"] = project
 		c["manual"] = memoryRoot(str(c["cwd"])) == "" && project != ""
 		delete(c, "cwd")
@@ -122,6 +132,9 @@ func writeRelay(tx *Store, req M) (bool, error) {
 		}
 		if c == nil || !truth(c["manual"]) || c["project"] != project {
 			return false, errors.New("此对话已有工作目录或关联已变化，请刷新")
+		}
+		if err = tx.Exec("DELETE FROM personal_rules WHERE project=? AND message_id IN (SELECT id FROM messages WHERE conversation_id=?)", project, id); err != nil {
+			return false, err
 		}
 		if err = tx.Exec("DELETE FROM relay_links WHERE conversation_id=?", id); err != nil {
 			return false, err
@@ -223,7 +236,14 @@ func writeRelay(tx *Store, req M) (bool, error) {
 				mark["retiredBy"] = next["stamp"]
 			}
 		}
+		if err = tx.Exec("DELETE FROM personal_rules WHERE project=? AND message_id=?", project, row["id"]); err != nil {
+			return false, err
+		}
 		if mark["kind"] == "note" && mark["summary"] == "" && mark["retiredBy"] == "" {
+			// 忘掉主动保存的摘要时，同一原话不应立即被自动装载。
+			if err = tx.Exec("INSERT OR IGNORE INTO project_hidden(project,item) VALUES(?,?)", project, itemKey(project, str(row["id"]), str(row["content"]))); err != nil {
+				return false, err
+			}
 			return false, tx.Exec("DELETE FROM relay_marks WHERE project=? AND stamp=?", project, mark["stamp"])
 		}
 		return false, tx.Exec(insert+" ON CONFLICT(project,stamp) DO UPDATE SET kind=excluded.kind,summary=excluded.summary,retired_by=excluded.retired_by,changed_at=excluded.changed_at", project, mark["stamp"], row["conversationId"], row["id"], mark["kind"], mark["summary"], mark["retiredBy"], ts)

@@ -30,8 +30,12 @@ var contract = sync.OnceValue(func() map[string]M {
 })
 
 func toolArgs(name string, input M) (M, error) {
+	return validatedArgs(maps(contract()["tools/list"]["tools"]), name, input, false)
+}
+
+func validatedArgs(tools []M, name string, input M, strict bool) (M, error) {
 	var def M
-	for _, tool := range maps(contract()["tools/list"]["tools"]) {
+	for _, tool := range tools {
 		if tool["name"] == name {
 			def = obj(tool["inputSchema"])
 			break
@@ -41,6 +45,13 @@ func toolArgs(name string, input M) (M, error) {
 		return nil, errors.New("未找到工具 " + name)
 	}
 	args := M{}
+	if strict {
+		for k := range input {
+			if obj(def["properties"])[k] == nil {
+				return nil, errors.New("项目模式不接受该参数")
+			}
+		}
+	}
 	for k, v := range obj(def["properties"]) {
 		rule := obj(v)
 		value, ok := input[k]
@@ -260,7 +271,7 @@ func (s *service) resource() (M, error) {
 func rpcError(id any, code int, msg string) M {
 	return M{"jsonrpc": "2.0", "id": id, "error": M{"code": code, "message": msg}}
 }
-func (s *service) rpc(ctx context.Context, req M, caller string) (M, func(bool)) {
+func (s *service) rpc(ctx context.Context, req M, caller, project string) (M, func(bool)) {
 	method, id, params := str(req["method"]), req["id"], obj(req["params"])
 	if req["jsonrpc"] != "2.0" || method == "" {
 		return rpcError(nil, -32600, "Invalid Request"), nil
@@ -280,13 +291,41 @@ func (s *service) rpc(ctx context.Context, req M, caller string) (M, func(bool))
 		}
 		result = pick(contract()[method], "capabilities", "serverInfo")
 		result["protocolVersion"] = v
+		if project != "" {
+			b, err := s.memory.ProjectContext(ctx, project, "")
+			if err != nil {
+				return rpcError(id, -32603, "Unable to open project context"), nil
+			}
+			result["instructions"] = "MemoDock project session. Re-read get_project_context after changes. " + b.Prompt()
+		}
 	case "ping":
 		result = M{}
 	case "tools/list", "prompts/list", "resources/list":
 		result = contract()[method]
+		if project != "" {
+			switch method {
+			case "tools/list":
+				result = M{"tools": projectTools()}
+			case "prompts/list":
+				result = M{"prompts": []M{{"name": "continue_project", "description": "Resume the bound project"}}}
+			case "resources/list":
+				result = M{"resources": []M{{"name": "project_context", "uri": "memodock://project/context", "mimeType": "application/json"}}}
+			}
+		}
 	case "resources/templates/list":
 		result = M{"resourceTemplates": []any{}}
 	case "resources/read":
+		if project != "" {
+			if params["uri"] != "memodock://project/context" {
+				return rpcError(id, -32002, "Resource not found"), nil
+			}
+			b, err := s.memory.ProjectContext(ctx, project, "")
+			if err != nil {
+				return rpcError(id, -32603, "Unable to open project context"), nil
+			}
+			result = M{"contents": []M{{"uri": "memodock://project/context", "mimeType": "application/json", "text": jsonText(b)}}}
+			break
+		}
 		if params["uri"] != "memodock://stats" {
 			return rpcError(id, -32002, "Resource not found"), nil
 		}
@@ -296,6 +335,17 @@ func (s *service) rpc(ctx context.Context, req M, caller string) (M, func(bool))
 		}
 		result = M{"contents": []M{{"uri": "memodock://stats", "mimeType": "application/json", "text": jsonText(v)}}}
 	case "prompts/get":
+		if project != "" {
+			if params["name"] != "continue_project" || len(obj(params["arguments"])) > 0 {
+				return rpcError(id, -32602, "Prompt not found"), nil
+			}
+			b, err := s.memory.ProjectContext(ctx, project, "")
+			if err != nil {
+				return rpcError(id, -32603, "Unable to open project context"), nil
+			}
+			result = M{"messages": []M{{"role": "user", "content": M{"type": "text", "text": b.Prompt()}}}}
+			break
+		}
 		if params["name"] != "continue_from_memory" {
 			return rpcError(id, -32602, "Prompt not found"), nil
 		}
@@ -306,10 +356,16 @@ func (s *service) rpc(ctx context.Context, req M, caller string) (M, func(bool))
 		result = M{"description": "MemoDock跨AI续聊上下文包", "messages": []M{{"role": "user", "content": M{"type": "text", "text": text}}}}
 	case "tools/call":
 		name := str(params["name"])
-		args, err := toolArgs(name, obj(params["arguments"]))
 		var data any
-		if err == nil {
-			data, err = s.tool(ctx, name, caller, args, &done)
+		var err error
+		if project != "" {
+			data, err = s.memory.projectTool(ctx, project, name, obj(params["arguments"]))
+		} else {
+			var args M
+			args, err = toolArgs(name, obj(params["arguments"]))
+			if err == nil {
+				data, err = s.tool(ctx, name, caller, args, &done)
+			}
 		}
 		result = M{}
 		text, ok := data.(string)
@@ -328,9 +384,9 @@ func (s *service) rpc(ctx context.Context, req M, caller string) (M, func(bool))
 
 var unsafeCaller = regexp.MustCompile(`[^a-zA-Z0-9._-]`)
 
-func (s *service) httpMCP(w http.ResponseWriter, r *http.Request) {
+func (s *service) httpMCP(w http.ResponseWriter, r *http.Request, project string) {
 	caller := strings.Trim(strings.TrimPrefix(r.URL.Path, "/mcp"), "/")
-	if strings.Contains(caller, "/") {
+	if project == "" && strings.Contains(caller, "/") {
 		failHTTP(w, inputError{404, "Not found"})
 		return
 	}
@@ -368,7 +424,7 @@ func (s *service) httpMCP(w http.ResponseWriter, r *http.Request) {
 		sendJSON(w, 400, rpcError(nil, -32700, "Parse error"))
 		return
 	}
-	out, done := s.rpc(r.Context(), req, caller)
+	out, done := s.rpc(r.Context(), req, caller, project)
 	if out == nil {
 		w.WriteHeader(202)
 		return
@@ -379,6 +435,10 @@ func (s *service) httpMCP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 func Stdio(dir, exe string, in io.Reader, out io.Writer) error {
+	return runStdio(dir, exe, "", in, out)
+}
+
+func runStdio(dir, exe, project string, in io.Reader, out io.Writer) error {
 	store, err := OpenStore(dir)
 	if err != nil {
 		return err
@@ -409,7 +469,7 @@ func Stdio(dir, exe string, in io.Reader, out io.Writer) error {
 			if parse != nil {
 				res = rpcError(nil, -32700, "Parse error")
 			} else {
-				res, done = s.rpc(ctx, req, caller)
+				res, done = s.rpc(ctx, req, caller, project)
 			}
 			if res == nil {
 				return

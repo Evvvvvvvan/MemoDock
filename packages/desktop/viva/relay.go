@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"memodock/desktop/backend"
 	"net/url"
 	"slices"
 	"sort"
@@ -84,6 +85,10 @@ type relayOutput struct {
 }
 
 type relayState struct {
+	context                                         backend.ProjectContext
+	contextTab                                      string
+	contextPage                                     int
+	contextBusy                                     bool
 	board                                           relayBoard
 	entries                                         map[string]*relayEntry
 	items, rules                                    []*relayEntry
@@ -119,6 +124,7 @@ func (m *model) relayLeave() {
 		r.composeDelay = nil
 	}
 	r.board = relayBoard{}
+	r.resetContext()
 	r.entries, r.items, r.rules, r.composed = nil, nil, nil, nil
 	if r.panel == "skill" || r.panel == "digest" {
 		r.panel = ""
@@ -342,6 +348,7 @@ func (m *model) relayApply(b relayBoard, req map[string]any, restore bool) {
 		}
 	}
 	if restore || r.project != b.Project {
+		r.resetContext()
 		r.project = b.Project
 		r.goal, r.query, r.filter, r.tab, r.panel, r.memoryFilter = "", "", "", "全部", "", ""
 		r.looseID, r.directory, r.linkQuery, r.otherDirectory = "", "", "", false
@@ -436,6 +443,9 @@ func (m *model) relayApply(b relayBoard, req map[string]any, restore bool) {
 		}
 	}
 	m.relayCompose(false)
+	if r.panel == "context" && !r.contextBusy {
+		m.contextRequest("read", nil)
+	}
 }
 
 func (r *relayState) rebuild() {

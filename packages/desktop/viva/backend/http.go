@@ -266,6 +266,9 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 		return
 	}
+	if s.projectHTTP(w, r) {
+		return
+	}
 	route := r.Method + " " + r.URL.Path
 	if route == "GET /handoff" {
 		h.Set("Content-Type", "text/html; charset=utf-8")
@@ -288,7 +291,7 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 200<<20)
 	if r.URL.Path == "/mcp" || strings.HasPrefix(r.URL.Path, "/mcp/") {
-		s.httpMCP(w, r)
+		s.httpMCP(w, r, "")
 		return
 	}
 	body := M{}

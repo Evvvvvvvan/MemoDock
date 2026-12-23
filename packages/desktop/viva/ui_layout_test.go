@@ -76,7 +76,12 @@ func TestDesktopLayoutBounds(t *testing.T) {
 				if english && float32(size.w)-size.side < 980 {
 					heading = tr("动态")
 				}
-				check(heading, fmt.Sprintf(tr("%d 段对话"), 1))
+				check(heading, fmt.Sprintf(tr("%d 段对话"), 1), tr("上下文"), tr("关联对话"), tr("记忆概览"), tr("进度记录"))
+				r := &m.relayState
+				r.panel, r.contextTab = "context", "自动装载"
+				r.context = backend.ProjectContext{ProjectID: "sample", Hidden: 1, Conversations: 2345, Messages: 123456}
+				check(tr("导入记忆"), tr("导出记忆"), tr("自动提炼本项目"), tr("接收共享的个人偏好"), tr("恢复已隐藏项"), tr("接入Agent"))
+				r.resetContext()
 				m.pane = "settings"
 				m.adminState.loaded = true
 				m.adminState.settings.tab = "常规"

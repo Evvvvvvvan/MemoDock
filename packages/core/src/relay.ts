@@ -35,6 +35,17 @@ export const RELAY_SCHEMA = `
     message_id TEXT NOT NULL, stamp TEXT NOT NULL, kind TEXT NOT NULL, summary TEXT NOT NULL, created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_relay_proposals ON relay_proposals(project);
+  CREATE TABLE IF NOT EXISTS project_options (
+    project TEXT PRIMARY KEY, automatic INTEGER NOT NULL DEFAULT 1,
+    personal INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS project_hidden (
+    project TEXT NOT NULL, item TEXT NOT NULL, PRIMARY KEY(project,item)
+  );
+  CREATE TABLE IF NOT EXISTS personal_rules (
+    project TEXT NOT NULL, message_id TEXT NOT NULL, approved_hash TEXT NOT NULL,
+    PRIMARY KEY(project,message_id)
+  );
   CREATE TABLE IF NOT EXISTS relay_cursor (
     project TEXT NOT NULL, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     seq INTEGER NOT NULL, PRIMARY KEY(project, conversation_id)
@@ -131,6 +142,8 @@ function board(db: DatabaseSync, dbPath: string, req: RelayRequest): RelayBoard 
     if (req.type === 'attach') {
       db.prepare('INSERT INTO relay_links VALUES (?, ?)').run(target.id, project);
     } else {
+      db.prepare('DELETE FROM personal_rules WHERE project=? AND message_id IN (SELECT id FROM messages WHERE conversation_id=?)')
+        .run(project, target.id);
       db.prepare('DELETE FROM relay_links WHERE conversation_id=?').run(target.id);
       db.prepare('DELETE FROM relay_cursor WHERE conversation_id=?').run(target.id);
     }
@@ -216,7 +229,11 @@ function board(db: DatabaseSync, dbPath: string, req: RelayRequest): RelayBoard 
       }
       mark.retiredBy = next?.stamp || '';
     }
+    db.prepare('DELETE FROM personal_rules WHERE project=? AND message_id=?').run(project, mark.id);
     if (mark.kind === 'note' && !mark.summary && !mark.retiredBy) {
+      const content = JSON.stringify([project, mark.id, get(mark.id)!.content]);
+      const key = createHash('sha256').update('context::' + content).digest('hex').slice(0, 24);
+      db.prepare('INSERT OR IGNORE INTO project_hidden(project,item) VALUES(?,?)').run(project, key);
       db.prepare('DELETE FROM relay_marks WHERE project=? AND stamp=?').run(project, mark.stamp);
     } else {
       db.prepare(`INSERT INTO relay_marks VALUES (?, ?, ?, ?, ?, ?, ?, ?)

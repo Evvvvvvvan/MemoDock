@@ -134,7 +134,7 @@ func TestDocumentReaderAndStartup(t *testing.T) {
 func TestNativeMCPClients(t *testing.T) {
 	s := newService(t.Context(), newStoreFixture(t), "/Applications/MemoDock.app/Contents/MacOS/MemoDock")
 	s.port = 43127
-	for _, transport := range []string{"stdio", "http"} {
+	for _, transport := range []string{"stdio", "http", "project"} {
 		home := t.TempDir()
 		setFixtureHome(t, home)
 		cfg := s.mcpConfig(transport)
@@ -160,6 +160,9 @@ func TestNativeMCPClients(t *testing.T) {
 			preview, err := s.install(body, false)
 			if err != nil || !strings.Contains(str(preview["content"]), "keep") {
 				t.Fatal("预览异常", id, err)
+			}
+			if transport == "project" && (!strings.Contains(str(preview["content"]), "--project") || strings.Contains(str(preview["content"]), "--stdio")) {
+				t.Fatal("项目入口未被正确写入", id)
 			}
 			if _, err := os.Stat(path + ".bak"); !os.IsNotExist(err) {
 				t.Fatal("预览写入配置")

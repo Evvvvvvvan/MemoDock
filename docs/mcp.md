@@ -2,6 +2,12 @@
 
 [English guide](guide.md) · [中文指南](guide.zh-CN.md) · [接入步骤](#接入步骤) · [Tools / 工具](#tools)
 
+## Project connections · 项目接入
+
+[Project context](project-context.md) explains the six tools available through Project Stdio or a project key. Start with `get_project_context`. Reconnect when switching folders. Use the [SDK example](examples/project-handoff.mjs) for independent consumers.
+
+[项目上下文](project-context.md#中文上手)介绍项目Stdio、HTTP项目密钥和6个限定范围的工具。先用`get_project_context`读取资料，换项目时重新连接。下文的10个工具和配置示例适用于原有全库连接。
+
 ## Connect a client
 
 MCP lets a trusted AI client look up old messages or confirmed project memory without copying a draft. A client with access to the server can also search the **whole archive**. Choosing a project or using a client-specific URL does not isolate access.

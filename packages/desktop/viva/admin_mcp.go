@@ -16,7 +16,7 @@ type adminClient struct {
 	ID, Name, ConfigPath, SkillPath, Format, DefaultTransport string
 	HTTPURL                                                   string
 	Installed, SkillInstalled                                 bool
-	HTTPConfig, StdioConfig                                   json.RawMessage
+	HTTPConfig, StdioConfig, ProjectConfig                    json.RawMessage
 }
 type adminClientConfig struct {
 	Exists       bool
@@ -160,12 +160,15 @@ func (m *model) adminClients() {
 			if s.transport == "" {
 				s.transport = adminDefaultTransport(a.config.RequirePairingToken, c)
 			}
-			if ui.Choice(&s.transport, []string{"http", "stdio"}, func(value string) string {
+			if ui.Choice(&s.transport, []string{"http", "stdio", "project"}, func(value string) string {
+				if value == "project" {
+					return tr("项目Stdio")
+				}
 				if value == "http" {
 					return "Streamable HTTP"
 				}
 				return "Stdio"
-			}).Width(260).Height(28).FontSize(12).Disabled(busy).Changed() {
+			}).Width(334).Height(28).FontSize(12).Disabled(busy).Changed() {
 				s.backup = ""
 			}
 		})
@@ -178,6 +181,8 @@ func (m *model) adminClients() {
 			adminHint(note + tr("配置不含令牌。请在可信客户端单独设置 Authorization 请求头，值为 Bearer、一个空格及数据目录中 auth-token 文件的内容。不支持请求头时请选择 Stdio。"))
 		} else if !s.config.Exists {
 			adminHint(tr("未找到 Stdio 服务入口，请检查应用文件。"))
+		} else if s.transport == "project" {
+			adminHint(tr("仅提供启动目录的6个项目工具。请从项目根目录启动，每次换项目重新连接。若要限制第三方访问，请在项目上下文签发HTTP项目密钥。"))
 		} else if c.Installed {
 			adminHint(tr("客户端直接启动内置服务。旧配置若使用 node 命令，请点「预览并写入…」更新，再重启客户端。"))
 		} else {
@@ -208,7 +213,7 @@ func (m *model) adminClients() {
 			if ui.Button(tr("移除配置…")).Small().Height(28).DangerOutline().Disabled(busy || (!c.Installed && !(c.SkillInstalled && s.skill))).Clicked() {
 				m.adminClientChange(true)
 			}
-			if ui.Button(tr("预览并写入…")).Small().Height(28).Primary().Disabled(busy || (s.transport == "stdio" && !s.config.Exists)).Clicked() {
+			if ui.Button(tr("预览并写入…")).Small().Height(28).Primary().Disabled(busy || (s.transport != "http" && !s.config.Exists)).Clicked() {
 				m.adminClientChange(false)
 			}
 		})
@@ -219,8 +224,11 @@ func (m *model) adminClients() {
 	c := s.config.Clients[s.target]
 	raw, endpoint := c.HTTPConfig, c.HTTPURL
 	title := tr("HTTP 地址")
-	if s.transport == "stdio" {
+	if s.transport != "http" {
 		raw, endpoint = c.StdioConfig, s.config.MCPEntryPath
+		if s.transport == "project" {
+			raw = c.ProjectConfig
+		}
 		title = tr("Stdio 服务入口")
 	}
 	snippet := adminSnippet(raw)

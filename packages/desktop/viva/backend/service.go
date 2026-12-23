@@ -349,6 +349,8 @@ func (s *service) invoke(ctx context.Context, method string, args []any, preview
 		return s.documentPreview(str(arg), str(args[1]))
 	case "getRuntime":
 		return s.runtime(), nil
+	case "contextPanel":
+		return s.contextPanel(ctx, obj(arg))
 	case "relayNative":
 		return s.memory.Native(obj(arg))
 	case "relay":

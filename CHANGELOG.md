@@ -2,27 +2,39 @@
 
 **[Mac ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-macos-arm64.zip) · [Windows EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64.exe)** · [Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-macos-arm64.dmg) · [Windows installer / 安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64.zip) · [Chrome / Edge 1.2.7](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-browser-extension.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/SHA256SUMS.txt)
 
-### English · Import large exports and find archived chats
-
-- **Import every ChatGPT part** Drop the original ZIP into Import to MemoDock. The desktop reads archives over 200 MiB, follows every numbered part and saves linked images and documents. Each attachment is limited to 200 MiB.
-- **Find chats archived in the original app** After syncing, use Filter → Source archive with an app, date, tag or keyword. Chats without a reliable archive flag appear under Unknown.
-- **Check for missing chats** Expand an app in Local sync to compare identified and saved chats. Check for missing files and joined parts. Choose Rescan source to recover chats. This may also restore ones deleted only in MemoDock.
-- **Keep Codex forks separate** Chats branched from a shared history now keep their own IDs. Sync after archiving or unarchiving a branch to find it under its new status.
-- **Decide before downloading** In Settings & data → General, select Check for updates. See the changes and file size before you download.
-- **Pick up where you left off** What’s new opens once after an upgrade. Close it to return to your work. It stays closed on later launches.
-- **Catch up offline** Open Changelog in General and choose a version. The app keeps the history offline in your interface language.
-- **Correct Gemini chat titles** Update the desktop first, then the extension to 1.2.7. Reopen affected chats and sync. Desktop renames and titles without a matching previous web record stay intact.
-
 ### 中文 · 大包一次导入，归档对话也能找
 
-- **一次导入ChatGPT的全部分片** 把原始ZIP拖到「导入到记忆坞」。桌面可直接读超过200 MiB的包，会按编号导入各分片和包内关联的图片、文档。单个附件仍限200 MiB。
-- **找到在原工具里归档的对话** 同步后点「筛选 → 来源归档状态」，还能按来源、时间、标签或关键词缩小范围。没有明确标记的对话会显示「状态未知」。
-- **查清哪些对话没收进来** 在「本地同步」展开工具名，看有多少条能识别、多少条已收录，以及是否缺文件或合并了分卷。点「重扫此来源」能尝试补录。只在本机删过的对话也可能回来。
-- **分开保存Codex分叉对话** 从同一段历史分出多条讨论时，记忆坞会按各自的会话ID收录。归档或取消归档后再次同步，仍能找到对应的那一段。
-- **先看再决定** 在「数据与设置 → 常规」点「检查更新」。从这版起，发现新版会列出变化和下载大小。只检查不会下载或重启。
-- **升级后再看一次** 升级后首次打开时会显示新功能。关掉窗口即可回到原来的位置，以后启动不再重复提示。
-- **错过几版也能查** 在「常规」点「更新日志」，按版本查功能入口和使用限制。断网也能读，语言跟随桌面设置。
-- **纠正Gemini会话错名** 先升级桌面端，再单独更新扩展至1.2.7，重新打开错名会话并同步。只有能核对的旧网页标题会改正，手动改名或缺少旧记录时保留原名。
+#### ✨ 新增功能
+
+- **支持按来源归档状态筛选对话** [#16](https://github.com/Evvvvvvvan/MemoDock/issues/16) 现在可以单独查看在原AI工具中已归档、未归档的对话，并与来源、时间、标签、关键词等条件组合筛选。对于无法确认归档状态的对话，将单独标记为「状态未知」。
+- **内置版本更新日志** 检查更新时即可预览新版本的功能变化和下载大小，决定是否升级。升级后首次启动会自动展示本次更新内容，之后也可随时在「数据与设置 → 常规 → 更新日志」中离线查阅历代版本的更新记录，支持中英文切换。
+
+#### 🎨 体验优化
+
+- **本地同步更透明，支持按来源重新扫描** [#16](https://github.com/Evvvvvvvan/MemoDock/issues/16) 优化全部15个本地Agent的同步统计，清晰区分本机文件数、可识别会话数、已收录会话数和本轮未变化数量。展开来源即可查看文件缺失、解析失败、重复记录等情况，并单独重新扫描指定来源，尝试补录遗漏的对话。
+
+#### 🐛 问题修复
+
+- **修复ChatGPT大型导出文件无法导入及多分片漏导的问题** [#15](https://github.com/Evvvvvvvan/MemoDock/issues/15) 桌面端现在可以直接导入超过200 MiB的ChatGPT原始ZIP文件，无需手动解压或拆分。自动识别并按顺序读取全部对话分片，同时保存关联的图片和文档。单个附件仍限制为200 MiB。
+- **修复Codex分叉会话可能被错误合并的问题** [#16](https://github.com/Evvvvvvvan/MemoDock/issues/16) 从同一段对话分出的多个会话现在能够独立识别和收录。归档或取消归档后再次同步，对话状态会随之更新，避免重复收录或遗漏历史记录。
+- **修复Gemini网页会话标题重复的问题** [#13](https://github.com/Evvvvvvvan/MemoDock/issues/13) 修复切换不同历史会话时，错误使用第一条会话标题的问题。重新同步时会自动纠正能够核实的旧错误标题，并保留用户手动修改的名称。需同时将浏览器扩展更新至**1.2.7**。
+
+### English · Import large exports and find archived chats
+
+#### ✨ New Features
+
+- **Filter conversations by their original archive status** [#16](https://github.com/Evvvvvvvan/MemoDock/issues/16) View conversations archived or active in their original AI applications. Combine archive status with source, date, tags, and keyword filters. Conversations without a reliable archive status are marked as Unknown.
+- **Built-in changelog** Preview new features, improvements, and download sizes before deciding whether to update. After an upgrade, MemoDock automatically shows what’s new on the first launch. Browse the complete version history offline anytime under Settings & Data → General → Changelog, available in English and Chinese.
+
+#### 🎨 Improvements
+
+- **More transparent local sync and individual source rescanning** [#16](https://github.com/Evvvvvvvan/MemoDock/issues/16) All 15 local agent integrations now distinguish between detected files, identifiable conversations, saved conversations, and unchanged items. Expand a source to investigate missing files, parsing errors, or duplicate records, and rescan individual sources to recover missing conversations.
+
+#### 🐛 Bug Fixes
+
+- **Fixed large ChatGPT ZIP imports and missing conversations in multi-part exports** [#15](https://github.com/Evvvvvvvan/MemoDock/issues/15) The desktop app now imports original ChatGPT ZIP archives larger than 200 MiB directly, without manual extraction or splitting. All numbered conversation files are processed in order, along with their associated images and documents. Individual attachments remain limited to 200 MiB.
+- **Fixed incorrect merging of forked Codex conversations** [#16](https://github.com/Evvvvvvvan/MemoDock/issues/16) Conversations branched from the same history are now identified and saved independently. Archiving or unarchiving a conversation updates its status on the next sync, helping prevent duplicate entries and missing history.
+- **Fixed duplicate conversation titles on Gemini** [#13](https://github.com/Evvvvvvvan/MemoDock/issues/13) Switching between Gemini conversations no longer causes them to inherit the first conversation’s title. Resyncing automatically corrects verifiable incorrect titles while preserving manually renamed conversations. Requires browser extension **1.2.7**.
 
 ### Install and give feedback · 安装与反馈
 

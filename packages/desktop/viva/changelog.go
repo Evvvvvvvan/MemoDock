@@ -6,6 +6,7 @@ import (
 	"memodock/desktop/internal/update"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -13,7 +14,8 @@ import (
 )
 
 type changeItem struct {
-	label, detail string
+	category, label, detail string
+	issue, url              string
 }
 
 type releaseNote struct {
@@ -27,6 +29,9 @@ type releaseHistory struct {
 	selected    int
 	open, fresh bool
 }
+
+// 只允许打开本仓库中编号与显示文字一致的Issue，其他链接不参与跳转。
+var releaseIssueLink = regexp.MustCompile(`^\[#([1-9][0-9]{0,9})\]\((https://github\.com/Evvvvvvvan/MemoDock/issues/([1-9][0-9]{0,9}))\) `)
 
 // 发布页和随包日志共用同一节格式。只取本语言的标题和要点，按纯文本展示，忽略下载链接和其他标记。
 func parseNotes(markdown string, english bool) []releaseNote {
@@ -42,17 +47,30 @@ func parseNotes(markdown string, english bool) []releaseNote {
 		if !found || !update.Newer(version, "0.0.0") {
 			continue
 		}
-		body, _, _ = strings.Cut(body, "\n#")
+		body, _, _ = strings.Cut(body, "\n### ")
 		title, lines, _ := strings.Cut(body, "\n")
 		entry := releaseNote{version: version, title: strings.TrimSpace(title)}
+		var category string
 		for line := range strings.Lines(lines) {
-			item, ok := strings.CutPrefix(strings.TrimSpace(line), "- **")
+			line = strings.TrimSpace(line)
+			if heading, ok := strings.CutPrefix(line, "#### "); ok {
+				category = strings.TrimLeft(heading, "✨🎨🐛 ")
+				continue
+			}
+			item, ok := strings.CutPrefix(line, "- **")
 			if !ok {
 				continue
 			}
 			label, detail, ok := strings.Cut(item, "** ")
 			if ok && label != "" && detail != "" {
-				entry.items = append(entry.items, changeItem{label, detail})
+				part := changeItem{category: category, label: label}
+				if link := releaseIssueLink.FindStringSubmatch(detail); link != nil && link[1] == link[3] {
+					part.issue, part.url = "#"+link[1], link[2]
+					detail = detail[len(link[0]):]
+				}
+				part.detail = strings.ReplaceAll(detail, "**", "")
+				entry.items = append(entry.items, part)
+				category = ""
 			}
 		}
 		if entry.title != "" && len(entry.items) > 0 {
@@ -110,11 +128,20 @@ func (m *model) openChangelog(fresh bool) {
 	h.open, h.fresh, h.selected = true, fresh, 0
 }
 
-func (note releaseNote) body() {
+func (note releaseNote) body(m *model) {
 	ui.Wrap(note.title).FillWidth().FontSize(17).LineHeight(24).Bold()
 	for _, item := range note.items {
+		if item.category != "" {
+			ui.Wrap(item.category).FillWidth().FontSize(15).LineHeight(22).Bold()
+		}
+		ui.Key(item.label)
 		ui.Column().FillWidth().Gap(4).Children(func() {
-			ui.Wrap(item.label).FillWidth().Bold().FontSize(13).LineHeight(19)
+			ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+				ui.Wrap(item.label).Width(0).Grow(1).Bold().FontSize(13).LineHeight(19)
+				if item.issue != "" && ui.Button(item.issue).Small().Outline().Tooltip(item.url).Clicked() {
+					m.openAfterLayout(item.url, true, tr("无法打开来源链接"))
+				}
+			})
 			ui.Wrap(item.detail).FillWidth().FontSize(13).LineHeight(20)
 		})
 	}
@@ -158,7 +185,7 @@ func (m *model) releaseDialog() {
 						adminStatus(tr("已安装"), true)
 					}
 				})
-				entry.body()
+				entry.body(m)
 			})
 		})
 	}, func() {

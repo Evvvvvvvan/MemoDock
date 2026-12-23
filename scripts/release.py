@@ -45,7 +45,7 @@ def metadata():
     # 桌面预览和离线历史共用分节与要点格式，避免发布后任一语言没有可读正文。
     for language in ("English", "中文"):
         marker = f"\n### {language} · "
-        section = notes.partition(marker)[2].split("\n#", 1)[0]
+        section = notes.partition(marker)[2].split("\n### ", 1)[0]
         require(notes.count(marker) == 1 and section.split("\n", 1)[0].strip()
                 and re.search(r"^- \*\*[^\n*]+\*\* \S", section, re.M),
                 f"请为{language}填写标题和可显示的更新要点")

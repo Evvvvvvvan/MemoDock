@@ -102,7 +102,7 @@ func (m *model) updateLine() {
 	if available {
 		divider()
 		if u.preview.version == u.release.Version {
-			u.preview.body()
+			u.preview.body(m)
 		} else {
 			adminHint(tr("此版本没有可显示的说明，可打开发布页查看详情。"))
 		}

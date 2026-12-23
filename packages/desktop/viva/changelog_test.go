@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"unicode"
@@ -46,6 +47,24 @@ func TestReleaseHistory(t *testing.T) {
 			i > 0 && !update.Newer(zh[i-1].version, item.version) {
 			t.Fatalf("版本顺序或双语标题不匹配 %s", item.version)
 		}
+		if item.version == "0.0.21" {
+			issues := []string{"#16", "", "#16", "#15", "#16", "#13"}
+			if len(item.items) != len(issues) {
+				t.Fatalf("更新说明应有六项，实际%d项", len(item.items))
+			}
+			for j, issue := range issues {
+				for _, part := range []changeItem{item.items[j], en[i].items[j]} {
+					if part.issue != issue || issue != "" && part.url != "https://github.com/Evvvvvvvan/MemoDock/issues/"+issue[1:] ||
+						strings.Contains(part.detail, "](http") || strings.Contains(part.detail, "**") {
+						t.Fatalf("第%d项链接或说明不匹配 %+v", j+1, part)
+					}
+				}
+			}
+			if item.items[0].category != "新增功能" || item.items[2].category != "体验优化" || item.items[3].category != "问题修复" ||
+				en[i].items[0].category != "New Features" || en[i].items[2].category != "Improvements" || en[i].items[3].category != "Bug Fixes" {
+				t.Fatal("双语分类或顺序不匹配")
+			}
+		}
 		for j, part := range item.items {
 			other := en[i].items[j]
 			if !han(part.detail) || han(other.label+other.detail) {
@@ -58,8 +77,14 @@ func TestReleaseHistory(t *testing.T) {
 	first, _, _ := strings.Cut(strings.ReplaceAll(log, "\r\n", "\n"), "\n## MemoDock ")
 	r := update.Release{Version: en[0].version, Notes: strings.ReplaceAll(first, "\n", "\r\n")}
 	u := updateOffer(r)
-	if u.preview.title != en[0].title || len(u.preview.items) != len(en[0].items) {
+	if u.preview.title != en[0].title || !slices.Equal(u.preview.items, en[0].items) {
 		t.Fatal("在线预览应与安装包中的同版本说明一致")
+	}
+	for _, target := range []string{"https://example.org/issues/16", "https://github.com/Evvvvvvvan/MemoDock/issues/15"} {
+		r.Notes = "## MemoDock " + r.Version + "\n### English · Test\n- **Label** [#16](" + target + ") Text"
+		if item := updateOffer(r).preview.items[0]; item.issue != "" || item.url != "" {
+			t.Fatal("外部地址或编号不同的链接不可点击")
+		}
 	}
 	for _, bad := range []string{"", "## MemoDock 3.0.0\n### English · Wrong\n- **Label** Different build", "<img src=remote>", log} {
 		r.Notes = bad
@@ -170,6 +195,10 @@ func TestReleaseDisplay(t *testing.T) {
 			h := &m.changelog
 			if !h.open || len(h.entries) < 21 || m.canRestart("") {
 				t.Fatal("查看历史时不可自动重启")
+			}
+			if h.entries[0].version == "0.0.21" {
+				visible(h.entries[0].items[0].category)
+				visible("#16")
 			}
 			click(h.entries[1].version)
 			visible(h.entries[1].items[0].label)

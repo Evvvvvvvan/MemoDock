@@ -1,3 +1,43 @@
+## MemoDock 0.0.22
+
+**[Mac ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-macos-arm64.zip) · [Windows EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-windows-x64.exe)** · [Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-macos-arm64.dmg) · [Windows installer / 安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-windows-x64.zip) · [Chrome / Edge 1.2.7](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-browser-extension.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/SHA256SUMS.txt)
+
+### 中文 · Trae CN在沙箱里也能收录新问答
+
+#### ✨ 新增功能
+
+- **只授权收录目录** [#18](https://github.com/Evvvvvvvan/MemoDock/issues/18) 如果Trae CN的Hooks运行日志提示拒绝写入，在「本地同步 → Trae CN」点击「授权收录目录」，无需关闭沙箱。确认后，所有项目的沙箱命令都能读写这个目录里的明文问答。可在同一位置撤销授权，已保存的对话会保留。
+
+#### 🎨 体验优化
+
+- **看清新对话有没有写入** [#8](https://github.com/Evvvvvvvan/MemoDock/issues/8) 检测到Trae CN后，如果已经登记收录命令但目录里还没有文件，记忆坞会显示「待写入」。展开来源即可看到在哪里打开全局Hooks、查看运行日志和验证同步。
+
+#### 🐛 问题修复
+
+- **修复开启收录后新问答仍可能缺失的问题** [#18](https://github.com/Evvvvvvvan/MemoDock/issues/18) 开启收录时会提前建好专用目录，也能识别带UTF-8签名的配置和事件。确认权限后，在Agent里新建一次问答，等回复完成再点「同步」。之前没写入的对话仍需从Trae CN导出Markdown后导入。
+
+### English · Capture new Trae CN chats with the sandbox on
+
+#### ✨ New Features
+
+- **Grant access to the capture folder only** [#18](https://github.com/Evvvvvvvan/MemoDock/issues/18) If the Trae CN Hooks log reports a write denial, choose Local sync → Trae CN → Grant folder access. The sandbox stays on. Once you confirm, sandboxed commands across all projects can read and change plain-text chats in this folder. You can revoke access here without deleting saved chats.
+
+#### 🎨 Improvements
+
+- **See when capture is still waiting** [#8](https://github.com/Evvvvvvvan/MemoDock/issues/8) When MemoDock detects Trae CN and registers the commands but finds no capture files, it shows Waiting. Expand Trae CN to see where to enable global Hooks, check the run log and verify sync.
+
+#### 🐛 Bug Fixes
+
+- **Fixed missing messages after enabling capture** [#18](https://github.com/Evvvvvvvan/MemoDock/issues/18) MemoDock now prepares the capture folder up front and accepts configuration files and events with a UTF-8 byte order mark. After checking permissions, start a new Agent chat, wait for the reply and click Sync. To recover missed chats, export them from Trae CN as Markdown and import them into MemoDock.
+
+### Install and give feedback · 安装与反馈
+
+On 0.0.2 or later, use **Settings &amp; data → General → Check for updates**. On 0.0.1, back up your archive and install manually. On an earlier version, read this page before updating. The desktop updater does not replace the extension. The Mac build is ad hoc signed and unnotarized. Windows builds are unsigned. [Verify your download](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.22/docs/guide.md#install-the-desktop-app).
+
+0.0.2及以上版本可在「数据与设置 → 常规」检查更新。0.0.1请先备份，再手动安装。使用旧版时，升级前可在本页阅读说明。桌面更新不会替换浏览器扩展。Mac版为临时签名，未经Apple公证，Windows版未签名。请按[安装指南](https://github.com/Evvvvvvvan/MemoDock/blob/v0.0.22/docs/guide.zh-CN.md#安装桌面应用)核对下载文件。
+
+[Report a problem or suggest a feature · 报告问题或建议功能](https://github.com/Evvvvvvvan/MemoDock/issues/new/choose) — Both templates accept Chinese or English. 两种模板均可用中文或英文填写。
+
 ## MemoDock 0.0.21
 
 **[Mac ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-macos-arm64.zip) · [Windows EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64.exe)** · [Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-macos-arm64.dmg) · [Windows installer / 安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64.zip) · [Chrome / Edge 1.2.7](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-browser-extension.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/SHA256SUMS.txt)

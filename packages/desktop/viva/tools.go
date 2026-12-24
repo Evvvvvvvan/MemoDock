@@ -195,7 +195,12 @@ func (m *model) importPage() {
 						ui.Text(tr("正在导入…")).FontSize(16).Bold()
 						ui.Text(m.filename).FillWidth().Ellipsis().EllipsisTooltip(true).FontSize(13).Muted()
 					} else {
-						ui.Text(tr("拖入对话归档或文档")).FontSize(16).Bold()
+						ui.Row().Items(ui.Center).Gap(9).Children(func() {
+							ui.Text(tr("拖入对话归档或文档")).FontSize(16).Bold()
+							for _, id := range []string{"chatgpt", "claude", "gemini", "deepseek", "alma"} {
+								m.icon(id, 18)
+							}
+						})
 						ui.Wrap(tr("ZIP 和 JSON 直接导入。Pi、oh-my-pi、Markdown 和纯文本可先预览。")).FillWidth().LineHeight(18).FontSize(13).Muted()
 					}
 				})
@@ -243,7 +248,7 @@ func (m *model) importPage() {
 						{"claude", "Claude", tr("设置 → 隐私 → 导出数据"), "ZIP / JSON"},
 						{"deepseek", "DeepSeek", tr("设置 → 数据管理 → 导出数据，保留思考过程"), "ZIP / JSON"},
 						{"gemini", "Gemini", tr("在 Google Takeout 中选择 Gemini 应用活动，导出 JSON"), "ZIP / JSON"},
-						{"custom", "Alma", tr("选择单线程 JSON、线程数组或含 threads.json 的数据备份。只导入用户和助手正文。"), "ZIP / JSON"},
+						{"alma", "Alma", tr("选择单线程 JSON、线程数组或含 threads.json 的数据备份。只导入用户和助手正文。"), "ZIP / JSON"},
 					} {
 						if i > 0 {
 							divider()
@@ -547,7 +552,8 @@ func (m *model) commandsPage() {
 							snippet = strings.TrimPrefix(snippet, conversationTitle(c.Title)+" · ")
 						}
 					}
-					row(c.Title, c.Platform, m.platformName(c.Platform), snippet, func() {
+					brand := c.brand()
+					row(c.Title, brand, m.platformName(brand), snippet, func() {
 						m.showMessage(c.ID, -1)
 						m.reading.openCommand = true
 					})

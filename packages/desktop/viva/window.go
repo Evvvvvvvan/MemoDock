@@ -544,7 +544,7 @@ func (m *model) listPreview(r summary, title string) string {
 	}
 	source := filepath.Base(r.WorkspaceCwd)
 	if source == "." || source == "/" || source == "" {
-		source = m.platformName(r.Platform)
+		source = m.platformName(r.brand())
 	}
 	count := strconv.Itoa(r.MessageCount) + tr(" 条消息")
 	if source == "" {
@@ -622,7 +622,7 @@ func (m *model) list() {
 				}
 				row.Children(func() {
 					ui.Row().FillWidth().Height(20).Gap(7).Items(ui.Center).Children(func() {
-						m.icon(r.Platform, 18)
+						m.icon(r.brand(), 18)
 						label := ui.Text(title).Width(0).Grow(1).FontSize(13.5).Ellipsis().EllipsisTooltip(true)
 						if active {
 							label.Bold().Color(t.Info)

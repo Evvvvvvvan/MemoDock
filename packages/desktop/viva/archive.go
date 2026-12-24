@@ -25,11 +25,19 @@ type platform struct{ ID, Name, Category string }
 type summary struct {
 	ID, Title, Platform, Preview, Snippet, UpdatedAt, SyncedAt string
 	URL, WorkspaceCwd, Model, CreatedAt, MatchedField          string
-	SourceArchive                                              string
+	SourceArchive, ExternalID                                  string
 	Tags                                                       []string
 	Starred                                                    bool
 	MessageCount, AttachmentCount                              int
 }
+
+func (s summary) brand() string {
+	if s.Platform == "custom" && strings.HasPrefix(s.ExternalID, "alma:") && s.ExternalID != "alma:" {
+		return "alma"
+	}
+	return s.Platform
+}
+
 type message struct {
 	ID, Role, Content, Thinking, CreatedAt string
 	Seq                                    int
@@ -110,7 +118,8 @@ func (m *model) loadAssets() error {
 		}
 	}
 	m.icons = map[string]gfx.Bitmap{}
-	for _, p := range m.platforms {
+	// Alma 只是导入来源，不加入平台筛选和统计。
+	for _, p := range append(slices.Clone(m.platforms), platform{ID: "alma", Name: "Alma"}) {
 		if p.ID == "custom" {
 			continue
 		}

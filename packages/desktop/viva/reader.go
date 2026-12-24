@@ -514,8 +514,9 @@ func (m *model) readerHeader() {
 			}
 		})
 		ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
-			m.icon(d.Platform, 16)
-			meta := m.platformName(d.Platform)
+			brand := d.brand()
+			m.icon(brand, 16)
+			meta := m.platformName(brand)
 			if d.SourceArchive == "archived" || d.SourceArchive == "active" || m.manage.sourceArchive == "unknown" {
 				meta += "  ·  " + sourceArchiveLabel(d.SourceArchive)
 			}
@@ -711,7 +712,8 @@ func (m *model) readerMessage(first int, now time.Time) {
 	head := first == 0 || !readerAdjacent(m.reader.Messages[first-1], msg)
 	tail := first+1 == len(m.reader.Messages) || !readerAdjacent(msg, m.reader.Messages[first+1])
 	single := head && tail
-	label, icon := m.platformName(m.reader.Platform), m.reader.Platform
+	icon := m.reader.brand()
+	label := m.platformName(icon)
 	switch msg.Role {
 	case "system":
 		label, icon = tr("系统"), "gearshape"

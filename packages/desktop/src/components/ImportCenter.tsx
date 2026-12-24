@@ -50,7 +50,7 @@ const FORMAT_GUIDES = [
   {
     title: 'Alma',
     ext: 'ZIP / JSON',
-    platform: 'custom',
+    platform: 'alma',
     step: '选择单线程 JSON、线程数组或含 threads.json 的数据备份。只导入用户和助手正文。',
   },
   {

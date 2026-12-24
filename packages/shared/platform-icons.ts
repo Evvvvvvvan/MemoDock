@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import type { PlatformId } from '../core/src/types';
+import alma from './platforms/alma.png';
 import chatgpt from './platforms/chatgpt.png';
 import claude from './platforms/claude.png';
 import gemini from './platforms/gemini.png';
@@ -31,7 +32,8 @@ import omp from './platforms/omp.svg';
 import trae_cn from './platforms/trae_cn.png';
 import grok_bot from './platforms/grok_bot.png';
 
-export const platformIcons: Record<PlatformId, string> = {
+export const platformIcons: Record<PlatformId | 'alma', string> = {
+  alma,
   chatgpt,
   claude,
   gemini,

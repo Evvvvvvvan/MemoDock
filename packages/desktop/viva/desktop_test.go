@@ -17,6 +17,23 @@ import (
 	"github.com/vivaui/viva/ui/desktop"
 )
 
+func TestConversationBrand(t *testing.T) {
+	for _, tc := range []struct{ platform, externalID, want string }{
+		{"custom", "alma:thread-1", "alma"},
+		{"custom", "doc:1", "custom"},
+		{"custom", "alma:", "custom"},
+		{"claude", "alma:thread-1", "claude"},
+	} {
+		var d detail
+		if err := json.Unmarshal([]byte(`{"platform":"`+tc.platform+`","externalId":"`+tc.externalID+`","tags":["Alma"]}`), &d); err != nil {
+			t.Fatal(err)
+		}
+		if got := d.brand(); got != tc.want {
+			t.Errorf("%s/%s: got %s, want %s", tc.platform, tc.externalID, got, tc.want)
+		}
+	}
+}
+
 // 原生页面只能从已配对的本地API读取业务数据，不能访问桌面资源和后台脚本。
 func TestWorkspaceAssets(t *testing.T) {
 	m := &model{}

@@ -14,9 +14,9 @@ import {
   Sun,
 } from 'lucide-react';
 import { searchConversations } from '../api';
-import { PLATFORM_MAP, type ActiveView, type SearchResultItem, type ThemeMode } from '../types';
+import { type ActiveView, type SearchResultItem, type ThemeMode } from '../types';
 import { conversationPreview, formatRelativeTime } from '../utils/format';
-import { PlatformIcon } from './PlatformIcon';
+import { conversationBrand, PlatformIcon } from './PlatformIcon';
 
 interface CommandPaletteProps {
   open: boolean;
@@ -199,7 +199,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const conversationEntries = useMemo<PaletteEntry[]>(
     () =>
       results.map((item) => {
-        const meta = PLATFORM_MAP[item.platform] || PLATFORM_MAP.custom;
+        const meta = conversationBrand(item);
         return {
           id: `conv-${item.id}`,
           group: 'conversation',

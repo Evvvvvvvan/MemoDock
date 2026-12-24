@@ -332,14 +332,17 @@ func (s *service) invoke(ctx context.Context, method string, args []any, preview
 			return nil, errors.New("请选择本机 ZIP 文件")
 		}
 		return s.importLocalZip(ctx, str(arg), str(args[1]))
-	case "traeCapture":
+	case "traeCapture", "traePermission":
 		var enabled *bool
 		if len(args) > 0 {
 			next, ok := arg.(bool)
-			if !ok {
+			if !ok || method == "traePermission" && len(args) != 1 {
 				return nil, errTraeHooks
 			}
 			enabled = &next
+		}
+		if method == "traePermission" {
+			return s.traePermission(enabled)
 		}
 		return traeHookConfig(s.exe, enabled)
 	case "traePreview", "piPreview", "ompPreview":

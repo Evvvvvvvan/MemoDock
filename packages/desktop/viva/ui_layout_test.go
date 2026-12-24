@@ -128,7 +128,13 @@ func TestDesktopLayoutBounds(t *testing.T) {
 				}}
 				check("Trae CN", "Pi CLI", tr("开启新对话收录"), tr("导入历史对话…"))
 				m.adminState.sources.traeOn = true
-				check(tr("关闭新对话收录"))
+				m.adminState.sources.traeAccess = "available"
+				check(tr("待写入"), tr("关闭新对话收录"), tr("授权收录目录"))
+				m.adminState.sources.rows[0].DetectedFiles = 1
+				m.adminState.sources.traeAccess = "managed"
+				check(fmt.Sprintf(tr("%d 个"), 1), tr("撤销目录授权"))
+				m.adminState.sources.traeOn = false
+				check(tr("开启新对话收录"), tr("撤销目录授权"))
 				m.adminState.sources = adminSources{expanded: "codex", rows: []adminAgent{
 					{Agent: "codex", Name: "Codex", Exists: true, DetectedFiles: 32, RecognizedSessions: 3,
 						MatchedSessions: 3, SyncedConversations: 3, ScanCheckedAt: "2026-01-01T01:02:00Z", UncollectedReasons: map[string]int{"joinedFiles": 29}},

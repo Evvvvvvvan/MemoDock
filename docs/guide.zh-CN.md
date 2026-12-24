@@ -14,19 +14,19 @@
 
 打开[最新正式版](https://github.com/Evvvvvvvan/MemoDock/releases/latest)，按系统选一个文件，无需登录GitHub。开发分支的表格会提前列出目标版本，若还未发布，请以正式发布页为准。
 
-**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.21。以后可以[在应用内升级](#在应用内升级)。
+**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.22。以后可以[在应用内升级](#在应用内升级)。
 
 | 系统 | 免安装 | 其他下载 |
 | --- | --- | --- |
-| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-macos-arm64.dmg) |
-| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64.zip) |
+| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-macos-arm64.dmg) |
+| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-windows-x64.zip) |
 
 GitHub自动生成的 **Source code** 只包含源码，想直接运行应用，请选上表里的文件。
 
-**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
+**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
 
-- macOS终端用 `shasum -a 256 MemoDock-0.0.21-macos-arm64.zip`
-- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.21-windows-x64.exe).Hash`
+- macOS终端用 `shasum -a 256 MemoDock-0.0.22-macos-arm64.zip`
+- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.22-windows-x64.exe).Hash`
 
 Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即使校验值一致，系统也可能拦截首次启动。请保持安全防护开启。
 
@@ -40,7 +40,7 @@ Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即�
 
 首次启动时，记忆坞会自动读取支持的本地历史。如果只想试样例，避免收录个人对话，可以使用没有个人历史的独立系统账号。单独更改归档目录不会改变读取来源。
 
-在「数据与设置 → 常规」确认版本号是 `0.0.21`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
+在「数据与设置 → 常规」确认版本号是 `0.0.22`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
 
 桌面端默认跟随系统首选语言，也可以指定简体中文或英文，重启后生效。程序位置有变动时，请核对[Stdio客户端配置](mcp.md)里的启动路径。
 
@@ -134,7 +134,10 @@ Grok Bot支持两种结构。一种用 `id`、`title`、`messages[{role,content}
 ### Trae CN
 
 - **旧对话**　在Trae CN中导出Markdown，再到「导入到记忆坞 → Trae CN导出文件…」打开。检查角色和正文再确认。无法区分角色时，整篇保留为一条原文。直接把Markdown拖进通用导入区会存成文档。
-- **新对话**　「本地同步 → Trae CN → 开启新对话收录」默认关闭。确认后，记忆坞先备份已有的 `~/.trae-cn/hooks.json`，再登记[两个本机钩子](https://docs.trae.cn/ide_hook-configuration-reference)。Windows的用户目录是 `%USERPROFILE%`。请在Trae CN里确认启用。钩子对当前用户的所有项目生效，提问与最终回复会以明文写入上表目录，记忆坞退出后仍会收录。暂停同步只暂停入库。要停写，请点「关闭新对话收录」。关闭不会删除已保存的记录。
+- **新对话**　「本地同步 → Trae CN → 开启新对话收录」默认关闭。确认后，记忆坞先备份已有的 `~/.trae-cn/hooks.json`，再登记[两个本机钩子](https://docs.trae.cn/ide_hook-configuration-reference)。Windows的用户目录是 `%USERPROFILE%`。到Trae CN的「设置 → Hooks → 全局」打开「已配置的 Hooks」。钩子对当前用户的所有项目生效，提问与最终回复会以明文写入上表目录，记忆坞退出后仍会收录。暂停同步只暂停入库。要停写，请点「关闭新对话收录」。关闭不会删除已保存的记录。
+- **Agent问答后仍显示「待写入」**　记忆坞已登记命令，收录目录里还没有文件。在Trae CN的[Hooks运行日志](https://docs.trae.cn/ide_automate-actions-with-hooks?lang=zh)中查看 `UserPromptSubmit`（提问）和 `Stop`（最终回复）。没有事件时先检查全局开关和命令路径。若看到 `File permission denied`，即使退出码是0也可能没有写入。请勿公开完整日志，其中可能含有原文。
+- **目录被拒写时**　保留沙箱运行。在记忆坞的「本地同步 → Trae CN」中点「授权收录目录」。确认后，记忆坞会先备份Trae CN的[全局权限配置](https://docs.trae.cn/ide_custom-global-permission-configuration-reference?lang=zh)，再仅为 `~/.trae-cn/memodock` 添加读写规则。所有项目中的其他沙箱命令也能读写此目录里的明文问答。若尚无权限配置，在Trae CN的「设置 → 权限审批 → 全局权限配置 → 资源授权」打开配置，再回记忆坞刷新。已有的只读限制将保留。
+- **验证与撤销**　新建一轮无敏感内容的问答，等回复结束后点「同步」。如仍未生效，重启Trae CN后再试。拒写期间的旧对话需手动导入。「关闭新对话收录」和「撤销目录授权」分开操作。记忆坞只撤销自己添加且能核对的规则。若读写列表被手动改过，请到Trae CN中核实和管理。
 - **带回Trae CN**　选择「导入会话 → 本地Agent → Trae CN」，核对内容后点「复制并打开Trae CN」。在目标窗口自行粘贴、确认并发送。记忆坞不读写受保护的历史库。
 
 ![Trae CN的桌面草稿入口](images/trae-draft-zh.png)
@@ -160,7 +163,7 @@ ZIP内的对话JSON解压后合计最多4 GiB，每条对话、每个附件、�
 
 **Gemini会话标题相同怎么办？** 先把桌面端升级到0.0.21或更高版本，再将扩展更新到1.2.7或更高版本，刷新已打开的Gemini网页。逐一打开有问题的会话，等标题和正文加载完成后同步。扩展会优先匹配当前会话链接。旧标题与扩展上次成功同步的记录一致时才能自动纠正。手动改过的标题会保留。若扩展缓存已清除、换过浏览器或无法核对旧名，可在桌面端打开原文后手动重命名。
 
-下载[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-browser-extension.zip)，解压到准备长期保留的文件夹，确认里面有 `manifest.json`。Chrome和Edge需为116或更高版本。扩展跟随浏览器语言，支持英文和简体中文。对话原文和导出的内容保持原样。
+下载[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-browser-extension.zip)，解压到准备长期保留的文件夹，确认里面有 `manifest.json`。Chrome和Edge需为116或更高版本。扩展跟随浏览器语言，支持英文和简体中文。对话原文和导出的内容保持原样。
 
 如果你想从源码构建，可以在仓库根目录用Node.js 24运行以下命令。
 

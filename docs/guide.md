@@ -14,19 +14,19 @@
 
 Open the [latest release](https://github.com/Evvvvvvvan/MemoDock/releases/latest) and choose one file for your system. You don’t need a GitHub account. The table on a development branch can list an upcoming version before the files are available.
 
-**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.21 once. For future releases, [update from settings](#update-memodock).
+**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.22 once. For future releases, [update from settings](#update-memodock).
 
 | System | Run without an installer | Other downloads |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-macos-arm64.dmg) |
-| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-windows-x64.zip) |
+| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-macos-arm64.dmg) |
+| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-windows-x64.zip) |
 
 Skip GitHub’s **Source code** archives. They contain source files for developers.
 
-**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
+**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
 
-- macOS Terminal — `shasum -a 256 MemoDock-0.0.21-macos-arm64.zip`
-- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.21-windows-x64.exe).Hash`
+- macOS Terminal — `shasum -a 256 MemoDock-0.0.22-macos-arm64.zip`
+- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.22-windows-x64.exe).Hash`
 
 The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch, even if the checksum matches. Leave its protections enabled.
 
@@ -40,7 +40,7 @@ If macOS only warns that it cannot verify the developer, check the source and SH
 
 On first launch MemoDock reads supported local histories automatically. To try the sample without collecting personal chats, use a separate OS account with no personal histories. Changing the archive location alone still leaves the source folders in scope.
 
-Check **Settings &amp; data → General** for `0.0.21` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
+Check **Settings &amp; data → General** for `0.0.22` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
 
 The app follows your system language. Select English or Simplified Chinese and restart MemoDock to override it. If the executable moved, check the path in any [Stdio client configuration](mcp.md).
 
@@ -134,7 +134,10 @@ Grok Bot accepts `id`, `title`, `messages[{role,content}]` or `conversationId`, 
 ### Trae CN
 
 - **Older chats.** Export Markdown from Trae CN, then select **Import to MemoDock → Trae CN Markdown…**. Check the speakers before confirming. If no speaker labels are recognized, the text stays together as one message. Dropping Markdown on the generic import area saves a document.
-- **New chats.** Capture is off by default. Expand Trae CN in **Local sync** and enable capture. MemoDock backs up an existing `~/.trae-cn/hooks.json` before adding [two local hooks](https://docs.trae.cn/ide_hook-configuration-reference). On Windows, `~` means `%USERPROFILE%`. Confirm the hooks in Trae CN. They save prompts and final replies as plain text in the folder above for all your projects, even when MemoDock is closed. Pausing sync only pauses indexing. Turn off capture in the same row to stop writes. Saved files remain.
+- **New chats.** Capture is off by default. Expand Trae CN in **Local sync** and enable capture. MemoDock backs up an existing `~/.trae-cn/hooks.json` before adding [two local hooks](https://docs.trae.cn/ide_hook-configuration-reference). On Windows, `~` means `%USERPROFILE%`. In Trae CN, turn on **Configured Hooks** under **Settings → Hooks → Global**. They save prompts and final replies as plain text in the folder above for all your projects, even when MemoDock is closed. Pausing sync only pauses indexing. Turn off capture in the same row to stop writes. Saved files remain.
+- **Still waiting after an Agent reply?** MemoDock has registered the commands but found no capture files. Look for `UserPromptSubmit` (prompt) and `Stop` (final reply) in the [Hooks run log](https://docs.trae.cn/ide_automate-actions-with-hooks?lang=zh). If both are missing, check the global switch and the command path. Check for `File permission denied` even if the exit code is 0. Keep the full log private because it can contain chat text.
+- **If the sandbox denies writes**, leave it on. Choose **Local sync → Trae CN → Grant folder access** in MemoDock. Once you confirm, MemoDock backs up Trae CN’s [global permission settings (in Chinese)](https://docs.trae.cn/ide_custom-global-permission-configuration-reference?lang=zh) and adds read/write access only to `~/.trae-cn/memodock`. Sandboxed commands in all projects can then read and change the plain-text chats in this folder. If the settings file is missing, open the resource permissions under Trae CN’s global permission settings and refresh MemoDock. Existing read-only restrictions are preserved.
+- **Check and revoke access.** Try a new sample chat, wait for the reply and click **Sync**. If the rule hasn’t taken effect, restart Trae CN and try again. Import missed chats manually. **Stop capturing** and **Revoke folder access** are separate actions. MemoDock only revokes a rule it can verify it added. If the write list has changed, review and manage it in Trae CN.
 - **Continue in Trae CN.** Choose **Import chat → Local agents → Trae CN**, review the text and click **Copy & open Trae CN**. Paste it in the target window and decide when to send it. MemoDock leaves the protected history database alone.
 
 ![Trae CN desktop draft](images/trae-draft-en.png)
@@ -160,7 +163,7 @@ The conversation JSON in one ZIP can total up to 4 GiB uncompressed. Each chat, 
 
 **Several Gemini chats have the same title?** Update the desktop to 0.0.21 or later first, then update the extension to 1.2.7 or later. Refresh any open Gemini tabs. Open each affected chat, wait for its title and messages to load, then sync. The extension matches the current chat link. MemoDock corrects an old name only when it matches the last title the extension successfully synced. Desktop renames stay in place. If you changed browsers or cleared the extension cache, you can rename the chat manually on the desktop.
 
-Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.21/MemoDock-0.0.21-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
+Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
 
 To build the extension from source instead, run the following commands from the repository root with Node.js 24.
 

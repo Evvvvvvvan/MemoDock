@@ -304,6 +304,7 @@ type adminSources struct {
 	expanded    string
 	traeOn      bool
 	traeProblem string
+	traeAccess  string
 }
 
 func (m *model) loadAdminSources() {
@@ -320,6 +321,14 @@ func (m *model) loadAdminSources() {
 		a.sources.traeProblem = ""
 		if err != nil || json.Unmarshal(raw, &a.sources.traeOn) != nil {
 			a.sources.traeProblem = tr("请检查 Trae CN 的 hooks.json，现有配置未更改。")
+		}
+	})
+	m.backend("traePermission", nil, nil, func(raw json.RawMessage, err error) {
+		if rev != a.rev || m.pane != "agents" {
+			return
+		}
+		if err != nil || json.Unmarshal(raw, &a.sources.traeAccess) != nil {
+			a.sources.traeAccess = "unknown"
 		}
 	})
 	m.backend("getSourceHealth", nil, nil, func(raw json.RawMessage, err error) {
@@ -393,39 +402,71 @@ var sourceNotes = map[string]string{
 	"grok_bot":         "读取本地导出的 JSON，每个文件对应一段会话。",
 }
 
+func (m *model) confirmTrae(method, title, detail, notice string, enable bool) {
+	m.confirm(title, detail, func() {
+		m.adminState.busy = title
+		m.backend(method, []any{enable}, nil, func(_ json.RawMessage, err error) {
+			m.adminState.busy = ""
+			if err != nil {
+				m.notice(tr(err.Error()))
+			} else {
+				m.notice(notice)
+			}
+			if m.pane == "agents" {
+				m.adminReload()
+			}
+		})
+	})
+}
+
 func (m *model) traeControls(busy bool) {
 	s := &m.adminState.sources
-	adminHint(tr("Trae CN 的历史库受保护。旧对话请从 Trae CN 导出 Markdown。开启收录后，新提问和最终回复会保存到上述本机目录。"))
+	managed := s.traeAccess == "managed"
+	adminHint(tr("旧对话请从 Trae CN 导出 Markdown。记忆坞只读取上面的收录目录，不读取受保护的历史库。"))
 	if s.traeProblem != "" {
 		adminHint(s.traeProblem)
+	} else if s.traeOn {
+		adminHint(tr("已登记两条命令。请在 Trae CN → 设置 → Hooks → 全局打开「已配置的 Hooks」，新建一轮问答后点「同步」。若仍无记录，请查看 Hooks → 运行日志。"))
+		switch s.traeAccess {
+		case "available":
+			adminHint(tr("沙箱可能阻止新问答写入。若日志提示拒绝写入，可在下方单独授权收录目录。"))
+		case "readWrite":
+			adminHint(tr("已有读写规则覆盖收录目录。请在 Trae CN 的全局权限配置中管理。"))
+		case "readOnly":
+			adminHint(tr("收录目录受只读规则保护。请在 Trae CN → 权限审批 → 全局权限配置中核实。"))
+		case "missing":
+			adminHint(tr("请先在 Trae CN → 设置 → 权限审批打开全局权限配置，再回到这里刷新。"))
+		case "unknown":
+			adminHint(tr("无法安全调整 Trae CN 收录目录的授权，请检查全局权限配置。"))
+		}
+	}
+	if managed {
+		adminHint(tr("记忆坞已为收录目录添加读写规则。关闭收录后，仍可在这里撤销授权。"))
 	}
 	adminLine(func() {
 		label := tr("开启新对话收录")
-		detail := tr("将为当前用户的所有项目添加两个本机命令，并备份已有 hooks.json。收录持续到手动关闭，暂停同步只暂停归档。请在 Trae CN 中确认启用。")
+		detail := tr("将备份已有 hooks.json，并为当前用户的所有项目登记两条命令。在 Trae CN 启用后，新提问和最终回复将以明文保存在本机。暂停同步或退出记忆坞不会停止收录。")
+		notice := tr("已登记命令。请在 Trae CN → 设置 → Hooks → 全局确认启用。")
 		if s.traeOn {
 			label = tr("关闭新对话收录")
 			detail = tr("仅移除当前 MemoDock 的收录命令。之前保存的对话和其他钩子会保留。")
+			notice = tr("已关闭 Trae CN 新对话收录")
 		}
 		if ui.Button(label).Small().Outline().Disabled(busy || s.traeProblem != "").Clicked() {
-			next := !s.traeOn
-			m.confirm(label, detail, func() {
-				m.adminState.busy = label
-				m.backend("traeCapture", []any{next}, nil, func(raw json.RawMessage, err error) {
-					m.adminState.busy = ""
-					if err != nil {
-						m.fail(err)
-						return
-					}
-					if next {
-						m.notice(tr("已配置。请在 Trae CN 的钩子设置中确认启用。"))
-					} else {
-						m.notice(tr("已关闭 Trae CN 新对话收录"))
-					}
-					if m.pane == "agents" {
-						m.adminReload()
-					}
-				})
-			})
+			m.confirmTrae("traeCapture", label, detail, notice, !s.traeOn)
+		}
+		if managed || s.traeOn && s.traeAccess == "available" && s.traeProblem == "" {
+			label = tr("授权收录目录")
+			detail = tr("将备份并更新 Trae CN 的全局权限配置，仅添加 ~/.trae-cn/memodock 的读写权限。沙箱保持开启，所有项目的沙箱命令都能读写这里的明文问答。可在此撤销。")
+			notice = tr("已添加目录授权。请在 Trae CN 新建一轮问答后同步。")
+			if managed {
+				label = tr("撤销目录授权")
+				detail = tr("仅移除记忆坞添加的目录授权。已有问答不会删除，沙箱可能无法继续写入新问答。")
+				notice = tr("已撤销记忆坞添加的目录授权")
+			}
+			if ui.Button(label).Small().Outline().Disabled(busy).Clicked() {
+				m.confirmTrae("traePermission", label, detail, notice, !managed)
+			}
 		}
 		if ui.Button(tr("导入历史对话…")).Small().Ghost().Disabled(busy).Clicked() {
 			m.pickAgentFile("trae_cn")
@@ -605,7 +646,9 @@ func (m *model) sourceRow(source *adminAgent, busy bool) {
 			state := tr("未检测到")
 			if source.Exists {
 				state = fmt.Sprintf(tr("%d 个"), source.DetectedFiles)
-				if source.DetectedFiles == 0 && (id == "trae_cn" || id == "pi" || id == "omp") {
+				if source.DetectedFiles == 0 && id == "trae_cn" && s.traeOn && s.traeProblem == "" {
+					state = tr("待写入")
+				} else if source.DetectedFiles == 0 && (id == "trae_cn" || id == "pi" || id == "omp") {
 					state = tr("已检测")
 				}
 			}

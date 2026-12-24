@@ -156,6 +156,7 @@ ZIP内的对话JSON解压后合计最多4 GiB，每条对话、每个附件、�
 | Claude | 导出的ZIP或JSON。读取对话、可用的附件和单独记录的 `thinking` 块。 |
 | DeepSeek | 导出的ZIP或JSON。读取当前分支，区分 `THINK` 和 `RESPONSE` 片段。 |
 | Gemini | Google Takeout里的Gemini应用活动JSON，或含这份JSON的ZIP。能识别中英文活动前缀，处理表格和代码块。 |
+| Alma | 保持「自动识别」或手选「Alma」。支持单线程 JSON（`alma thread export <id> --format json`）、线程数组或含 `threads.json` 的数据导出 ZIP。按 `Alma` 标签查找，相同线程 ID 再次导入会更新原对话。只保留用户和助手正文，不导入工具调用、推理块或附件。 |
 | 记忆坞 | 对话ZIP或JSON。数据库快照在「数据与设置」里恢复。 |
 | 本地文档 | 每次选一个UTF-8格式的 `.md` 或 `.txt` 文件，最大2 MiB。正文相同会跳过。导入后可以手动关联项目。 |
 

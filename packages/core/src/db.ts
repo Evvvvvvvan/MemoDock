@@ -1249,9 +1249,8 @@ export class MemoDockStore {
 
     const prevTags = safeParseJson<string[]>(prevExisting?.tags_json, []);
     const existingTags = safeParseJson<string[]>(existing?.tags_json, []);
-    const mergedTags = input.tags
-      ? Array.from(new Set([...prevTags, ...input.tags].map((t) => t.trim()).filter(Boolean)))
-      : Array.from(new Set([...existingTags, ...prevTags].map((t) => t.trim()).filter(Boolean)));
+    const tags = input.tags && !input.mergeTags ? [] : existingTags;
+    const mergedTags = Array.from(new Set([...tags, ...prevTags, ...(input.tags ?? [])].map((t) => t.trim()).filter(Boolean)));
     const starred =
       input.starred !== undefined
         ? input.starred

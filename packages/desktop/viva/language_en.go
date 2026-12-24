@@ -501,6 +501,7 @@ var englishText = map[string]string{
 	"回到开头":          "Back to start",
 	"回到最新":          "Jump to latest",
 	"图片":            "Images",
+	"选择单线程 JSON、线程数组或含 threads.json 的数据备份。只导入用户和助手正文。": "Choose a thread JSON, an array of threads or a backup with threads.json. Only user and assistant text is imported.",
 	"在 Google Takeout 中选择 Gemini 应用活动，导出 JSON": "Export Gemini Apps activity as JSON from Google Takeout.",
 	"在%s显示": "Show in %s",
 	"在「全部」里选择一条原文，点击「记住」即可整理为项目记忆。":    "In All, choose a message and click Remember to save it as project memory.",

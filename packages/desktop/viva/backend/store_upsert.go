@@ -519,7 +519,8 @@ func (s *Store) Upsert(in M) (M, error) {
 		tags := storeTags(prior["tags_json"])
 		if in["tags"] != nil {
 			tags = append(tags, texts(in["tags"])...)
-		} else {
+		}
+		if in["tags"] == nil || in["mergeTags"] == true {
 			tags = append(storeTags(existing["tags_json"]), tags...)
 		}
 		tags = storeUnique(tags)

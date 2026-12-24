@@ -132,7 +132,7 @@
 
 忘了是在哪个AI问的？记得半句原话就能搜。要是只记得文件名，在「附件」里点「查看原文」，就能读到当时发文件前后的讨论。换了账号，存到本机的内容依然可以离线查看。
 
-把ChatGPT、Claude、DeepSeek的导出包，或Google Takeout里的Gemini活动记录拖进「导入到记忆坞」。Markdown和纯文本笔记也可以一起收进来。[支持的格式](docs/guide.zh-CN.md#导入文件)
+把ChatGPT、Claude、DeepSeek、Alma的导出文件，或Google Takeout里的Gemini活动记录拖进「导入到记忆坞」。Markdown和纯文本笔记也可以一起收进来。[支持的格式](docs/guide.zh-CN.md#导入文件)
 
 ChatGPT导出包超过200 MiB，或者里面有多份编号JSON？直接选原始ZIP，桌面端会按编号读取分片，并提取对话引用的附件。[大小限制和异常处理](docs/guide.zh-CN.md#导入文件)
 

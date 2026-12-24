@@ -50,7 +50,7 @@ export type LocalAgentId =
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
-export type ImportFormatHint = 'auto' | 'chatgpt' | 'claude' | 'deepseek' | 'gemini' | 'memodock';
+export type ImportFormatHint = 'auto' | 'chatgpt' | 'claude' | 'deepseek' | 'gemini' | 'alma' | 'memodock';
 
 export type McpClientId =
   | 'antigravity'

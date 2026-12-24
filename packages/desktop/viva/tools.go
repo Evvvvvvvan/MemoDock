@@ -92,7 +92,7 @@ func (m *model) importPage() {
 		m.format = "auto"
 	}
 	t := ui.PageTheme()
-	formats := map[string]string{"auto": tr("自动识别"), "chatgpt": "ChatGPT", "claude": "Claude", "deepseek": "DeepSeek", "gemini": "Gemini", "memodock": "MemoDock"}
+	formats := map[string]string{"auto": tr("自动识别"), "chatgpt": "ChatGPT", "claude": "Claude", "deepseek": "DeepSeek", "gemini": "Gemini", "alma": "Alma", "memodock": "MemoDock"}
 	chat := m.doc.ConversationID != ""
 	preview := tr("文档预览")
 	if chat {
@@ -104,7 +104,7 @@ func (m *model) importPage() {
 			return
 		}
 		ui.Text(tr("归档格式")).FontSize(12).Muted()
-		ui.Select(&m.format, []string{"auto", "chatgpt", "claude", "deepseek", "gemini", "memodock"}, func(id string) string { return formats[id] }).Small().Width(138).Disabled(m.importing)
+		ui.Select(&m.format, []string{"auto", "chatgpt", "claude", "deepseek", "gemini", "alma", "memodock"}, func(id string) string { return formats[id] }).Small().Width(138).Disabled(m.importing)
 	}, func() {
 		if m.doc.Text != "" {
 			ui.Column().FillWidth().Grow(1).Pad(20).Gap(14).Children(func() {
@@ -243,6 +243,7 @@ func (m *model) importPage() {
 						{"claude", "Claude", tr("设置 → 隐私 → 导出数据"), "ZIP / JSON"},
 						{"deepseek", "DeepSeek", tr("设置 → 数据管理 → 导出数据，保留思考过程"), "ZIP / JSON"},
 						{"gemini", "Gemini", tr("在 Google Takeout 中选择 Gemini 应用活动，导出 JSON"), "ZIP / JSON"},
+						{"custom", "Alma", tr("选择单线程 JSON、线程数组或含 threads.json 的数据备份。只导入用户和助手正文。"), "ZIP / JSON"},
 					} {
 						if i > 0 {
 							divider()

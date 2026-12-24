@@ -154,6 +154,8 @@ export interface UpsertConversationInput {
   model?: string;
   workspaceCwd?: string;
   tags?: string[];
+  /** Add source tags without replacing tags assigned in MemoDock. */
+  mergeTags?: boolean;
   starred?: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -227,7 +229,7 @@ export interface StatsSummary {
   lastBackupAt: string | null;
 }
 
-export type ImportFormatHint = 'auto' | 'chatgpt' | 'claude' | 'deepseek' | 'gemini' | 'memodock';
+export type ImportFormatHint = 'auto' | 'chatgpt' | 'claude' | 'deepseek' | 'gemini' | 'alma' | 'memodock';
 
 export interface ImportSummary {
   detectedFormat: string;

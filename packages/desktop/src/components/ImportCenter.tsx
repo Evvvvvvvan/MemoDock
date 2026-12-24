@@ -48,6 +48,12 @@ const FORMAT_GUIDES = [
     step: '通过Google Takeout选择Gemini应用活动导出JSON格式文件，兼容中英文提示前缀并保留代码块与表格。',
   },
   {
+    title: 'Alma',
+    ext: 'ZIP / JSON',
+    platform: 'custom',
+    step: '选择单线程 JSON、线程数组或含 threads.json 的数据备份。只导入用户和助手正文。',
+  },
+  {
     title: 'MemoDock备份包',
     ext: 'memodock-export-*.zip',
     platform: 'memodock',
@@ -155,6 +161,7 @@ export const ImportCenter: React.FC<ImportCenterProps> = ({
             <option value="claude">Claude官方JSON/ZIP</option>
             <option value="deepseek">DeepSeek JSON</option>
             <option value="gemini">Gemini Takeout JSON</option>
+            <option value="alma">Alma ZIP/JSON</option>
             <option value="memodock">MemoDock备份包</option>
           </select>
         </div>

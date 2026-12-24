@@ -90,7 +90,7 @@ func importZip(source io.ReaderAt, size int64) (*importAssets, []*zip.File, erro
 			rank = 1
 		case strings.HasSuffix(base, "conversations.json"):
 			rank = 2
-		case strings.Contains(strings.ToLower(key), "myactivity"):
+		case strings.Contains(strings.ToLower(key), "myactivity"), key == "threads.json":
 			rank = 3
 		}
 		if rank < priority {
@@ -308,7 +308,7 @@ func (assets *importAssets) backup(c M, i int) (M, error) {
 }
 
 // 元数据与消息分开解码，保留每个 mapping 的原始节点顺序，并限制同时驻留的对话数量。
-func importWalk(r io.Reader, visit func(i int, raw json.RawMessage) error) (bool, error) {
+func importWalk(r io.Reader, visit func(raw json.RawMessage, single M) error) (bool, error) {
 	reader := bufio.NewReader(r)
 	if p, _ := reader.Peek(3); bytes.Equal(p, []byte("\xef\xbb\xbf")) {
 		reader.Discard(3)
@@ -331,11 +331,11 @@ func importWalk(r io.Reader, visit func(i int, raw json.RawMessage) error) (bool
 	}
 	readItems := func() error {
 		var raw json.RawMessage
-		for i := 0; decoder.More(); i++ {
+		for decoder.More() {
 			if err := decode(&raw); err != nil {
 				return err
 			}
-			if err := visit(i, raw); err != nil {
+			if err := visit(raw, nil); err != nil {
 				return err
 			}
 		}
@@ -347,6 +347,8 @@ func importWalk(r io.Reader, visit func(i int, raw json.RawMessage) error) (bool
 	case json.Delim('['):
 		err = readItems()
 	case json.Delim('{'):
+		// MemoDock 备份仍逐条读取；单线程只保留导入所需字段。
+		single := M{}
 		for decoder.More() {
 			key, e := decoder.Token()
 			if e != nil {
@@ -368,15 +370,31 @@ func importWalk(r io.Reader, visit func(i int, raw json.RawMessage) error) (bool
 					return false, e
 				}
 			} else {
-				var ignored json.RawMessage
-				if e = decode(&ignored); e != nil {
+				var raw json.RawMessage
+				if e = decode(&raw); e != nil {
 					return false, e
+				}
+				switch key {
+				case "id", "title", "model", "createdAt", "updatedAt", "messages", "mapping", "chat_session_id", "chat_messages":
+					if !backup && decoder.InputOffset() <= recordLimit {
+						var value any
+						if e = json.Unmarshal(raw, &value); e != nil {
+							return false, e
+						}
+						single[str(key)] = value
+					}
 				}
 			}
 		}
 		_, err = decoder.Token()
-		if !backup {
-			return false, errors.New("不支持的 JSON 根结构，请确认导出文件来源")
+		if !backup && err == nil {
+			if decoder.InputOffset() > recordLimit {
+				return false, errors.New("单条对话超过 200 MiB，请拆分后导入")
+			}
+			if !isAlmaThread(single) {
+				return false, errors.New("不支持的 JSON 根结构，请确认导出文件来源")
+			}
+			err = visit(nil, single)
 		}
 	default:
 		return false, errors.New("不支持的 JSON 根结构，请确认导出文件来源")
@@ -396,6 +414,9 @@ func importWalk(r io.Reader, visit func(i int, raw json.RawMessage) error) (bool
 func importDetect(c M, detected string) string {
 	if array(c["chat_messages"]) != nil || detected == "claude" {
 		return "claude"
+	}
+	if isAlmaThread(c) || detected == "alma" {
+		return "alma"
 	}
 	if importGeminiEntry(c) || detected == "gemini" {
 		return "gemini"
@@ -459,14 +480,17 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 		}
 		assets.ctx, assets.dir = ctx, s.Dir
 	}
-	walk := func(fn func(int, json.RawMessage) error) (bool, error) {
+	walk := func(fn func(int, json.RawMessage, M) error) (bool, error) {
 		total := 0
-		visit := func(_ int, raw json.RawMessage) error {
+		visit := func(raw json.RawMessage, single M) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			if single != nil && len(targets) > 1 {
+				return errors.New("对话分片必须是 JSON 数组")
+			}
 			total++
-			return fn(total-1, raw)
+			return fn(total-1, raw, single)
 		}
 		if !zipped {
 			return importWalk(io.NewSectionReader(source, 0, size), visit)
@@ -490,12 +514,22 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 	}
 	// 先验证完整 JSON 和 ZIP 校验和，避免在损坏尾部以前写入部分会话。
 	detected := "generic"
-	backup, err := walk(func(i int, raw json.RawMessage) error {
-		if format == "auto" && i < 5 {
-			var sample M
-			if json.Unmarshal(raw, &sample) == nil {
-				detected = importDetect(sample, detected)
+	backup, err := walk(func(i int, raw json.RawMessage, sample M) error {
+		if format != "auto" {
+			if sample != nil && format != "alma" {
+				return errors.New("请选择 Alma 或自动识别 / Choose Alma or Auto-detect")
 			}
+			return nil
+		}
+		// Alma 备份开头可能有多条空线程，不扩大其他来源的抽样范围。
+		if i >= 5 && (detected != "generic" || !bytes.Contains(raw, []byte(`"messages"`))) {
+			return nil
+		}
+		if sample == nil && json.Unmarshal(raw, &sample) != nil {
+			return nil
+		}
+		if i < 5 || isAlmaThread(sample) {
+			detected = importDetect(sample, detected)
 		}
 		return nil
 	})
@@ -510,9 +544,8 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 	summary["detectedFormat"] = format
 	count := 0
 	problems := []string{}
-	_, err = walk(func(i int, raw json.RawMessage) error {
-		var c M
-		if json.Unmarshal(raw, &c) != nil || c == nil {
+	_, err = walk(func(i int, raw json.RawMessage, c M) error {
+		if c == nil && (json.Unmarshal(raw, &c) != nil || c == nil) {
 			return nil
 		}
 		var input M
@@ -520,6 +553,8 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 		switch format {
 		case "memodock":
 			input, parseErr = assets.backup(c, count)
+		case "alma":
+			input = importAlma(c)
 		case "claude":
 			input, parseErr = assets.claude(c, count)
 		case "gemini":
@@ -552,6 +587,9 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 		}
 		return nil
 	})
+	if format == "alma" && count == 0 && err == nil {
+		problems = append(problems, "未找到 Alma 用户或助手正文 / No Alma user or assistant text found")
+	}
 	summary["errors"] = problems
 	return summary, err
 }

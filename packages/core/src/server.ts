@@ -1341,6 +1341,7 @@ export function createMemoDockServer(
           'claude',
           'deepseek',
           'gemini',
+          'alma',
           'memodock',
         ]);
         const format: ImportFormatHint = validFormats.has(rawFmt as ImportFormatHint)

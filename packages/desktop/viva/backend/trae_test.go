@@ -15,6 +15,7 @@ import (
 )
 
 func TestTraeCapture(t *testing.T) {
+	t.Run("SandboxPermission", testTraePermission)
 	s, _, home := nativeFixture(t)
 	s.exe = filepath.Join(home, "Sam's tools", "MemoDock")
 	path, dir, err := traePaths()
@@ -120,6 +121,137 @@ func TestTraeCapture(t *testing.T) {
 		}
 		if check, err := os.ReadFile(path); err != nil || string(check) != broken {
 			t.Fatal("异常配置被覆盖", err)
+		}
+	}
+}
+
+func testTraePermission(t *testing.T) {
+	s, _, home := nativeFixture(t)
+	t.Setenv("UNSET_TRAE_TEST_PATH", "")
+	s.exe = filepath.Join(home, "MemoDock")
+	hooks, dir, err := traePaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(filepath.Dir(hooks), "permission", "global.json")
+	access := func(want string, args ...any) {
+		t.Helper()
+		state, err := s.invoke(t.Context(), "traePermission", args, nil)
+		if want == "refuse" {
+			if err == nil {
+				t.Fatal("不应修改授权", state)
+			}
+		} else if err != nil || state != want {
+			t.Fatal("目录授权状态异常", state, want, err)
+		}
+	}
+	read := func() []byte {
+		t.Helper()
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	access("missing")
+	original := []byte(`{"resourceAuthorization":{"filesystem":{"recycleBin":{"storagePath":"keep"},"readWrite":["~/out"],"readOnly":["~/docs"]},"network":{"deny":["example.org"]}},"seq":9223372036854775807}`)
+	writeCollectFixture(t, path, original, 10)
+	access("refuse", true)
+	if _, err := s.invoke(t.Context(), "traeCapture", []any{true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	access("available")
+	if !bytes.Equal(original, read()) {
+		t.Fatal("登记命令或查询状态不应改变权限")
+	}
+	access("managed", true)
+	access("managed", true)
+	config, raw, err := readTraeConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs := obj(obj(config["resourceAuthorization"])["filesystem"])
+	if jsonText(fs["readWrite"]) != jsonText([]string{"~/out", dir}) || !bytes.Contains(raw, []byte("9223372036854775807")) {
+		t.Fatal("授权应只追加收录目录并保留原配置")
+	}
+	if old, err := os.ReadFile(path + ".memodock-" + hash(string(original))[:12] + ".bak"); err != nil || !bytes.Equal(old, original) {
+		t.Fatal("全局权限配置未备份", err)
+	}
+	config["later"] = true
+	writeCollectFixture(t, path, []byte(jsonText(config)), 20)
+	if _, err := s.invoke(t.Context(), "traeCapture", []any{false}, nil); err != nil {
+		t.Fatal(err)
+	}
+	access("managed")
+	access("available", false)
+	restored, _, err := readTraeConfig(path)
+	if err != nil || restored["later"] != true {
+		t.Fatal("撤销时不能覆盖后续设置", err)
+	}
+	delete(restored, "later")
+	before := M{}
+	decoder := json.NewDecoder(bytes.NewReader(original))
+	decoder.UseNumber()
+	if decoder.Decode(&before) != nil || jsonText(restored) != jsonText(before) {
+		t.Fatal("撤销时更改了其他规则")
+	}
+	if _, err := s.invoke(t.Context(), "traeCapture", []any{true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	// 客户端初始权限配置只有回收站路径，撤销后仍应保留该设置。
+	initial := []byte(formatted(M{"resourceAuthorization": M{"filesystem": M{"recycleBin": M{"storagePath": "keep"}}}}))
+	writeCollectFixture(t, path, initial, 25)
+	access("managed", true)
+	access("available", false)
+	if !bytes.Equal(initial, read()) {
+		t.Fatal("撤销后原始配置发生变化")
+	}
+	access("managed", true)
+	revised := []byte(jsonText(M{"resourceAuthorization": M{"filesystem": M{"readWrite": []string{dir, "~/later"}}}}))
+	writeCollectFixture(t, path, revised, 26)
+	access("readWrite")
+	access("refuse", false)
+	if !bytes.Equal(revised, read()) {
+		t.Fatal("不应撤销已被手工修改的读写列表")
+	}
+	if saveTraeConfig(path, config, original) == nil || !bytes.Equal(revised, read()) {
+		t.Fatal("并发更新后不应写回过期配置")
+	}
+	for _, tc := range []struct{ rule, state string }{
+		{`{"readWrite":["~/.trae-cn/memodock"]}`, "readWrite"},
+		{`{"readOnly":["~/.trae-cn"]}`, "readOnly"},
+		{`{"readOnly":["~/.trae-cn/memodock"]}`, "readOnly"},
+		{`{"readOnly":["$HOME/.trae-cn"]}`, "readOnly"},
+		{`{"readOnly":["$UNSET_TRAE_TEST_PATH/logs"]}`, "refuse"},
+		{`{"readWrite":null}`, "refuse"},
+		{`{"readOnly":[false]}`, "refuse"},
+		{`null`, "refuse"},
+		{`{`, "refuse"},
+	} {
+		body := []byte(`{"resourceAuthorization":{"filesystem":` + tc.rule + `}}`)
+		writeCollectFixture(t, path, body, 30)
+		access(tc.state)
+		access("refuse", false)
+		if tc.state == "readWrite" {
+			access("readWrite", true)
+		} else {
+			access("refuse", true)
+		}
+		if !bytes.Equal(body, read()) {
+			t.Fatal("不应覆盖已有授权、只读限制或异常配置")
+		}
+	}
+	if runtime.GOOS == "darwin" {
+		writeCollectFixture(t, path, original, 40)
+		if err := os.Rename(dir, dir+"-other"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(dir+"-other", dir); err != nil {
+			t.Fatal(err)
+		}
+		access("refuse", true)
+		if !bytes.Equal(original, read()) {
+			t.Fatal("不能授权链接指向的其他目录")
 		}
 	}
 }

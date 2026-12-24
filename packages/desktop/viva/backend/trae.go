@@ -49,26 +49,9 @@ func traeHookConfig(exe string, enable *bool) (bool, error) {
 	if dir, e := os.Lstat(filepath.Dir(path)); e == nil && !dir.IsDir() || e != nil && !os.IsNotExist(e) {
 		return false, errTraeHooks
 	}
-	var raw []byte
-	config := M{}
-	if st, e := os.Lstat(path); e == nil {
-		if !st.Mode().IsRegular() || st.Size() > 2<<20 {
-			return false, errTraeHooks
-		}
-		raw, err = os.ReadFile(path)
-		if err != nil {
-			return false, err
-		}
-		config = nil
-		// Windows 编辑器可能保留 UTF-8 签名，备份和并发检查仍使用原始字节。
-		body := bytes.TrimPrefix(raw, []byte("\ufeff"))
-		decoder := json.NewDecoder(bytes.NewReader(body))
-		decoder.UseNumber()
-		if !json.Valid(body) || decoder.Decode(&config) != nil || config == nil {
-			return false, errTraeHooks
-		}
-	} else if !os.IsNotExist(e) {
-		return false, e
+	config, raw, err := readTraeConfig(path)
+	if err != nil {
+		return false, err
 	}
 	if version, ok := config["version"]; ok && version != json.Number("1") {
 		return false, errTraeHooks
@@ -128,34 +111,69 @@ func traeHookConfig(exe string, enable *bool) (bool, error) {
 	if _, ok := config["version"]; !ok {
 		config["version"] = 1
 	}
-	next, err := json.MarshalIndent(config, "", "  ")
-	if err != nil {
+	if err := saveTraeConfig(path, config, raw); err != nil {
 		return false, err
 	}
-	next = append(next, '\n')
+	return *enable, nil
+}
+
+func readTraeConfig(path string) (M, []byte, error) {
+	st, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return M{}, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	if !st.Mode().IsRegular() || st.Size() > 2<<20 {
+		return nil, nil, errTraeHooks
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Windows 编辑器可能保留 UTF-8 签名，备份和并发检查仍使用原始字节。
+	body := bytes.TrimPrefix(raw, []byte("\ufeff"))
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	var config M
+	if !utf8.Valid(body) || !json.Valid(body) || decoder.Decode(&config) != nil || config == nil {
+		return nil, nil, errTraeHooks
+	}
+	return config, raw, nil
+}
+
+func saveTraeConfig(path string, config M, raw []byte) error {
+	next, err := json.MarshalIndent(config, "", "  ")
+	if err != nil {
+		return err
+	}
+	if raw == nil || bytes.HasSuffix(raw, []byte("\n")) {
+		next = append(next, '\n')
+	}
+	if bytes.Contains(raw, []byte("\r\n")) {
+		next = bytes.ReplaceAll(next, []byte("\n"), []byte("\r\n"))
+	}
+	if len(next) > 2<<20 {
+		return errTraeHooks
+	}
 	if raw == nil {
-		if err := publishSession(path, next); err != nil {
-			return false, err
-		}
-	} else {
-		if st, err := os.Lstat(path); err != nil || !st.Mode().IsRegular() {
-			return false, errTraeHooks
-		}
-		backup := path + ".memodock-" + hash(string(raw))[:12] + ".bak"
-		if err := publishSession(backup, raw); err != nil {
-			old, e := os.ReadFile(backup)
-			if !os.IsExist(err) || e != nil || !bytes.Equal(old, raw) {
-				return false, errTraeHooks
-			}
-		}
-		if check, e := os.ReadFile(path); e != nil || !bytes.Equal(check, raw) {
-			return false, errTraeHooks
-		}
-		if err := writeAtomic(path, next); err != nil {
-			return false, err
+		return publishSession(path, next)
+	}
+	if st, err := os.Lstat(path); err != nil || !st.Mode().IsRegular() {
+		return errTraeHooks
+	}
+	backup := path + ".memodock-" + hash(string(raw))[:12] + ".bak"
+	if err := publishSession(backup, raw); err != nil {
+		old, e := os.ReadFile(backup)
+		if !os.IsExist(err) || e != nil || !bytes.Equal(old, raw) {
+			return errTraeHooks
 		}
 	}
-	return *enable, nil
+	if check, e := os.ReadFile(path); e != nil || !bytes.Equal(check, raw) {
+		return errTraeHooks
+	}
+	return writeAtomic(path, next)
 }
 
 func ensureTraeDirectory(dir string) error {

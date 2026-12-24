@@ -39,6 +39,7 @@
 </p>
 
 <p align="center">
+  桌面端基于<a href="https://github.com/vivaui/viva"><strong>Viva</strong></a>构建<br>
   <sub>高清原图 &nbsp; <a href="docs/images/handoff-zh.png">会话迁移</a> · <a href="docs/images/source-zh.png">原文定位</a> · <a href="docs/images/web-import-zh.png">网页续聊</a> · <a href="docs/images/project-zh.png">项目接力</a> · <a href="docs/images/memory-zh.png">长期记忆</a></sub>
 </p>
 
@@ -255,7 +256,7 @@ Codex、Claude Code、Gemini CLI、Cursor、OpenCode、DeepSeek Harness、Hermes
 
 ## 技术实现
 
-我希望记忆坞能一直开着，想查一句话时随手就能查。桌面端用Go和Viva，Mac版ZIP为6.68 MiB，Windows安装包为7.85 MiB。全文检索在本机运行，不用先下载模型。
+我希望记忆坞能一直开着，想查一句话时随手就能查。我用Go和[Viva](https://github.com/vivaui/viva)构建了桌面端。Mac版ZIP为6.68 MiB，Windows安装包为7.85 MiB。全文检索在本机运行，不用先下载模型。
 
 **内存占用。** 在一台Mac上测试v0.0.13时，本地归档中有252段对话、11,852条消息和206条附件记录。用系统进程接口采样21次，物理内存占用的中位数约为111 MiB。这个数字只反映当时的负载。
 

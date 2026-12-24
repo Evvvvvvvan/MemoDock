@@ -42,7 +42,7 @@ func traeCommand(exe string) string {
 func traeHookConfig(exe string, enable *bool) (bool, error) {
 	configMu.Lock()
 	defer configMu.Unlock()
-	path, _, err := traePaths()
+	path, dir, err := traePaths()
 	if err != nil {
 		return false, err
 	}
@@ -60,9 +60,11 @@ func traeHookConfig(exe string, enable *bool) (bool, error) {
 			return false, err
 		}
 		config = nil
-		decoder := json.NewDecoder(bytes.NewReader(raw))
+		// Windows 编辑器可能保留 UTF-8 签名，备份和并发检查仍使用原始字节。
+		body := bytes.TrimPrefix(raw, []byte("\ufeff"))
+		decoder := json.NewDecoder(bytes.NewReader(body))
 		decoder.UseNumber()
-		if !json.Valid(raw) || decoder.Decode(&config) != nil || config == nil {
+		if !json.Valid(body) || decoder.Decode(&config) != nil || config == nil {
 			return false, errTraeHooks
 		}
 	} else if !os.IsNotExist(e) {
@@ -114,11 +116,14 @@ func traeHookConfig(exe string, enable *bool) (bool, error) {
 			delete(hooks, event)
 		}
 	}
+	// 首次启用时由桌面端准备目录，沙箱中的命令只需要该目录本身的写权限。
+	if enable != nil && *enable {
+		if err := ensureTraeDirectory(dir); err != nil {
+			return false, err
+		}
+	}
 	if enable == nil || !changed {
 		return active == len(traeEvents), nil
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return false, err
 	}
 	if _, ok := config["version"]; !ok {
 		config["version"] = 1
@@ -153,6 +158,20 @@ func traeHookConfig(exe string, enable *bool) (bool, error) {
 	return *enable, nil
 }
 
+func ensureTraeDirectory(dir string) error {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	st, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !st.IsDir() {
+		return errors.New("Trae CN 收录目录不是普通目录")
+	}
+	return nil
+}
+
 type traeEvent struct {
 	Session string `json:"session_id"`
 	Event   string `json:"hook_event_name"`
@@ -165,7 +184,7 @@ type traeEvent struct {
 func CaptureTrae(exe string, input io.Reader) error {
 	var event traeEvent
 	raw, err := io.ReadAll(io.LimitReader(input, 8<<20+1))
-	if err != nil || len(raw) > 8<<20 || json.Unmarshal(raw, &event) != nil || strings.TrimSpace(event.Session) == "" {
+	if err != nil || len(raw) > 8<<20 || json.Unmarshal(bytes.TrimPrefix(raw, []byte("\ufeff")), &event) != nil || strings.TrimSpace(event.Session) == "" {
 		return errors.New("无效的 Trae CN 事件")
 	}
 	var role, text string
@@ -188,12 +207,8 @@ func CaptureTrae(exe string, input io.Reader) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if err := ensureTraeDirectory(dir); err != nil {
 		return err
-	}
-	st, err := os.Lstat(dir)
-	if err != nil || !st.IsDir() {
-		return errTraeHooks
 	}
 	path := filepath.Join(dir, hash(event.Session)+".jsonl")
 	file, e := filelock.Open(path)
@@ -201,7 +216,7 @@ func CaptureTrae(exe string, input io.Reader) error {
 		return e
 	}
 	defer file.Close()
-	st, err = os.Lstat(path)
+	st, err := os.Lstat(path)
 	if err != nil || !st.Mode().IsRegular() {
 		return errTraeHooks
 	}

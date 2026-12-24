@@ -134,7 +134,9 @@ Grok Bot支持两种结构。一种用 `id`、`title`、`messages[{role,content}
 ### Trae CN
 
 - **旧对话**　在Trae CN中导出Markdown，再到「导入到记忆坞 → Trae CN导出文件…」打开。检查角色和正文再确认。无法区分角色时，整篇保留为一条原文。直接把Markdown拖进通用导入区会存成文档。
-- **新对话**　「本地同步 → Trae CN → 开启新对话收录」默认关闭。确认后，记忆坞先备份已有的 `~/.trae-cn/hooks.json`，再登记[两个本机钩子](https://docs.trae.cn/ide_hook-configuration-reference)。Windows的用户目录是 `%USERPROFILE%`。请在Trae CN里确认启用。钩子对当前用户的所有项目生效，提问与最终回复会以明文写入上表目录，记忆坞退出后仍会收录。暂停同步只暂停入库。要停写，请点「关闭新对话收录」。关闭不会删除已保存的记录。
+- **新对话**　「本地同步 → Trae CN → 开启新对话收录」默认关闭。确认后，记忆坞先备份已有的 `~/.trae-cn/hooks.json`，再登记[两个本机钩子](https://docs.trae.cn/ide_hook-configuration-reference)。Windows的用户目录是 `%USERPROFILE%`。到Trae CN的「设置 → Hooks → 全局」打开「已配置的 Hooks」。钩子对当前用户的所有项目生效，提问与最终回复会以明文写入上表目录，记忆坞退出后仍会收录。暂停同步只暂停入库。要停写，请点「关闭新对话收录」。关闭不会删除已保存的记录。
+- **Agent问答后仍显示「待写入」**　记忆坞已登记命令，收录目录里还没有文件。在Trae CN的[Hooks运行日志](https://docs.trae.cn/ide_automate-actions-with-hooks?lang=zh)中查看 `UserPromptSubmit`（提问）和 `Stop`（最终回复）。没有事件时先检查全局开关和命令路径。若看到 `File permission denied`，即使旧版退出码是0也可能没有写入。请勿公开完整日志，其中可能含有原文。
+- **目录被拒写时**　保留沙箱运行。按Trae CN的[全局权限配置](https://docs.trae.cn/ide_custom-global-permission-configuration-reference?lang=zh)，只需为 `~/.trae-cn/memodock` 提供读写权限。同一沙箱内的其他命令也能读写此目录。确认可以接受后，在「设置 → 权限审批 → 全局权限配置」的 `resourceAuthorization.filesystem.readWrite` 列表里添加该目录，保留其他规则。若已有只读限制，请先核实用途。新建一轮无敏感内容的问答，等回复结束后，在记忆坞点「同步」。拒写期间的对话需手动导入。
 - **带回Trae CN**　选择「导入会话 → 本地Agent → Trae CN」，核对内容后点「复制并打开Trae CN」。在目标窗口自行粘贴、确认并发送。记忆坞不读写受保护的历史库。
 
 ![Trae CN的桌面草稿入口](images/trae-draft-zh.png)

@@ -49,7 +49,9 @@ func main() {
 		if err == nil {
 			err = backend.CaptureTrae(exe, os.Stdin)
 		}
-		if err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			fmt.Fprintln(os.Stderr, "MemoDock 收录被拒，请检查 ~/.trae-cn/memodock 的沙箱写入权限。Permission denied. Check sandbox write access to ~/.trae-cn/memodock.")
+		} else if err != nil {
 			fmt.Fprintln(os.Stderr, "MemoDock could not archive the local Trae event.")
 		}
 		return

@@ -28,12 +28,18 @@ func TestTraeCapture(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("检查状态不应产生配置")
 	}
-	original := []byte(`{"version":1,"seq":9223372036854775807,"hooks":{"Stop":[{"matcher":"Atlas","hooks":[{"type":"command","command":"existing"}]}]}}`)
+	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+		t.Fatal("检查状态不应创建收录目录")
+	}
+	original := []byte("\ufeff" + `{"version":1,"seq":9223372036854775807,"hooks":{"Stop":[{"matcher":"Atlas","hooks":[{"type":"command","command":"existing"}]}]}}`)
 	writeCollectFixture(t, path, original, 10)
 	for range 2 {
 		if active, err := traeHookConfig(s.exe, &on); err != nil || !active {
 			t.Fatal("未能启用", err)
 		}
+	}
+	if st, err := os.Lstat(dir); err != nil || !st.IsDir() {
+		t.Fatal("启用后应有独立的收录目录", err)
 	}
 	data, err := os.ReadFile(path)
 	var config M
@@ -125,6 +131,17 @@ func TestTraePackagedHook(t *testing.T) {
 		t.Skip("需要已打包的桌面程序")
 	}
 	s, _, home := nativeFixture(t)
+	if runtime.GOOS == "windows" {
+		// 用带空格和括号的安装路径执行生成的 PowerShell 命令。
+		installed := filepath.Join(home, "Program Files (x86)", "MemoDock", "MemoDock.exe")
+		if err := os.MkdirAll(filepath.Dir(installed), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := copyUpgradeFile(exe, installed, ""); err != nil {
+			t.Fatal(err)
+		}
+		exe = installed
+	}
 	s.exe = exe
 	data := filepath.Join(home, "desktop")
 	t.Setenv("MEMODOCK_DATA_DIR", data)
@@ -151,9 +168,38 @@ func TestTraePackagedHook(t *testing.T) {
 			cmd = exec.CommandContext(t.Context(), "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command)
 		}
 		cmd.Dir = home
-		cmd.Stdin = strings.NewReader(jsonText(M{"session_id": "Atlas", "hook_event_name": name, "cwd": home, "prompt": "离线地图", "last_assistant_message": "保存瓦片"}))
+		event := jsonText(M{"session_id": "Atlas", "hook_event_name": name, "cwd": home, "prompt": "离线地图", "last_assistant_message": "保存瓦片"})
+		if name == "Stop" {
+			event = "\ufeff" + event
+		}
+		cmd.Stdin = strings.NewReader(event)
 		if out, err := cmd.CombinedOutput(); err != nil || len(out) > 0 {
 			t.Fatalf("本机命令异常 %v, 输出长度 %d", err, len(out))
+		}
+		if name == "UserPromptSubmit" {
+			t.Run("ReadOnly", func(t *testing.T) {
+				path := filepath.Join(dir, hash("Atlas")+".jsonl")
+				if err := os.Chmod(path, 0400); err != nil {
+					t.Fatal(err)
+				}
+				defer func() {
+					if err := os.Chmod(path, 0600); err != nil {
+						t.Error(err)
+					}
+				}()
+				blocked := exec.CommandContext(t.Context(), exe, TraeHookFlag)
+				var diagnostic bytes.Buffer
+				blocked.Stderr = &diagnostic
+				blocked.Stdin = strings.NewReader(event)
+				out, err := blocked.Output()
+				if err != nil || len(out) > 0 {
+					t.Fatal("收录失败不应向智能体发送提示或指令", err)
+				}
+				if !strings.Contains(diagnostic.String(), "Permission denied") || strings.Contains(diagnostic.String(), "Atlas") ||
+					strings.Contains(diagnostic.String(), "离线地图") || strings.Contains(diagnostic.String(), home) {
+					t.Fatal("授权提示缺失或含有会话、正文、个人路径")
+				}
+			})
 		}
 		if name == "Stop" {
 			if _, err := s.invoke(t.Context(), "traeCapture", []any{false}, nil); err != nil {
@@ -168,6 +214,17 @@ func TestTraePackagedHook(t *testing.T) {
 	}
 	if _, err := os.Stat(data); !os.IsNotExist(err) {
 		t.Fatal("钩子不应启动桌面服务")
+	}
+	for _, want := range []int{1, 0} {
+		report, err := s.Sync("trae_cn", s.Config())
+		if err != nil || report["totalSynced"] != want {
+			t.Fatal("打包程序产生的问答无法同步或重复入库", err, report)
+		}
+	}
+	detail, err := s.Conversation(StableID("trae_cn", hash("Atlas")))
+	rows := maps(detail["messages"])
+	if err != nil || len(rows) != 2 || rows[0]["role"] != "user" || rows[1]["role"] != "assistant" || detail["workspaceCwd"] != home {
+		t.Fatal("同步后的角色、条数或项目目录不符", err)
 	}
 }
 

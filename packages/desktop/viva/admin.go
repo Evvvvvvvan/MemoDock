@@ -395,13 +395,16 @@ var sourceNotes = map[string]string{
 
 func (m *model) traeControls(busy bool) {
 	s := &m.adminState.sources
-	adminHint(tr("Trae CN 的历史库受保护。旧对话请从 Trae CN 导出 Markdown。开启收录后，新提问和最终回复会保存到上述本机目录。"))
+	adminHint(tr("旧对话请从 Trae CN 导出 Markdown。记忆坞只读取上面的收录目录，不读取受保护的历史库。"))
 	if s.traeProblem != "" {
 		adminHint(s.traeProblem)
+	} else if s.traeOn {
+		adminHint(tr("已登记两条命令。请在 Trae CN → 设置 → Hooks → 全局打开「已配置的 Hooks」，新建一轮问答后点「同步」。若仍无记录，请查看 Hooks → 运行日志。"))
+		adminHint(tr("若日志提示拒绝写入，请在「权限审批 → 全局权限配置」中仅允许沙箱读写上面的收录目录。沙箱里的其他命令也能读写这个目录。"))
 	}
 	adminLine(func() {
 		label := tr("开启新对话收录")
-		detail := tr("将为当前用户的所有项目添加两个本机命令，并备份已有 hooks.json。收录持续到手动关闭，暂停同步只暂停归档。请在 Trae CN 中确认启用。")
+		detail := tr("将备份已有 hooks.json，并为当前用户的所有项目登记两条命令。在 Trae CN 启用后，新提问和最终回复将以明文保存在本机。暂停同步或退出记忆坞不会停止收录。")
 		if s.traeOn {
 			label = tr("关闭新对话收录")
 			detail = tr("仅移除当前 MemoDock 的收录命令。之前保存的对话和其他钩子会保留。")
@@ -417,7 +420,7 @@ func (m *model) traeControls(busy bool) {
 						return
 					}
 					if next {
-						m.notice(tr("已配置。请在 Trae CN 的钩子设置中确认启用。"))
+						m.notice(tr("已登记命令。请在 Trae CN → 设置 → Hooks → 全局确认启用。"))
 					} else {
 						m.notice(tr("已关闭 Trae CN 新对话收录"))
 					}
@@ -605,7 +608,9 @@ func (m *model) sourceRow(source *adminAgent, busy bool) {
 			state := tr("未检测到")
 			if source.Exists {
 				state = fmt.Sprintf(tr("%d 个"), source.DetectedFiles)
-				if source.DetectedFiles == 0 && (id == "trae_cn" || id == "pi" || id == "omp") {
+				if source.DetectedFiles == 0 && id == "trae_cn" && s.traeOn && s.traeProblem == "" {
+					state = tr("待写入")
+				} else if source.DetectedFiles == 0 && (id == "trae_cn" || id == "pi" || id == "omp") {
 					state = tr("已检测")
 				}
 			}

@@ -39,6 +39,7 @@ I built **MemoDock** to keep my chats on my computer. I can [take a few messages
 </p>
 
 <p align="center">
+  Desktop app built with <a href="https://github.com/vivaui/viva"><strong>Viva</strong></a><br>
   <sub>Full size &nbsp; <a href="docs/images/handoff-en.png">Transfer</a> · <a href="docs/images/source-en.png">Source</a> · <a href="docs/images/web-import-en.png">Web drafts</a> · <a href="docs/images/project-en.png">Handoff</a> · <a href="docs/images/memory-en.png">Memory</a></sub>
 </p>
 
@@ -251,7 +252,7 @@ The original archive connection offers [10 tools](docs/mcp.md#tools). Select a c
 
 ## Under the hood
 
-I wanted to leave MemoDock running while I worked and look things up as I went. The Go and Viva desktop app comes in a 6.68 MiB ZIP for Mac or a 7.85 MiB installer for Windows. Full-text search runs locally without a model download.
+I wanted to leave MemoDock running while I worked and look things up as I went. I built the desktop app in Go with [Viva](https://github.com/vivaui/viva). The Mac ZIP is 6.68 MiB and the Windows installer is 7.85 MiB. Full-text search runs locally without a model download.
 
 **Memory use on one Mac.** The v0.0.13 archive held 252 conversations, 11,852 messages and 206 attachment records. Over 21 readings from the OS process API, the median physical memory footprint was about 111 MiB for that workload.
 

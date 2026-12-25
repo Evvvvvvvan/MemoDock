@@ -26,6 +26,7 @@ I built **MemoDock** to keep my chats on my computer. I can [take a few messages
 </p>
 
 <p align="center">
+  <a href="https://www.memodockai.com/">Website (Chinese)</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="#supported-platforms">Platforms</a> ·

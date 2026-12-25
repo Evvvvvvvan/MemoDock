@@ -1,0 +1,255 @@
+{
+  "conversations": [
+    {
+      "externalId": "memory-zh-0",
+      "platform": "chatgpt",
+      "title": "两个办法，先试哪一个",
+      "createdAt": "2026-12-25T07:30:00Z",
+      "updatedAt": "2026-12-25T07:40:00Z",
+      "messages": [
+        {
+          "externalId": "memory-zh-0-0",
+          "role": "user",
+          "content": "我开了好多AI窗口，每个都聊了一半。今天只想把一件事做完。先从哪儿开始？",
+          "createdAt": "2026-12-25T07:30:00Z"
+        },
+        {
+          "externalId": "memory-zh-0-1",
+          "role": "assistant",
+          "content": "有两个办法。\n\n**第一种**　先按主题把旧对话整理好，再决定接着做哪件事。\n\n**第二种**　挑一件最想做完的事，只找跟它有关的几句话。",
+          "createdAt": "2026-12-25T07:32:00Z"
+        },
+        {
+          "externalId": "memory-zh-0-2",
+          "role": "user",
+          "content": "第一种我试过。光整理就花了一晚上，最后什么都没做。",
+          "createdAt": "2026-12-25T07:34:00Z"
+        },
+        {
+          "externalId": "memory-zh-0-3",
+          "role": "assistant",
+          "content": "那就从第二种开始。你还记得上次停在哪儿吗？",
+          "createdAt": "2026-12-25T07:36:00Z"
+        },
+        {
+          "externalId": "memory-zh-0-4",
+          "role": "user",
+          "content": "我记得已经选好了方向，后来又冒出几个想法。现在分不清哪些定了，哪些只是随口一提。",
+          "createdAt": "2026-12-25T07:38:00Z"
+        },
+        {
+          "externalId": "memory-zh-0-5",
+          "role": "assistant",
+          "content": "第一步，先找你当时说“就用这版”的那句话。往前看一条，确认选的是哪版。后面提到的想法，等你决定要用再加。",
+          "createdAt": "2026-12-25T07:40:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memory-zh-1",
+      "platform": "claude",
+      "title": "回答能不能再短一点",
+      "createdAt": "2026-12-25T05:30:00Z",
+      "updatedAt": "2026-12-25T05:36:00Z",
+      "messages": [
+        {
+          "externalId": "memory-zh-1-0",
+          "role": "user",
+          "content": "以后我问一个问题，先把答案告诉我。想知道为什么，我会再问。",
+          "createdAt": "2026-12-25T05:30:00Z"
+        },
+        {
+          "externalId": "memory-zh-1-1",
+          "role": "assistant",
+          "content": "好。你问哪件事，我就先答哪件事。",
+          "createdAt": "2026-12-25T05:32:00Z"
+        },
+        {
+          "externalId": "memory-zh-1-2",
+          "role": "user",
+          "content": "要是你没把握，就直说哪儿不确定，别替我猜。",
+          "createdAt": "2026-12-25T05:34:00Z"
+        },
+        {
+          "externalId": "memory-zh-1-3",
+          "role": "assistant",
+          "content": "好。缺什么信息，我会直接问你。",
+          "createdAt": "2026-12-25T05:36:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memory-zh-2",
+      "platform": "gemini",
+      "title": "改完还得像我自己写的",
+      "createdAt": "2026-12-25T01:30:00Z",
+      "updatedAt": "2026-12-25T01:32:00Z",
+      "messages": [
+        {
+          "externalId": "memory-zh-2-0",
+          "role": "user",
+          "content": "帮我改文字的时候，尽量留着我原来的语气。有句话说得通，就不用为了显得正式再换个词。",
+          "createdAt": "2026-12-25T01:30:00Z"
+        },
+        {
+          "externalId": "memory-zh-2-1",
+          "role": "assistant",
+          "content": "明白。我会改读起来别扭的地方，其他的保留。",
+          "createdAt": "2026-12-25T01:32:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memory-zh-3",
+      "platform": "deepseek",
+      "title": "一次只改我提到的地方",
+      "createdAt": "2026-12-24T06:30:00Z",
+      "updatedAt": "2026-12-24T06:32:00Z",
+      "messages": [
+        {
+          "externalId": "memory-zh-3-0",
+          "role": "user",
+          "content": "我说改一句，就只动那一句。其他地方你觉得有问题，先告诉我。",
+          "createdAt": "2026-12-24T06:30:00Z"
+        },
+        {
+          "externalId": "memory-zh-3-1",
+          "role": "assistant",
+          "content": "好，其他地方先不动。",
+          "createdAt": "2026-12-24T06:32:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memory-zh-4",
+      "platform": "claude",
+      "title": "那句开头我想留着",
+      "createdAt": "2026-12-22T23:30:00Z",
+      "updatedAt": "2026-12-22T23:36:00Z",
+      "messages": [
+        {
+          "externalId": "memory-zh-4-0",
+          "role": "user",
+          "content": "前几天我们改过一句开头，我只记得里面有“第一步”。我把当时的草稿放这儿了。",
+          "createdAt": "2026-12-22T23:30:00Z",
+          "attachments": [
+            {
+              "filename": "开头草稿.txt",
+              "mimeType": "text/plain",
+              "dataUrl": "data:text/plain;base64,5oiR5LiA55u05Lul5Li677yM56ys5LiA5q2l5b6X5YWI5oOz5riF5qWa44CC5ZCO5p2l57+75LqG57+76K6w5b2V77yM5omN5Y+R546w5oiR5pep5bCx5byA5aeL5LqG44CC"
+            }
+          ]
+        },
+        {
+          "externalId": "memory-zh-4-1",
+          "role": "assistant",
+          "content": "你写的是这句。\n\n“我一直以为，第一步得先想清楚。后来翻了翻记录，才发现我早就开始了。”",
+          "createdAt": "2026-12-22T23:32:00Z"
+        },
+        {
+          "externalId": "memory-zh-4-2",
+          "role": "user",
+          "content": "就用这版。“早就开始了”这几个字留着，后面那段解释删掉。",
+          "createdAt": "2026-12-22T23:34:00Z"
+        },
+        {
+          "externalId": "memory-zh-4-3",
+          "role": "assistant",
+          "content": "我一直以为，第一步得先想清楚。后来翻了翻记录，才发现我早就开始了。",
+          "createdAt": "2026-12-22T23:36:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memory-zh-5",
+      "platform": "gemini",
+      "title": "下次从哪里继续",
+      "createdAt": "2026-12-23T23:30:00Z",
+      "updatedAt": "2026-12-23T23:32:00Z",
+      "messages": [
+        {
+          "externalId": "memory-zh-5-0",
+          "role": "user",
+          "content": "每次隔几天再打开，第一步都是重新读一遍之前的聊天。能不能少看点？",
+          "createdAt": "2026-12-23T23:30:00Z"
+        },
+        {
+          "externalId": "memory-zh-5-1",
+          "role": "assistant",
+          "content": "先找最后一次做决定的地方，再往后看还有哪件事没做完。",
+          "createdAt": "2026-12-23T23:32:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memory-zh-6",
+      "platform": "chatgpt",
+      "title": "解释得多细才合适",
+      "createdAt": "2026-12-17T19:30:00Z",
+      "updatedAt": "2026-12-17T19:32:00Z",
+      "messages": [
+        {
+          "externalId": "memory-zh-6-0",
+          "role": "user",
+          "content": "我刚接触这个，先把每一步为什么这么做都解释一下。",
+          "createdAt": "2026-12-17T19:30:00Z"
+        },
+        {
+          "externalId": "memory-zh-6-1",
+          "role": "assistant",
+          "content": "好，我会把原因和做法放在一起。",
+          "createdAt": "2026-12-17T19:32:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memory-zh-7",
+      "platform": "codex",
+      "title": "这一版改过什么",
+      "createdAt": "2026-12-24T03:30:00Z",
+      "updatedAt": "2026-12-24T03:32:00Z",
+      "messages": [
+        {
+          "externalId": "memory-zh-7-0",
+          "role": "user",
+          "content": "把上次和这次的区别列出来。我想先看差异，别直接覆盖。",
+          "createdAt": "2026-12-24T03:30:00Z",
+          "attachments": [
+            {
+              "filename": "修改记录.txt",
+              "mimeType": "text/plain",
+              "dataUrl": "data:text/plain;base64,5oqK5LiK5qyh5ZKM6L+Z5qyh55qE5Yy65Yir5YiX5Ye65p2l44CC5oiR5oOz5YWI55yL5beu5byC77yM5Yir55u05o6l6KaG55uW44CC"
+            }
+          ]
+        },
+        {
+          "externalId": "memory-zh-7-1",
+          "role": "assistant",
+          "content": "我先列出差异，等你确认后再动原文件。",
+          "createdAt": "2026-12-24T03:32:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memory-zh-8",
+      "platform": "kimi",
+      "title": "想法太多，先做什么",
+      "createdAt": "2026-12-19T22:30:00Z",
+      "updatedAt": "2026-12-19T22:32:00Z",
+      "messages": [
+        {
+          "externalId": "memory-zh-8-0",
+          "role": "user",
+          "content": "记了很多想法。哪些适合现在做，哪些先放一放？",
+          "createdAt": "2026-12-19T22:30:00Z"
+        },
+        {
+          "externalId": "memory-zh-8-1",
+          "role": "assistant",
+          "content": "先看哪一件已经有了第一步。你不用同时开始所有事。",
+          "createdAt": "2026-12-19T22:32:00Z"
+        }
+      ]
+    }
+  ]
+}

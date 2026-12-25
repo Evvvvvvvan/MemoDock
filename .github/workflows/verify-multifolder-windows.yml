@@ -1,0 +1,87 @@
+name: Windows project integration checks
+on:
+  push:
+    branches: [codex/multifolder-agy-check-20261225]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: packages/desktop/viva/go.mod
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Build the Windows executable using the repository SQLite pin
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sql = Join-Path $env:RUNNER_TEMP 'sqlite'
+          New-Item -ItemType Directory -Path $sql | Out-Null
+          @'
+          import hashlib, io, runpy, sys, urllib.request, zipfile
+          from pathlib import Path
+          source = runpy.run_path('packages/desktop/build-windows.py')
+          with urllib.request.urlopen(source['SQLITE_URL'], timeout=90) as r:
+              data = r.read()
+          if hashlib.sha3_256(data).hexdigest() != source['SQLITE_SHA3']:
+              raise SystemExit('SQLite digest mismatch')
+          with zipfile.ZipFile(io.BytesIO(data)) as z:
+              for name in ('sqlite3.c', 'sqlite3.h'):
+                  (Path(sys.argv[1]) / name).write_bytes(z.read(source['SQLITE'] + '/' + name))
+          '@ | python -B - $sql
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          gcc --version
+          gcc -Os -DSQLITE_ENABLE_FTS5 -DSQLITE_OMIT_LOAD_EXTENSION -c "$sql\sqlite3.c" -o "$sql\sqlite3.o"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ar rcs "$sql\libsqlite3.a" "$sql\sqlite3.o"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:CGO_ENABLED = '1'
+          $env:CC = 'gcc'
+          $env:CGO_CFLAGS = "-Os -I$sql"
+          $env:CGO_LDFLAGS = "-L$sql"
+          foreach ($key in 'CGO_ENABLED','CC','CGO_CFLAGS','CGO_LDFLAGS') {
+            "$key=$([Environment]::GetEnvironmentVariable($key))" >> $env:GITHUB_ENV
+          }
+          $app = Join-Path $env:RUNNER_TEMP 'Project test (x64)\MemoDock.exe'
+          New-Item -ItemType Directory -Path (Split-Path $app) | Out-Null
+          $version = (Get-Content packages/desktop/package.json -Raw | ConvertFrom-Json).version
+          Set-Location packages/desktop/viva
+          go build -mod=readonly -trimpath -buildvcs=false -ldflags "-H=windowsgui -X memodock/desktop/backend.version=$version" -o $app .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "MEMODOCK_TEST_APP=$app" >> $env:GITHUB_ENV
+          "MEMODOCK_PROJECT_BIN=$app" >> $env:GITHUB_ENV
+      - name: Run Windows folder scope, workspace index and native SessionStart
+        working-directory: packages/desktop/viva
+        shell: pwsh
+        run: |
+          $cases = @('TestWindowsMultiFolder', 'TestProjectContext', 'TestProjectPermission', 'TestProjectCLI', 'TestProjectContextPanel')
+          $pattern = '^(' + ($cases -join '|') + ')$'
+          $lines = go test -mod=readonly -count=1 -run $pattern -v -timeout 150s ./backend . 2>&1
+          $code = $LASTEXITCODE
+          $lines
+          if ($code) { exit $code }
+          foreach ($case in ($cases + @('TestWindowsMultiFolder/ProjectFolders', 'TestWindowsMultiFolder/AntigravityFolders', 'TestWindowsMultiFolder/AntigravityStart'))) {
+            if (!($lines -match "^\s*--- PASS: $case ")) { throw "Missing folder check $case" }
+          }
+      - name: Check project Stdio clients, relay and source inventory on Windows
+        if: always() && !cancelled() && env.MEMODOCK_PROJECT_BIN != ''
+        shell: pwsh
+        run: |
+          npm ci --ignore-scripts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run build:core
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node node_modules/typescript/bin/tsc -p packages/mcp
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test tests/project-sdk.test.mjs tests/relay.test.mjs tests/source-reliability.test.mjs

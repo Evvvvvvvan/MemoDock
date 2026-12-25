@@ -143,6 +143,7 @@ func collectMessage(id, role, body, thought, ts string) M {
 }
 
 type collectChat struct {
+	folders                                         []string
 	agent, path, id, model, cwd, title, first, last string
 	archive                                         string
 	messages                                        []M
@@ -250,7 +251,7 @@ func (c *collectChat) record(st fs.FileInfo, mtime float64) M {
 		title = workBuddyTitle(c.title, c.messages)
 	}
 	fallback := platformName(c.agent) + " " + c.id[:min(8, len(c.id))]
-	return M{"platform": c.agent, "externalId": c.id, "title": collectTitle(title, fallback), "workspaceCwd": c.cwd, "model": c.model,
+	return M{"workspaceFolders": c.folders, "platform": c.agent, "externalId": c.id, "title": collectTitle(title, fallback), "workspaceCwd": c.cwd, "model": c.model,
 		"createdAt": pickText(c.first, collectBirth(st)), "updatedAt": pickText(c.last, iso(st.ModTime())),
 		"sourcePath": c.path, "sourceMtimeMs": mtime, "sourceArchive": pickText(c.archive, "unknown"), "sourceKind": "agent_collector", "parseHadBadLines": c.bad, "messages": c.messages}
 }
@@ -306,7 +307,8 @@ func (c *collectChat) parse(data []byte) error {
 }
 
 func (c *collectChat) antigravity(data []byte) error {
-	c.id = filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(c.path))))
+	c.id = filepath.Base(agConversationDir(c.path))
+	c.folders = nil
 	mediaLog := c.path
 	fullPath := filepath.Join(filepath.Dir(c.path), "transcript_full.jsonl")
 	byStep := map[string]M{}
@@ -361,18 +363,7 @@ func (c *collectChat) antigravity(data []byte) error {
 		switch row["type"] {
 		case "SYSTEM_MESSAGE":
 			// 仅接受系统明确标记的项目目录，用户引用或模型回复中的路径不能用于归属。
-			if c.cwd != "" {
-				return
-			}
-			if row["source"] == "SYSTEM_SDK" {
-				if m := collectRoot.FindStringSubmatch(raw); m != nil {
-					c.cwd = m[1]
-					return
-				}
-			}
-			if m := collectWorkspace.FindStringSubmatch(raw); m != nil {
-				c.cwd = pickText(m[1], m[2])
-			}
+			c.workspaceMessage(row, raw)
 		case "USER_INPUT":
 			if row["source"] != "USER_EXPLICIT" {
 				return
@@ -406,6 +397,7 @@ func (c *collectChat) antigravity(data []byte) error {
 			}
 		}
 	})
+	c.setWorkspaces(c.folders)
 	if c.firstUser() == "" {
 		c.messages = nil
 		if c.bad {

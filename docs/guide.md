@@ -14,19 +14,19 @@
 
 Open the [latest release](https://github.com/Evvvvvvvan/MemoDock/releases/latest) and choose one file for your system. You don’t need a GitHub account. The table on a development branch can list an upcoming version before the files are available.
 
-**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.22 once. For future releases, [update from settings](#update-memodock).
+**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.23 once. For future releases, [update from settings](#update-memodock).
 
 | System | Run without an installer | Other downloads |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-macos-arm64.dmg) |
-| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-windows-x64.zip) |
+| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.23/MemoDock-0.0.23-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.23/MemoDock-0.0.23-macos-arm64.dmg) |
+| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.23/MemoDock-0.0.23-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.23/MemoDock-0.0.23-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.23/MemoDock-0.0.23-windows-x64.zip) |
 
 Skip GitHub’s **Source code** archives. They contain source files for developers.
 
-**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
+**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.23/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
 
-- macOS Terminal — `shasum -a 256 MemoDock-0.0.22-macos-arm64.zip`
-- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.22-windows-x64.exe).Hash`
+- macOS Terminal — `shasum -a 256 MemoDock-0.0.23-macos-arm64.zip`
+- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.23-windows-x64.exe).Hash`
 
 The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch, even if the checksum matches. Leave its protections enabled.
 
@@ -40,7 +40,7 @@ If macOS only warns that it cannot verify the developer, check the source and SH
 
 On first launch MemoDock reads supported local histories automatically. To try the sample without collecting personal chats, use a separate OS account with no personal histories. Changing the archive location alone still leaves the source folders in scope.
 
-Check **Settings &amp; data → General** for `0.0.22` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
+Check **Settings &amp; data → General** for `0.0.23` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
 
 The app follows your system language. Select English or Simplified Chinese and restart MemoDock to override it. If the executable moved, check the path in any [Stdio client configuration](mcp.md).
 
@@ -163,7 +163,7 @@ The conversation JSON in one ZIP can total up to 4 GiB uncompressed. Each chat, 
 
 **Several Gemini chats have the same title?** Update the desktop to 0.0.21 or later first, then update the extension to 1.2.7 or later. Refresh any open Gemini tabs. Open each affected chat, wait for its title and messages to load, then sync. The extension matches the current chat link. MemoDock corrects an old name only when it matches the last title the extension successfully synced. Desktop renames stay in place. If you changed browsers or cleared the extension cache, you can rename the chat manually on the desktop.
 
-Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
+Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.23/MemoDock-0.0.23-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
 
 To build the extension from source instead, run the following commands from the repository root with Node.js 24.
 
@@ -364,6 +364,8 @@ These options affect only the draft. If you switch back to **Import chat**, the 
 5. Review a memory suggestion against its source. You can review up to 40 distinct user requirements at once. Agent proposals have their own queue. Confirm or ignore nonconflicting items together and review conflicts separately. Forgetting a summary leaves the conversation intact.
 
 The memory overview shows sources, seven days of activity, confirmed rules, facts and procedures. Preview and save a procedure as a local skill file. MemoDock does not install or execute it. Project retrieval uses keywords by default. An optional [local embedding model](local-memory-search.md) can rank matches for a specific project. The setup and evaluation notes are in Chinese.
+
+In MemoDock 0.0.23 and later, use **Context → Folders** to link multiple folders. Both frontend and backend folders can then search the same project. For setup and automatic context in new Antigravity sessions, see [Multiple folders and Antigravity](project-context.md#multiple-folders-and-antigravity).
 
 ### Start with the project in view
 

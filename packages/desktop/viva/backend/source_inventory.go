@@ -18,10 +18,11 @@ type sourceEntry struct{ state, reason string }
 type sourceEntries map[string]sourceEntry
 
 type sourceScan struct {
-	agent     string
-	rescan    bool
-	old, next map[string]sourceEntries
-	archive   map[string]string
+	agent      string
+	workspaces map[string][]string
+	rescan     bool
+	old, next  map[string]sourceEntries
+	archive    map[string]string
 }
 
 func archiveFlag(v any) string {

@@ -25,15 +25,21 @@ func (r *Memory) setContext(ctx context.Context, project, action, id string, ena
 		return errContextProject
 	}
 	return r.store.Transaction(func(tx *Store) error {
+		folders, err := loadProjectFolders(tx)
+		if err != nil {
+			return err
+		}
+		project = folders.root(project)
 		switch action {
 		case "automatic":
-			return tx.Exec("INSERT INTO project_options(project,automatic) VALUES(?,?) ON CONFLICT(project) DO UPDATE SET automatic=excluded.automatic", project, enabled)
+			return tx.Exec(`INSERT INTO project_options(project,automatic) SELECT value,? FROM json_each(?) WHERE true
+				ON CONFLICT(project) DO UPDATE SET automatic=excluded.automatic`, enabled, jsonText(folders.members(project)))
 		case "personal":
 			return tx.Exec("INSERT INTO project_options(project,personal) VALUES(?,?) ON CONFLICT(project) DO UPDATE SET personal=excluded.personal", project, enabled)
 		case "unshare":
-			return tx.Exec("DELETE FROM personal_rules WHERE project=?", project)
+			return tx.Exec("DELETE FROM personal_rules WHERE project IN (SELECT value FROM json_each(?))", jsonText(folders.members(project)))
 		case "resetHidden":
-			return tx.Exec("DELETE FROM project_hidden WHERE project=?", project)
+			return tx.Exec("DELETE FROM project_hidden WHERE project IN (SELECT value FROM json_each(?))", jsonText(folders.members(project)))
 		}
 		view, err := NewMemory(tx).projectContext(ctx, project, "", true)
 		if err != nil {
@@ -43,23 +49,27 @@ func (r *Memory) setContext(ctx context.Context, project, action, id string, ena
 		if err != nil {
 			return err
 		}
+		if item.folder == "" {
+			return errContextStale
+		}
+		origin := item.folder
 		switch action {
 		case "hide":
 			if item.Level == "confirmed" || item.Level == "personal" || item.Saved {
 				return errContextStale
 			}
-			return tx.Exec("INSERT OR IGNORE INTO project_hidden(project,item) VALUES(?,?)", project, itemKey(project, item.message, item.source))
+			return tx.Exec("INSERT OR IGNORE INTO project_hidden(project,item) VALUES(?,?)", origin, itemKey(origin, item.message, item.source))
 		case "share":
 			if item.Level != "confirmed" || item.Kind != "rule" {
 				return errContextStale
 			}
 			if !enabled {
-				return tx.Exec("DELETE FROM personal_rules WHERE project=? AND message_id=?", project, item.message)
+				return tx.Exec("DELETE FROM personal_rules WHERE project=? AND message_id=?", origin, item.message)
 			}
 			if highImpact.MatchString(item.Summary) || blockedText(item.Summary) || memoryLen(item.Summary) > 300 || strings.ContainsAny(item.Summary, "<>{}") {
 				return errors.New("请只选择简短、无敏感信息的个人偏好")
 			}
-			return tx.Exec("INSERT INTO personal_rules(project,message_id,approved_hash) VALUES(?,?,?) ON CONFLICT(project,message_id) DO UPDATE SET approved_hash=excluded.approved_hash", project, item.message, hash(item.Summary))
+			return tx.Exec("INSERT INTO personal_rules(project,message_id,approved_hash) VALUES(?,?,?) ON CONFLICT(project,message_id) DO UPDATE SET approved_hash=excluded.approved_hash", origin, item.message, hash(item.Summary))
 		case "keep":
 			if item.Level != "automatic" {
 				return errContextStale
@@ -68,7 +78,7 @@ func (r *Memory) setContext(ctx context.Context, project, action, id string, ena
 			if err != nil {
 				return err
 			}
-			if row == nil || memoryProject(row) != project || str(row["content"]) != item.source {
+			if row == nil || str(row["content"]) != item.source {
 				return errContextStale
 			}
 			_, err = writeRelay(tx, M{"type": "mark", "project": project, "ref": M{"id": item.message, "stamp": memoryStamp(row)}, "kind": item.Kind, "summary": item.Summary})
@@ -85,6 +95,10 @@ func (s *service) contextPanel(ctx context.Context, req M) (any, error) {
 	}
 	switch action {
 	case "read":
+	case "addFolder", "removeFolder":
+		if err := s.changeFolder(project, str(req["folder"]), str(req["scope"]), action == "addFolder"); err != nil {
+			return nil, err
+		}
 	case "entry":
 		// 自动项可能早于项目动态的首屏。按当前项目重新定位原文，不依赖页面缓存。
 		var row M
@@ -133,6 +147,8 @@ func (s *service) contextPanel(ctx context.Context, req M) (any, error) {
 			return nil, err
 		}
 		return s.memory.ImportContext(project, data)
+	case "antigravityHook":
+		return s.antigravityHook(project, str(req["scope"]), str(req["path"]), str(req["node"]))
 	case "config":
 		return s.projectConfig(), nil
 	case "grant", "revoke":

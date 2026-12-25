@@ -1,8 +1,8 @@
 {
   "name": "@memodock/desktop",
-  "version": "0.0.22",
+  "version": "0.0.23",
   "license": "Apache-2.0",
-  "buildNumber": 27,
+  "buildNumber": 28,
   "description": "Find an answer or attachment from any chat you’ve saved. Pick up the conversation in another AI app on Mac or Windows.",
   "author": "MemoDock",
   "type": "module",

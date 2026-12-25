@@ -45,8 +45,9 @@ func TestProjectContextPanel(t *testing.T) {
 			t.Fatal("没有请求当前项目")
 		}
 		data := backend.ProjectContext{ProjectID: backend.StableID("project", r.project), Automatic: true, Conversations: 2, Messages: 7, ReviewCount: 1, Hidden: 1,
-			Items:  []backend.ContextItem{{ID: "x", Kind: "rule", Level: "automatic", Platform: "codex", ConversationID: "c1", Summary: "Continuous scrolling"}},
-			Review: []backend.ContextItem{{ID: "y", Kind: "fact", Level: "conflict", Summary: "Offline maps"}}}
+			Folders: []string{r.project, "/another/very long folder name/service"},
+			Items:   []backend.ContextItem{{ID: "x", Kind: "rule", Level: "automatic", Platform: "codex", ConversationID: "c1", Summary: "Continuous scrolling"}},
+			Review:  []backend.ContextItem{{ID: "y", Kind: "fact", Level: "conflict", Summary: "Offline maps"}}}
 		raw, err := json.Marshal(data)
 		if err != nil {
 			t.Fatal(err)
@@ -61,6 +62,10 @@ func TestProjectContextPanel(t *testing.T) {
 		click(tr("需要核对") + " · 1")
 		if r.contextTab != "需要核对" {
 			t.Fatal("核对列表未切换")
+		}
+		click(tr("目录管理"))
+		if r.contextTab != "目录管理" || len(r.context.Folders) != 2 {
+			t.Fatal("项目目录未显示")
 		}
 		click(tr("接入Agent"))
 		if english {

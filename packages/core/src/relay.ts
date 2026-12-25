@@ -35,6 +35,20 @@ export const RELAY_SCHEMA = `
     message_id TEXT NOT NULL, stamp TEXT NOT NULL, kind TEXT NOT NULL, summary TEXT NOT NULL, created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_relay_proposals ON relay_proposals(project);
+  -- 首次识别多目录时仅复查已有反重力会话的目录，保持旧缓存与其他来源的同步状态。
+  INSERT INTO source_scan_cache(source_path,mtime_ms,status,updated_at)
+    SELECT source_path,source_mtime_ms,'recheck',synced_at FROM conversations
+    WHERE NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='conversation_folders')
+      AND platform='antigravity' AND source_path<>''
+    ON CONFLICT(source_path) DO UPDATE SET status='recheck'
+      WHERE source_scan_cache.status IN ('synced','synced-media-v1');
+  CREATE TABLE IF NOT EXISTS conversation_folders (
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    folder TEXT NOT NULL, PRIMARY KEY(conversation_id,folder)
+  );
+  CREATE TABLE IF NOT EXISTS project_folders (
+    folder TEXT PRIMARY KEY, project TEXT NOT NULL CHECK(project<>folder)
+  );
   CREATE TABLE IF NOT EXISTS project_options (
     project TEXT PRIMARY KEY, automatic INTEGER NOT NULL DEFAULT 1,
     personal INTEGER NOT NULL DEFAULT 0
@@ -113,20 +127,55 @@ function fingerprint(row: Original) {
   ])).digest('hex');
 }
 
+// 目录关系仅由桌面端确认。查询按主目录合并，写入仍使用原始目录，移出目录后标记可以继续使用。
+function projectFolders(db: DatabaseSync, list = false) {
+  const roots = new Set<string>();
+  const parents = new Map<string, string>();
+  const shared = new Map<string, string>();
+  const root = (folder: string) => parents.get(folder) || folder;
+  if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='project_folders'").get()) {
+    for (const row of db.prepare('SELECT folder,project FROM project_folders').all()) {
+      parents.set(String(row.folder), String(row.project));
+    }
+    if (list) {
+      for (const row of db.prepare('SELECT DISTINCT folder FROM conversation_folders UNION SELECT project folder FROM project_folders').all()) {
+        const folder = root(String(row.folder));
+        if (rootOf(folder) === folder && folder) roots.add(folder);
+      }
+    }
+    if (parents.size) {
+      for (const row of db.prepare('SELECT conversation_id,folder FROM conversation_folders').all()) {
+        const id = String(row.conversation_id);
+        const project = root(String(row.folder));
+        shared.set(id, shared.has(id) && shared.get(id) !== project ? '' : project);
+      }
+    }
+  }
+  const origin = (row: Record<string, unknown>) =>
+    rootOf(String(row.cwd)) || String(row.linked || shared.get(String(row.conversationId || row.id)) || '');
+  const members = (project: string) => JSON.stringify([project, ...Array.from(parents.keys()).filter(p => root(p) === project)]);
+  return { root, origin, members, roots };
+}
+
 function board(db: DatabaseSync, dbPath: string, req: RelayRequest): RelayBoard {
+  const folders = projectFolders(db, true);
+  const owners = new Map<string, string>();
   const all = db.prepare(`SELECT c.id, c.platform, c.title, c.url, c.tags_json tags,
     c.workspace_cwd cwd, l.project linked FROM conversations c
     LEFT JOIN relay_links l ON l.conversation_id=c.id ORDER BY c.updated_at DESC, c.id`)
     .all().map(({ cwd, linked, ...row }) => {
       const native = rootOf(String(cwd));
-      return { ...row, project: native || String(linked || ''), manual: !native && !!linked } as unknown as Conversation;
+      const folder = folders.origin({ ...row, cwd, linked });
+      owners.set(String(row.id), folder);
+      return { ...row, project: folders.root(folder), manual: !native && !!linked } as unknown as Conversation;
     });
   const counts = new Map<string, number>();
   for (const c of all) if (c.project) counts.set(c.project, (counts.get(c.project) || 0) + 1);
+  for (const key of [...folders.roots].sort()) if (!counts.has(key)) counts.set(key, 0);
   const focus = req.focusId && db.prepare('SELECT conversation_id FROM messages WHERE id=?').get(req.focusId);
   const focused = focus ? all.find((c) => c.id === focus.conversation_id) : undefined;
-  const project = (req.type === 'read' && focused?.project) || req.project || counts.keys().next().value || '';
-  if (req.type !== 'read' && (!req.project || req.project !== project || rootOf(project) !== project)) {
+  const project = (req.type === 'read' && focused?.project) || folders.root(req.project || '') || counts.keys().next().value || '';
+  if (req.type !== 'read' && (!req.project || folders.root(req.project) !== project || rootOf(project) !== project)) {
     throw new Error('请先选择项目目录');
   }
   // 写操作完成后释放写锁，再从同一连接的新读快照装载列表。
@@ -143,7 +192,7 @@ function board(db: DatabaseSync, dbPath: string, req: RelayRequest): RelayBoard 
       db.prepare('INSERT INTO relay_links VALUES (?, ?)').run(target.id, project);
     } else {
       db.prepare('DELETE FROM personal_rules WHERE project=? AND message_id IN (SELECT id FROM messages WHERE conversation_id=?)')
-        .run(project, target.id);
+        .run(owners.get(target.id)!, target.id);
       db.prepare('DELETE FROM relay_links WHERE conversation_id=?').run(target.id);
       db.prepare('DELETE FROM relay_cursor WHERE conversation_id=?').run(target.id);
     }
@@ -153,8 +202,11 @@ function board(db: DatabaseSync, dbPath: string, req: RelayRequest): RelayBoard 
   const conversations = all.filter((c) => project && c.project === project);
   const scope = new Map(conversations.map((c) => [c.id, c]));
   const scopedIds = JSON.stringify([...scope.keys()]);
-  const marks = db.prepare(`SELECT message_id id, stamp, kind, summary, retired_by retiredBy, changed_at changedAt
-    FROM relay_marks WHERE project=? AND conversation_id IN (SELECT value FROM json_each(?))`).all(project, scopedIds) as unknown as Mark[];
+  const scopedFolders = folders.members(project);
+  const current = (r: Record<string, unknown>) => r.owner === owners.get(String(r.cid));
+  const marks = db.prepare(`SELECT project owner,conversation_id cid,message_id id, stamp, kind, summary, retired_by retiredBy, changed_at changedAt
+    FROM relay_marks WHERE project IN (SELECT value FROM json_each(?)) AND conversation_id IN (SELECT value FROM json_each(?))`)
+    .all(scopedFolders, scopedIds).filter(current) as unknown as Mark[];
   const byStamp = new Map(marks.map((m) => [m.stamp, m]));
   const fields = `m.id, m.conversation_id conversationId, m.seq, m.created_at createdAt,
     m.role, m.content, m.thinking, (m.seq > COALESCE(cur.seq, -1)) fresh`;
@@ -170,9 +222,9 @@ function board(db: DatabaseSync, dbPath: string, req: RelayRequest): RelayBoard 
     return byStamp.get(ref.stamp) || { id: ref.id, stamp: ref.stamp, kind: 'note' as const, summary: '', retiredBy: '', changedAt: '' };
   };
   const now = new Date().toISOString();
-  const proposals = db.prepare(`SELECT id, message_id messageId, stamp, kind, summary, created_at createdAt
-    FROM relay_proposals WHERE project=? AND conversation_id IN (SELECT value FROM json_each(?))
-    ORDER BY created_at DESC`).all(project, scopedIds) as unknown as Proposal[];
+  const proposals = db.prepare(`SELECT project owner,conversation_id cid,id, message_id messageId, stamp, kind, summary, created_at createdAt
+    FROM relay_proposals WHERE project IN (SELECT value FROM json_each(?)) AND conversation_id IN (SELECT value FROM json_each(?))
+    ORDER BY created_at DESC`).all(scopedFolders, scopedIds).filter(current) as unknown as (Proposal & { owner: string; cid: string })[];
   if (req.type === 'confirmRules') {
     if (!req.rules.length || req.rules.length > 40) throw new Error('请选择1至40条用户要求');
     const existing = new Set(marks.map((m) => m.summary));
@@ -189,7 +241,7 @@ function board(db: DatabaseSync, dbPath: string, req: RelayRequest): RelayBoard 
           existing.has(ref.summary) || proposals.some((p) => p.stamp === ref.stamp)) {
         throw new Error('建议已变化或存在其他候选，请刷新后核对');
       }
-      insert.run(project, ref.stamp, row.conversationId, ref.id, suggestion.kind, suggestion.summary, '', now);
+      insert.run(owners.get(row.conversationId)!, ref.stamp, row.conversationId, ref.id, suggestion.kind, suggestion.summary, '', now);
       existing.add(ref.summary);
     }
     return reload({ ...req, type: 'read' });
@@ -207,15 +259,16 @@ function board(db: DatabaseSync, dbPath: string, req: RelayRequest): RelayBoard 
         const summary = req.ids.length === 1 && req.summary !== undefined ? req.summary.trim() : proposal.summary;
         if (!summary || summary.length > 2000) throw new Error('请检查记忆摘要');
         db.prepare('INSERT INTO relay_marks VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-          .run(project, mark.stamp, get(mark.id)!.conversationId, mark.id, proposal.kind, redactSecrets(summary).value, '', now);
+          .run(proposal.owner, mark.stamp, get(mark.id)!.conversationId, mark.id, proposal.kind, redactSecrets(summary).value, '', now);
         seen.add(mark.stamp);
       }
-      db.prepare('DELETE FROM relay_proposals WHERE id=? AND project=?').run(id, project);
+      db.prepare('DELETE FROM relay_proposals WHERE id=? AND project=?').run(id, proposal.owner);
     }
     return reload({ ...req, type: 'read' });
   }
   if (req.type === 'mark' || req.type === 'retire') {
     const mark = validate(req.ref);
+    const origin = owners.get(get(mark.id)!.conversationId)!;
     if (req.type === 'mark') {
       if (!kinds.includes(req.kind) || typeof req.summary !== 'string' || req.summary.length > 2000) {
         throw new Error('请检查记忆类型及摘要长度');
@@ -229,17 +282,17 @@ function board(db: DatabaseSync, dbPath: string, req: RelayRequest): RelayBoard 
       }
       mark.retiredBy = next?.stamp || '';
     }
-    db.prepare('DELETE FROM personal_rules WHERE project=? AND message_id=?').run(project, mark.id);
+    db.prepare('DELETE FROM personal_rules WHERE project=? AND message_id=?').run(origin, mark.id);
     if (mark.kind === 'note' && !mark.summary && !mark.retiredBy) {
-      const content = JSON.stringify([project, mark.id, get(mark.id)!.content]);
+      const content = JSON.stringify([origin, mark.id, get(mark.id)!.content]);
       const key = createHash('sha256').update('context::' + content).digest('hex').slice(0, 24);
-      db.prepare('INSERT OR IGNORE INTO project_hidden(project,item) VALUES(?,?)').run(project, key);
-      db.prepare('DELETE FROM relay_marks WHERE project=? AND stamp=?').run(project, mark.stamp);
+      db.prepare('INSERT OR IGNORE INTO project_hidden(project,item) VALUES(?,?)').run(origin, key);
+      db.prepare('DELETE FROM relay_marks WHERE project=? AND stamp=?').run(origin, mark.stamp);
     } else {
       db.prepare(`INSERT INTO relay_marks VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(project,stamp) DO UPDATE SET kind=excluded.kind,summary=excluded.summary,
         retired_by=excluded.retired_by,changed_at=excluded.changed_at`)
-        .run(project, mark.stamp, get(mark.id)!.conversationId, mark.id, mark.kind, mark.summary, mark.retiredBy, now);
+        .run(origin, mark.stamp, get(mark.id)!.conversationId, mark.id, mark.kind, mark.summary, mark.retiredBy, now);
     }
     return reload({ ...req, type: 'read' });
   }
@@ -338,7 +391,7 @@ function board(db: DatabaseSync, dbPath: string, req: RelayRequest): RelayBoard 
   return {
     embedding, projects: [...counts].map(([key, count]) => ({ key, count })), project, conversations,
     stats: getRelayStats(db, [...scope.keys()]),
-    proposals, loose: all.filter((c) => !c.project), entries, snapshots, saved, hasMore,
+    proposals: proposals.map(({owner, cid, ...rest}) => rest), loose: all.filter((c) => !c.project), entries, snapshots, saved, hasMore,
     invalid: marks.filter((m) => !stamps.has(m.stamp)).length,
   };
 }
@@ -369,12 +422,8 @@ const originalSql = `SELECT m.id, m.conversation_id conversationId, m.seq, m.rol
   c.workspace_cwd cwd, c.platform, l.project linked FROM messages m
   JOIN conversations c ON c.id=m.conversation_id LEFT JOIN relay_links l ON c.id=l.conversation_id`;
 
-function matchesProject(row: Record<string, unknown>, project: string) {
-  return (rootOf(String(row.cwd)) || row.linked) === project;
-}
-
 export function proposeProjectMemory(dbPath: string, input: MemoryInput) {
-  const project = projectPath(input.project);
+  const requested = projectPath(input.project);
   const summary = redactSecrets(input.summary.trim()).value;
   if (!summary || summary.length > 2000 || !kinds.includes(input.kind)) throw new Error('请检查候选类型和摘要');
   const db = new DatabaseSync(dbPath);
@@ -382,15 +431,17 @@ export function proposeProjectMemory(dbPath: string, input: MemoryInput) {
     db.exec('PRAGMA busy_timeout=2500; BEGIN IMMEDIATE');
     const row = db.prepare(`${originalSql} WHERE c.id=? AND m.seq=? AND m.role IN ('user','assistant')`)
       .get(input.conversationId, input.seq);
-    if (!row || !matchesProject(row, project)) throw new Error('当前项目没有可引用的原文');
+    const folders = projectFolders(db);
+    const project = row ? folders.origin(row) : '';
+    if (!row || !project || folders.root(project) !== folders.root(requested)) throw new Error('当前项目没有可引用的原文');
     const stamp = fingerprint(row as unknown as Original);
     const id = createHash('sha256').update(JSON.stringify([project, stamp, input.kind, summary])).digest('hex');
     const existing = db.prepare('SELECT 1 FROM relay_marks WHERE stamp=? AND project=?').get(stamp, project);
     if (existing) throw new Error('此原文已有标记，请在桌面端核对');
-    const pending = db.prepare(`SELECT p.id, c.workspace_cwd cwd, l.project linked
+    const pending = db.prepare(`SELECT p.id, p.project owner, c.id conversationId, c.workspace_cwd cwd, l.project linked
       FROM relay_proposals p JOIN conversations c ON c.id=p.conversation_id
-      LEFT JOIN relay_links l ON c.id=l.conversation_id WHERE p.project=?`).all(project)
-      .filter((p) => matchesProject(p, project));
+      LEFT JOIN relay_links l ON c.id=l.conversation_id WHERE p.project IN (SELECT value FROM json_each(?))`).all(folders.members(folders.root(project)))
+      .filter((p) => folders.origin(p) === p.owner);
     if (pending.length >= 100 && !pending.some((p) => p.id === id)) {
       throw new Error('请先在桌面端处理待审核记忆');
     }
@@ -433,10 +484,11 @@ function readConfirmed(dbPath: string, input: MemoryQuery, limit: number, weight
   try {
     db.exec('BEGIN');
     const query = input.query?.trim().toLowerCase().slice(0, 512) || '';
-    const rows = db.prepare(`SELECT a.message_id id, a.stamp, a.kind, a.summary, a.changed_at changedAt, c.platform
+    const folders = projectFolders(db);
+    const rows = db.prepare(`SELECT a.project owner, a.message_id id, a.stamp, a.kind, a.summary, a.changed_at changedAt, c.platform
       FROM relay_marks a JOIN conversations c ON a.conversation_id=c.id
-      WHERE a.project=? AND a.summary<>'' AND a.retired_by='' ORDER BY a.changed_at DESC, a.stamp`)
-      .all(project) as unknown as (Mark & { platform: PlatformId })[];
+      WHERE a.project IN (SELECT value FROM json_each(?)) AND a.summary<>'' AND a.retired_by='' ORDER BY a.changed_at DESC, a.stamp`)
+      .all(folders.members(folders.root(project))) as unknown as (Mark & { platform: PlatformId; owner: string })[];
     // 按名次融合摘要、类型和来源。相同相关度保留最近确认的记忆，原文只用于核对版本。
     const candidates = rankMemory(rows.map((row) => ({
       row, text: row.summary, source: PLATFORM_META[row.platform]?.name, category: `${label[row.kind]} ${row.kind} ${PLATFORM_META[row.platform]?.name || ''}`,
@@ -448,7 +500,7 @@ function readConfirmed(dbPath: string, input: MemoryQuery, limit: number, weight
       const summary = redactSecrets(row.summary).value;
       if (seen.has(summary)) continue;
       const source = original.get(row.id);
-      if (!source || !matchesProject(source, project) || fingerprint(source as unknown as Original) !== row.stamp) continue;
+      if (!source || folders.origin(source) !== row.owner || fingerprint(source as unknown as Original) !== row.stamp) continue;
       seen.add(summary);
       const { kind, platform, changedAt } = row;
       memories.push({ summary, kind, conversationId: String(source.conversationId), seq: Number(source.seq), platform, changedAt });

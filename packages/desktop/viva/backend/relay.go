@@ -210,6 +210,10 @@ func (s *relayScope) board(ctx context.Context, tx *Store, req M, embedding bool
 	if err != nil {
 		return nil, err
 	}
+	for _, proposal := range s.proposals {
+		delete(proposal, "project")
+		delete(proposal, "conversationId")
+	}
 	return M{"embedding": embedding, "projects": s.projects, "project": project, "conversations": s.conversations, "stats": M{"days": days, "sources": sources}, "proposals": s.proposals, "loose": s.loose, "entries": chosen, "snapshots": snapshots, "saved": saved, "hasMore": more, "invalid": invalid}, nil
 }
 

@@ -4,9 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -184,16 +182,15 @@ func TestProjectAntigravityStart(t *testing.T) {
 	export(b)
 	run := func(bound, raw string) M {
 		t.Helper()
-		cmd := exec.CommandContext(ctx, "/bin/sh", "-c", commands[bound])
-		if runtime.GOOS == "windows" {
-			cmd = exec.CommandContext(ctx, "cmd.exe", "/d", "/s", "/c", commands[bound])
-		}
+		cmd := projectHookShell(ctx, commands[bound])
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
 		cmd.Dir = c
 		cmd.Stdin = strings.NewReader(raw)
 		data, err := cmd.Output()
 		var value M
 		if err != nil || json.Unmarshal(data, &value) != nil || value == nil {
-			t.Fatal("执行原生配置失败", err, string(data))
+			t.Fatal("执行原生配置失败", err, string(data), stderr.String())
 		}
 		return value
 	}

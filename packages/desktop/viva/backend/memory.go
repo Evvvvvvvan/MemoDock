@@ -97,9 +97,15 @@ func (r *Memory) ProposeProjectMemory(input M) (M, error) {
 		if err != nil {
 			return err
 		}
-		if row == nil || memoryProject(row) != project {
+		scope, err := readRelayScope(tx, M{"project": project}, true)
+		if err != nil {
+			return err
+		}
+		cid := str(row["conversationId"])
+		if row == nil || scope.scope[cid] == nil {
 			return errors.New("当前项目没有可引用的原文")
 		}
+		project = scope.origins[cid]
 		stamp := memoryStamp(row)
 		id = hash(memoryJSON([]string{project, stamp, kind, summary}))
 		mark, err := tx.One("SELECT 1 FROM relay_marks WHERE stamp=? AND project=?", stamp, project)
@@ -109,21 +115,13 @@ func (r *Memory) ProposeProjectMemory(input M) (M, error) {
 		if mark != nil {
 			return errors.New("此原文已有标记，请在桌面端核对")
 		}
-		pending, err := tx.Query("SELECT p.id,p.stamp,p.kind,p.summary,c.workspace_cwd cwd,l.project linked FROM relay_proposals p JOIN conversations c ON c.id=p.conversation_id LEFT JOIN relay_links l ON c.id=l.conversation_id WHERE p.project=?", project)
-		if err != nil {
-			return err
-		}
-		count := 0
-		for _, p := range pending {
+		for _, p := range scope.proposals {
 			if str(p["id"]) == id || p["stamp"] == stamp && p["kind"] == kind && p["summary"] == summary {
 				id = str(p["id"])
 				return nil
 			}
-			if memoryProject(p) == project {
-				count++
-			}
 		}
-		if count >= 100 {
+		if len(scope.proposals) >= 100 {
 			return errors.New("请先在桌面端处理待审核记忆")
 		}
 		return tx.Exec("INSERT OR IGNORE INTO relay_proposals VALUES (?,?,?,?,?,?,?,?)", id, project, input["conversationId"], row["id"], stamp, kind, summary, now())
@@ -173,47 +171,56 @@ func (r *Memory) ReadProjectMemory(ctx context.Context, input M) (M, error) {
 func (r *Memory) confirmed(ctx context.Context, project, query string, limit int, weights map[string]float64) ([]M, error) {
 	out := []M{}
 	err := r.store.View(func(tx *Store) error {
-		rows, err := tx.Query(`SELECT a.message_id id, a.stamp,a.kind,a.summary,a.changed_at changedAt,c.platform FROM relay_marks a JOIN conversations c ON a.conversation_id=c.id
-   WHERE a.project=? AND a.summary<>'' AND a.retired_by='' ORDER BY a.changed_at DESC,a.stamp`, project)
+		scope, err := readRelayScope(tx, M{"project": project}, true)
 		if err != nil {
 			return err
 		}
-		docs := make([]memoryDoc, len(rows))
-		var scores []float64
-		for i, row := range rows {
-			source := platformName(str(row["platform"]))
-			kind := str(row["kind"])
-			docs[i] = memoryDoc{row: row, text: str(row["summary"]), category: memoryLabels[kind] + " " + kind + " " + source, source: source}
-			if len(weights) > 0 {
-				scores = append(scores, weights[docs[i].text])
-			}
-		}
-		seen := map[string]bool{}
-		for _, doc := range rankMemory(docs, query, scores) {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			summary, _ := maskSecrets(doc.text)
-			if seen[summary] {
-				continue
-			}
-			row := doc.row
-			source, err := tx.One(memoryOriginal+" WHERE m.id=?", row["id"])
-			if err != nil {
-				return err
-			}
-			if source == nil || memoryProject(source) != project || memoryStamp(source) != row["stamp"] {
-				continue
-			}
-			seen[summary] = true
-			out = append(out, M{"summary": summary, "kind": row["kind"], "conversationId": source["conversationId"], "seq": source["seq"], "platform": row["platform"], "changedAt": row["changedAt"]})
-			if len(out) >= limit {
-				break
-			}
-		}
-		return nil
+		out, err = scope.confirmed(ctx, tx, query, limit, weights)
+		return err
 	})
 	return out, err
+}
+
+func (s *relayScope) confirmed(ctx context.Context, tx *Store, query string, limit int, weights map[string]float64) ([]M, error) {
+	out := []M{}
+	docs := make([]memoryDoc, 0, len(s.marks))
+	var scores []float64
+	for _, row := range s.marks {
+		if row["summary"] == "" || row["retiredBy"] != "" {
+			continue
+		}
+		row["platform"] = s.scope[str(row["conversationId"])]["platform"]
+		source := platformName(str(row["platform"]))
+		kind := str(row["kind"])
+		docs = append(docs, memoryDoc{row: row, text: str(row["summary"]), category: memoryLabels[kind] + " " + kind + " " + source, source: source})
+		if len(weights) > 0 {
+			scores = append(scores, weights[str(row["summary"])])
+		}
+	}
+	seen := map[string]bool{}
+	for _, doc := range rankMemory(docs, query, scores) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		summary, _ := maskSecrets(doc.text)
+		if seen[summary] {
+			continue
+		}
+		row := doc.row
+		source, err := tx.One(memoryOriginal+" WHERE m.id=?", row["id"])
+		if err != nil {
+			return nil, err
+		}
+		if source == nil || source["conversationId"] != row["conversationId"] || memoryStamp(source) != row["stamp"] {
+			continue
+		}
+		seen[summary] = true
+		out = append(out, M{"summary": summary, "kind": row["kind"], "conversationId": source["conversationId"], "seq": source["seq"], "platform": row["platform"], "changedAt": row["changedAt"]})
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out, nil
 }
 
 // 与 JS JSON.stringify 的原文指纹保持一致，行分隔符不使用 Go 的脚本安全转义。

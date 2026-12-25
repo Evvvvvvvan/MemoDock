@@ -352,6 +352,15 @@ func (s *Store) syncSources(agent string, config M, rescan bool) (M, error) {
 		if scanErr != nil {
 			problems = append(problems, scanErr.Error())
 		}
+		var folderUpdates map[string]bool
+		if id == "antigravity" && len(files) > 0 {
+			if err := scan.antigravityIndex(roots[id]); err != nil {
+				problems = append(problems, "Antigravity index: "+err.Error())
+			}
+			if folderUpdates, err = s.refreshWorkspaces(scan.workspaces); err != nil {
+				return nil, err
+			}
+		}
 		var groups map[string][]string
 		if id == "codex" {
 			if err := scan.codexIndex(roots[id], files); err != nil {
@@ -383,6 +392,9 @@ func (s *Store) syncSources(agent string, config M, rescan bool) (M, error) {
 				continue
 			}
 			count, skip, gap, e := s.collectOne(id, path, agent != "", scan)
+			if folderUpdates[path] {
+				count, skip = max(count, 1), false
+			}
 			synced += count
 			if skip {
 				skipped++
@@ -498,6 +510,12 @@ func (s *Store) collectOne(agent, path string, retry bool, scan *sourceScan) (in
 			}
 			if err == nil {
 				err = input.parse(data)
+				if agent == "antigravity" && scan != nil {
+					key := agConversationDir(path)
+					if folders, ok := scan.workspaces[key]; ok {
+						input.setWorkspaces(folders)
+					}
+				}
 			}
 		}
 		if err == nil && len(input.messages) > 0 {
@@ -537,7 +555,17 @@ func (s *Store) collectOne(agent, path string, retry bool, scan *sourceScan) (in
 		}
 		bad := input["parseHadBadLines"] == true
 		if recheck && !databaseAgent(agent) {
-			if cwd := str(input["workspaceCwd"]); cwd != "" {
+			if dirs := texts(input["workspaceFolders"]); agent == "antigravity" && len(dirs) > 0 {
+				id := StableID(agent, str(input["externalId"]))
+				err = s.Transaction(func(tx *Store) error {
+					row, err := tx.One("SELECT workspace_cwd FROM conversations WHERE id=? AND source_path=?", id, path)
+					if err != nil || row == nil || len(dirs) == 1 && row["workspace_cwd"] != "" {
+						return err
+					}
+					count = 1
+					return tx.saveWorkspaces(id, dirs)
+				})
+			} else if cwd := str(input["workspaceCwd"]); cwd != "" {
 				count, err = s.FillSourceWorkspace(agent, path, cwd)
 			}
 		}

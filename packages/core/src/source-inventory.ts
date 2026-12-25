@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { makeStableId } from './stable-id.js';
 import type { LocalAgentId, SourceArchive, SourceReport, UpsertConversationInput } from './types.js';
@@ -55,7 +56,17 @@ WHERE h.agent=? GROUP BY h.agent`).get(agent);
 }
 
 // 按文件缓存稳定会话号。归档状态与收录结果分开，保留的历史和已删除的本机副本都可单独核对。
+export function saveWorkspaces(db: DatabaseSync, id: string, folders: string[]): void {
+  db.prepare('DELETE FROM conversation_folders WHERE conversation_id=?').run(id);
+  db.prepare('UPDATE conversations SET workspace_cwd=? WHERE id=?').run(folders.length === 1 ? folders[0] : '', id);
+  if (folders.length > 1) {
+    const insert = db.prepare('INSERT INTO conversation_folders(conversation_id,folder) VALUES(?,?)');
+    for (const folder of folders) insert.run(id, folder);
+  }
+}
+
 export class SourceScan {
+  private readonly workspaces = new Map<string, string[]>();
   private readonly previous = new Map<string, Entry[]>();
   private readonly current = new Map<string, Entry[]>();
   private readonly states = new Map<string, SourceArchive>();
@@ -107,6 +118,15 @@ export class SourceScan {
     for (const input of chats) {
       const id = makeStableId(this.agent, input.externalId.trim());
       input.title = this.titles.get(id) ?? input.title;
+      if (this.agent === 'antigravity') {
+        const key = path.dirname(path.dirname(path.dirname(file)));
+        const folders = this.workspaces.get(key);
+        if (folders) {
+          Object.assign(input, { workspaceFolders: folders, workspaceCwd: folders.length === 1 ? folders[0] : '' });
+        } else if ('workspaceFolders' in input && Array.isArray(input.workspaceFolders) && input.workspaceFolders.length > 1) {
+          this.workspaces.set(key, [...input.workspaceFolders].sort());
+        }
+      }
       entries.set(id, { id, state: input.sourceArchive ?? 'unknown', reason: '' });
     }
     this.current.set(file, [...entries.values()]);
@@ -146,7 +166,62 @@ export class SourceScan {
     }
   }
 
+  // 只读客户端索引，按客户端目录和会话号同时匹配，避免同名会话互相覆盖。
+  antigravityIndex(roots: string[]): void {
+    for (const root of roots) {
+      const dir = path.dirname(root);
+      const index = path.join(dir, 'conversation_summaries.db');
+      if (!fs.existsSync(index)) continue;
+      const db = new DatabaseSync(index, { readOnly: true });
+      try {
+        db.exec('PRAGMA busy_timeout=3000; PRAGMA query_only=ON; PRAGMA trusted_schema=OFF');
+        const query = db.prepare('SELECT conversation_id,workspace_uris FROM conversation_summaries WHERE app_data_dir=?');
+        for (const row of query.iterate(path.basename(dir))) {
+          const id = String(row.conversation_id);
+          if (!id || id === '.' || id === '..' || path.basename(id) !== id) continue;
+          const key = path.join(root, id);
+          try {
+            const uris = JSON.parse(String(row.workspace_uris));
+            if (!Array.isArray(uris)) continue;
+            const folders = new Set<string>();
+            for (const raw of uris) {
+              const uri = new URL(raw);
+              const folder = path.resolve(fileURLToPath(uri));
+              if (uri.host || uri.search || uri.hash || /[\0\r\n]/.test(folder) || folder === path.parse(folder).root) {
+                throw new Error('无效的工作区目录');
+              }
+              folders.add(folder);
+            }
+            this.workspaces.set(key, [...folders].sort());
+          } catch {
+            // 不能将解析成功的部分目录当成完整的工作区。
+            this.workspaces.set(key, []);
+          }
+        }
+      } finally {
+        db.close();
+      }
+    }
+  }
+
+  private refreshWorkspaces(db: DatabaseSync): void {
+    if (!this.workspaces.size) return;
+    const rows = db.prepare(`SELECT c.id,c.source_path,c.workspace_cwd,
+      (SELECT json_group_array(folder) FROM (SELECT folder FROM conversation_folders WHERE conversation_id=c.id ORDER BY folder)) folders
+      FROM conversations c WHERE c.platform='antigravity' AND c.source_path<>''`).all();
+    for (const row of rows) {
+      const key = path.dirname(path.dirname(path.dirname(String(row.source_path))));
+      const folders = this.workspaces.get(key);
+      if (!folders) continue;
+      const cwd = folders.length === 1 ? folders[0] : '';
+      const multi = folders.length > 1 ? folders : [];
+      if (row.workspace_cwd === cwd && JSON.stringify(multi) === row.folders) continue;
+      saveWorkspaces(db, String(row.id), folders);
+    }
+  }
+
   write(db: DatabaseSync): void {
+    this.refreshWorkspaces(db);
     const remove = db.prepare('DELETE FROM source_inventory WHERE agent=? AND source_path=?');
     const add = db.prepare('INSERT INTO source_inventory(agent,source_path,conversation_id,archive_state,reason) VALUES(?,?,?,?,?)');
     for (const file of this.previous.keys()) {

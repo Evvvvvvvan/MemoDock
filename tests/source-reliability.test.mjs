@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { it } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
 import { zstdCompressSync } from 'node:zlib';
 import {
   createMemoDockServer,
@@ -57,6 +59,46 @@ for (const mode of ['定时全量', '单来源']) {
     if (single) assert.equal((await single).totalSynced, 2);
   });
 }
+
+it('反重力按全部工作区归属，索引单独变化和旧缓存也能识别', (t) => {
+  const root = fixture(t);
+  const brain = path.join(root, 'antigravity', 'brain');
+  const store = new MemoDockStore(path.join(root, 'archive'));
+  t.after(() => store.close());
+  const project = path.join(root, '前端 A');
+  const other = path.join(root, '后端 B');
+  const dir = path.join(brain, 'dual', '.system_generated', 'logs');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'transcript.jsonl');
+  fs.writeFileSync(file, lines(
+    { type: 'SYSTEM_MESSAGE', source: 'SYSTEM_SDK', workspacePaths: [other, project, project] },
+    { type: 'USER_INPUT', source: 'USER_EXPLICIT', content: 'Workspace Path: /unrelated' },
+  ));
+  const input = parseAntigravityTranscript(file);
+  assert.equal(input.workspaceCwd, '');
+  store.upsertConversation({ ...input, title: '保留标题', workspaceCwd: other });
+  store.setSourceScanMtime(file, input.sourceMtimeMs, 'recheck');
+  const db = new DatabaseSync(store.dbPath);
+  const index = new DatabaseSync(path.join(root, 'antigravity', 'conversation_summaries.db'));
+  t.after(() => { db.close(); index.close(); });
+  index.exec('CREATE TABLE conversation_summaries(conversation_id TEXT PRIMARY KEY,workspace_uris TEXT,app_data_dir TEXT)');
+  const sync = (cwd, folders) => {
+    const result = syncLocalAgents(store, { roots: { antigravityBrainDir: brain }, only: ['antigravity'] });
+    assert.deepEqual(result.results.find(item => item.agent === 'antigravity').errors, []);
+    const row = db.prepare('SELECT workspace_cwd,title FROM conversations').get();
+    assert.equal(row.title, '保留标题');
+    assert.equal(row.workspace_cwd, cwd);
+    assert.deepEqual(db.prepare('SELECT folder FROM conversation_folders ORDER BY folder').all().map(r => r.folder), folders.sort());
+  };
+  sync('', [project, other]);
+  const update = folders => index.prepare("INSERT OR REPLACE INTO conversation_summaries VALUES('dual',?,'antigravity')")
+    .run(JSON.stringify(folders.map(p => pathToFileURL(p).href)));
+  update([project]);
+  sync(project, []);
+  update([other, project]);
+  sync('', [project, other]);
+  sync('', [project, other]);
+});
 
 it('只从系统工作区元数据补齐旧归档，保留既有标题和手动归属', (t) => {
   const root = fixture(t);

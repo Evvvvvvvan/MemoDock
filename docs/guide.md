@@ -365,6 +365,8 @@ These options affect only the draft. If you switch back to **Import chat**, the 
 
 The memory overview shows sources, seven days of activity, confirmed rules, facts and procedures. Preview and save a procedure as a local skill file. MemoDock does not install or execute it. Project retrieval uses keywords by default. An optional [local embedding model](local-memory-search.md) can rank matches for a specific project. The setup and evaluation notes are in Chinese.
 
+In the local preview, use **Context → Folders** to link multiple folders. Both frontend and backend folders can then search the same project. For setup and automatic context in new Antigravity sessions, see [Multiple folders and Antigravity](project-context.md#multiple-folders-and-antigravity).
+
 ### Start with the project in view
 
 Open **Context** to check what the next agent can load. MemoDock extracts short facts and preferences locally and labels historical background and assistant reports for verification. Follow a source or choose **Hide**. Turning off extraction keeps confirmed memory. Personal preferences require a choice at both ends.

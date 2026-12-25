@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
 import path from 'node:path';
 import { MemoDockStore } from '@memodock/core';
@@ -30,6 +31,29 @@ function setup(t) {
   }).id;
   return { store, project, other, write, load, memory, propose };
 }
+
+test('关联目录按同一项目检索和审核，移出后标记仍属于原目录', (t) => {
+  const { store, project, other, write, load, memory, propose } = setup(t);
+  write('codex', project, ['前端使用地图']);
+  const id = write('antigravity', other, ['后端使用本地索引']);
+  const db = new DatabaseSync(store.dbPath);
+  t.after(() => db.close());
+  assert.equal(load().conversations.length, 1);
+  db.prepare('INSERT INTO project_folders(folder,project) VALUES(?,?)').run(other, project);
+  const both = load({ project: other });
+  assert.equal(both.project, project);
+  assert.equal(both.conversations.length, 2);
+  const row = both.entries.find(entry => entry.conversationId === id);
+  const proposal = propose(row, '使用本地索引');
+  load({ type: 'review', ids: [proposal], approve: true });
+  assert.equal(memory().length, 1);
+  assert.equal(readProjectMemory(store.dbPath, { project: other }).memories.length, 1);
+  db.prepare('DELETE FROM project_folders WHERE folder=?').run(other);
+  assert.equal(load().conversations.length, 1);
+  assert.equal(memory().length, 0);
+  assert.equal(readProjectMemory(store.dbPath, { project: other }).memories[0].summary, '使用本地索引');
+  assert.throws(() => propose(row, '已解除关联'), /当前项目没有可引用/);
+});
 
 test('同名项目隔离、手动关联、保存和恢复原文位置，晚到的历史可增量接手', (t) => {
   const { store, project, other, write, load } = setup(t);

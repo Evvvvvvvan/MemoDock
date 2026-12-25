@@ -235,6 +235,10 @@ Codex, Claude Code, Gemini CLI, Cursor, OpenCode, DeepSeek Harness, Hermes, Pi C
 
 **Two clients use drafts.** [Trae CN](docs/guide.md#trae-cn) supports Markdown imports and optional local hooks for new chats. To continue, paste the draft in Trae CN.  Grok Bot reads exported files from a designated folder and accepts drafts only. [Source folders](docs/guide.md#local-sources) · [Import and resume](docs/guide.md#import-chat)
 
+## Agent CLI
+
+Prefer shell commands? [Build the standalone CLI](docs/agent-cli.md) and run `memodock context` or `memodock search "offline"` in a trusted project. It reads the local archive without starting the desktop UI. Memory proposals still need desktop review.
+
 ## MCP integration
 
 **Switch agents without repeating the setup.** Open **Project handoff → Context** and check what will be loaded. Project Stdio and HTTP project keys expose six tools for context, changes, evidence and proposals. See [startup commands, SDK and memory exchange](docs/project-context.md).

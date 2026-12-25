@@ -14,6 +14,24 @@ import (
 
 const projectUsage = "MemoDock --project <absolute-directory|.> context | prompt | hook | changes <cursor> | source <id> | search <text> | propose | export | import | stdio | pi [args...] | omp [args...]"
 
+func cliProject(dir, project string) (string, error) {
+	if project == "." {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		home, err := os.UserHomeDir()
+		if err != nil || cwd == filepath.Clean(home) || cwd == filepath.Clean(dir) {
+			return "", errContextProject
+		}
+		project = cwd
+	}
+	if !contextProject(project) {
+		return "", errContextProject
+	}
+	return project, nil
+}
+
 // 本地命令和项目MCP共用校验与查询逻辑。启动钩子必须同时匹配客户端报告的目录。
 func ProjectCLI(dir, exe string, args []string, in io.Reader, out io.Writer) error {
 	if len(args) == 1 && args[0] == "--help" {
@@ -23,21 +41,11 @@ func ProjectCLI(dir, exe string, args []string, in io.Reader, out io.Writer) err
 	if len(args) < 2 {
 		return errors.New(projectUsage)
 	}
-	project, op := args[0], args[1]
-	if project == "." {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return err
-		}
-		home, err := os.UserHomeDir()
-		if err != nil || cwd == filepath.Clean(home) || cwd == filepath.Clean(dir) {
-			return errContextProject
-		}
-		project = cwd
+	project, err := cliProject(dir, args[0])
+	if err != nil {
+		return err
 	}
-	if !contextProject(project) {
-		return errContextProject
-	}
+	op := args[1]
 	var tool string
 	input := M{}
 	switch {
@@ -77,7 +85,6 @@ func ProjectCLI(dir, exe string, args []string, in io.Reader, out io.Writer) err
 	}
 
 	var s *Store
-	var err error
 	if op == "import" || op == "propose" {
 		s, err = OpenStore(dir)
 	} else {

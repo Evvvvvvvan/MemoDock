@@ -190,6 +190,10 @@ func (r *Memory) projectTool(ctx context.Context, project, name string, input M)
 }
 
 func (r *Memory) projectEvidence(ctx context.Context, project, q string, limit int) (M, error) {
+	return r.filteredEvidence(ctx, project, q, "", limit)
+}
+
+func (r *Memory) filteredEvidence(ctx context.Context, project, q, platform string, limit int) (M, error) {
 	q = strings.TrimSpace(q)
 	if q == "" {
 		return nil, errors.New("请输入检索词")
@@ -205,7 +209,8 @@ func (r *Memory) projectEvidence(ctx context.Context, project, q string, limit i
 			FROM messages m JOIN conversations c ON c.id=m.conversation_id
 			WHERE c.id IN (SELECT value FROM json_each(?)) AND c.external_id NOT LIKE 'memodock-exchange-%'
 			AND m.role IN ('user','assistant')
-			AND length(CAST(m.content AS BLOB))<=32000 AND instr(lower(m.content),?)>0 ORDER BY m.created_at DESC,m.seq DESC,m.id LIMIT ?`, scope.ids, strings.ToLower(q), limit*5)
+			AND (?='' OR c.platform=?) AND length(CAST(m.content AS BLOB))<=32000 AND instr(lower(m.content),?)>0
+			ORDER BY m.created_at DESC,m.seq DESC,m.id LIMIT ?`, scope.ids, platform, platform, strings.ToLower(q), limit*5)
 		if e != nil {
 			return e
 		}

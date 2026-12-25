@@ -1,0 +1,40 @@
+name: Windows review 24 and 25
+on:
+  push:
+    branches: [review/windows-pr24-pr25-20261225]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - test: cli
+            sha: ec3d800c98a77644746f883ff27a92129ee2f7b0
+          - test: wal
+            sha: 5b7a7eecdef812f6c2e5a20479038edbed151542
+          - test: baseline
+            sha: 780137c7e6ca07c3466d7719f43064f287539da2
+    name: Windows ${{ matrix.test }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: harness
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.sha }}
+          path: source
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: source/packages/desktop/viva/go.mod
+          cache: false
+      - name: Run focused tests in a disposable environment
+        shell: pwsh
+        run: |
+          if ((git -C source rev-parse HEAD) -ne "${{ matrix.sha }}") { throw "Unexpected revision" }
+          python -B harness/.github/validation/windows.py "${{ matrix.test }}"

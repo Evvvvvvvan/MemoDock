@@ -1,0 +1,98 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"golang.org/x/sys/windows/registry"
+	"memodock/desktop/backend"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestReviewPath(t *testing.T) {
+	if os.Getenv("GITHUB_ACTIONS") != "true" || os.Getenv("MD_QA") != "cli" {
+		t.Skip("hosted test only")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := os.Getenv("MEMODOCK_DATA_DIR")
+	if err = os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	helper := cliHelper(exe)
+	k, err := registry.OpenKey(registry.CURRENT_USER, "Environment", registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.Close()
+	old, kind, err := k.GetStringValue("Path")
+	missing := errors.Is(err, registry.ErrNotExist)
+	if err != nil && !missing {
+		t.Fatal(err)
+	}
+	defer func() {
+		if missing {
+			_ = k.DeleteValue("Path")
+		} else if kind == registry.SZ {
+			_ = k.SetStringValue("Path", old)
+		} else {
+			_ = k.SetExpandStringValue("Path", old)
+		}
+	}()
+	version, err := exec.Command(helper, "version").Output()
+	if err != nil || !bytes.Contains(version, []byte("0.0.23")) {
+		t.Fatal("version", err)
+	}
+	if err = exec.Command(helper, "status").Run(); err == nil {
+		t.Fatal("unexpected opt-in")
+	}
+	for range 2 {
+		if err = setCLI(dir, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next, _, err := k.GetStringValue("Path")
+	if err != nil || strings.Count(next, filepath.Dir(helper)) != 1 || !backend.AgentCLIEnabled(dir) {
+		t.Fatal("enable or dedup failed")
+	}
+	command := func(folder string, args ...string) string {
+		c := exec.Command(helper, args...)
+		c.Dir = filepath.Join(filepath.Dir(dir), folder)
+		raw, err := c.CombinedOutput()
+		if err != nil {
+			t.Fatalf("command failed %v %s", err, raw)
+		}
+		return string(raw)
+	}
+	a, b := command("A", "search", "SQLite"), command("B", "search", "SQLite")
+	if !strings.Contains(a, "SQLite A") || strings.Contains(a, "SQLite B") || !strings.Contains(b, "SQLite B") || strings.Contains(b, "SQLite A") {
+		t.Fatal("project search")
+	}
+	t.Log("REVIEW version, disabled, idempotent PATH and scoped launcher search passed")
+	second := filepath.Join(t.TempDir(), "MemoDock.exe")
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(exe), "MemoDock.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(second, data, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = exec.Command(second, "--remove-agent-cli").Run(); err != nil {
+		t.Fatal(err)
+	}
+	after, _, _ := k.GetStringValue("Path")
+	t.Logf("REVIEW remove from other installation: cliEnabled=%v originalBinStillOnPath=%v", backend.AgentCLIEnabled(dir), after == next)
+	if err = setCLI(dir, false); err != nil {
+		t.Fatal(err)
+	}
+	restored, _, _ := k.GetStringValue("Path")
+	if restored != old || backend.AgentCLIEnabled(dir) {
+		t.Fatal("restore failed")
+	}
+	t.Log("REVIEW PATH restored")
+}

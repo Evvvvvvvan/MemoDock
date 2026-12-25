@@ -1,0 +1,59 @@
+package backend
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestReviewCLI(t *testing.T) {
+	s := newStoreFixture(t)
+	if err := SetAgentCLIEnabled(s.Dir, true); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	rows := []M{{"role": "user", "content": "Atlas agreed", "createdAt": "2026-04-01T00:00:00Z"}}
+	for range 5 {
+		rows = append(rows, M{"role": "assistant", "content": "```text\nAtlas\n```", "createdAt": "2026-04-02T00:00:00Z"})
+	}
+	id := projectDialog(t, s, dir, "sample", rows...)
+	projectDialog(t, s, dir, "words", M{"role": "user", "content": "RÉSUMÉ and --project flag"})
+	run := func(args ...string) (int, M) {
+		var o, e bytes.Buffer
+		code := AgentCLI(s.Dir, args, strings.NewReader(""), &o, &e)
+		if code != 0 {
+			return code, nil
+		}
+		var row M
+		if err := json.Unmarshal(o.Bytes(), &row); err != nil {
+			t.Fatal(err)
+		}
+		return code, obj(row["data"])
+	}
+	for _, args := range [][]string{{"search", "Atlas", "--limit", "1"}, {"search", "Atlas", "--limit", "2"}, {"search", "RÉSUMÉ"}, {"search", "--project"}, {"search", "flag"}} {
+		rc, data := run(args...)
+		t.Logf("REVIEW search=%v exit=%d hits=%d", args, rc, len(maps(data["items"])))
+	}
+	for _, offset := range []string{"0", "5"} {
+		rc, data := run("session", "messages", id, "--last", "5", "--offset", offset)
+		t.Logf("REVIEW offset=%s exit=%d visible=%d next=%v", offset, rc, len(maps(data["messages"])), data["nextOffset"])
+	}
+	if root := os.Getenv("MD_CLI_FIXTURE"); root != "" {
+		db, err := OpenStore(filepath.Join(root, "data"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		for _, part := range []string{"A", "B"} {
+			folder := filepath.Join(root, part)
+			if err := os.MkdirAll(folder, 0700); err != nil {
+				t.Fatal(err)
+			}
+			projectDialog(t, db, folder, "record-"+part, M{"role": "user", "content": "SQLite " + part}, M{"role": "assistant", "content": "answer " + part})
+		}
+	}
+}

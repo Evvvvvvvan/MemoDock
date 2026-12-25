@@ -1,0 +1,255 @@
+{
+  "conversations": [
+    {
+      "externalId": "memory-en-0",
+      "platform": "chatgpt",
+      "title": "Which approach should I try?",
+      "createdAt": "2026-12-25T07:30:00Z",
+      "updatedAt": "2026-12-25T07:40:00Z",
+      "messages": [
+        {
+          "externalId": "memory-en-0-0",
+          "role": "user",
+          "content": "I have a dozen half-finished AI chats. I want to finish one thing today. Where do I start?",
+          "createdAt": "2026-12-25T07:30:00Z"
+        },
+        {
+          "externalId": "memory-en-0-1",
+          "role": "assistant",
+          "content": "Two options.\n\n**Option one.** Sort your chats by topic, then choose what to finish.\n\n**Option two.** Pick one thing to finish and find just the messages you need for it.",
+          "createdAt": "2026-12-25T07:32:00Z"
+        },
+        {
+          "externalId": "memory-en-0-2",
+          "role": "user",
+          "content": "I tried the first one. I spent the whole evening sorting and got nothing done.",
+          "createdAt": "2026-12-25T07:34:00Z"
+        },
+        {
+          "externalId": "memory-en-0-3",
+          "role": "assistant",
+          "content": "Let’s try the second one. Do you remember where you stopped?",
+          "createdAt": "2026-12-25T07:36:00Z"
+        },
+        {
+          "externalId": "memory-en-0-4",
+          "role": "user",
+          "content": "I remember picking a direction, then we had a few more ideas. I can’t tell which ones we settled on.",
+          "createdAt": "2026-12-25T07:38:00Z"
+        },
+        {
+          "externalId": "memory-en-0-5",
+          "role": "assistant",
+          "content": "First step: find the message where you said “Let’s use this version.” Read the reply just before it. Leave later ideas out until you decide to include them.",
+          "createdAt": "2026-12-25T07:40:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memory-en-1",
+      "platform": "claude",
+      "title": "Shorter answers, please",
+      "createdAt": "2026-12-25T05:30:00Z",
+      "updatedAt": "2026-12-25T05:36:00Z",
+      "messages": [
+        {
+          "externalId": "memory-en-1-0",
+          "role": "user",
+          "content": "When I ask a question, give me the answer first. I’ll ask if I want the reasoning.",
+          "createdAt": "2026-12-25T05:30:00Z"
+        },
+        {
+          "externalId": "memory-en-1-1",
+          "role": "assistant",
+          "content": "Got it. I’ll start with the answer.",
+          "createdAt": "2026-12-25T05:32:00Z"
+        },
+        {
+          "externalId": "memory-en-1-2",
+          "role": "user",
+          "content": "If you’re unsure, tell me which part. Don’t guess.",
+          "createdAt": "2026-12-25T05:34:00Z"
+        },
+        {
+          "externalId": "memory-en-1-3",
+          "role": "assistant",
+          "content": "If I need more information, I’ll ask.",
+          "createdAt": "2026-12-25T05:36:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memory-en-2",
+      "platform": "gemini",
+      "title": "Keep it in my voice",
+      "createdAt": "2026-12-25T01:30:00Z",
+      "updatedAt": "2026-12-25T01:32:00Z",
+      "messages": [
+        {
+          "externalId": "memory-en-2-0",
+          "role": "user",
+          "content": "When you edit my writing, keep my voice. If the wording works, leave it alone.",
+          "createdAt": "2026-12-25T01:30:00Z"
+        },
+        {
+          "externalId": "memory-en-2-1",
+          "role": "assistant",
+          "content": "I’ll fix the awkward parts and leave the rest alone.",
+          "createdAt": "2026-12-25T01:32:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memory-en-3",
+      "platform": "deepseek",
+      "title": "Only change what I ask for",
+      "createdAt": "2026-12-24T06:30:00Z",
+      "updatedAt": "2026-12-24T06:32:00Z",
+      "messages": [
+        {
+          "externalId": "memory-en-3-0",
+          "role": "user",
+          "content": "If I ask for one sentence to change, edit just that sentence. Flag anything else you notice.",
+          "createdAt": "2026-12-24T06:30:00Z"
+        },
+        {
+          "externalId": "memory-en-3-1",
+          "role": "assistant",
+          "content": "I’ll leave the other sentences as they are.",
+          "createdAt": "2026-12-24T06:32:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memory-en-4",
+      "platform": "claude",
+      "title": "The opening line I want to keep",
+      "createdAt": "2026-12-22T23:30:00Z",
+      "updatedAt": "2026-12-22T23:36:00Z",
+      "messages": [
+        {
+          "externalId": "memory-en-4-0",
+          "role": "user",
+          "content": "We worked on an opening line a few days ago. All I remember is “first step”. Here’s the draft.",
+          "createdAt": "2026-12-22T23:30:00Z",
+          "attachments": [
+            {
+              "filename": "opening-draft.txt",
+              "mimeType": "text/plain",
+              "dataUrl": "data:text/plain;base64,SSB0aG91Z2h0IHRoZSBmaXJzdCBzdGVwIHdhcyBmaWd1cmluZyBpdCBhbGwgb3V0LiBUaGVuIEkgcmVhZCBiYWNrIHRocm91Z2ggbXkgbm90ZXMgYW5kIHJlYWxpemVkIEnigJlkIGFscmVhZHkgc3RhcnRlZC4="
+            }
+          ]
+        },
+        {
+          "externalId": "memory-en-4-1",
+          "role": "assistant",
+          "content": "Here’s your line.\n\n“I thought the first step was figuring it all out. Then I read back through my notes and realized I’d already started.”",
+          "createdAt": "2026-12-22T23:32:00Z"
+        },
+        {
+          "externalId": "memory-en-4-2",
+          "role": "user",
+          "content": "Let’s use this version. Keep “already started” and cut the explanation after it.",
+          "createdAt": "2026-12-22T23:34:00Z"
+        },
+        {
+          "externalId": "memory-en-4-3",
+          "role": "assistant",
+          "content": "I thought the first step was figuring it all out. Then I read back through my notes and realized I’d already started.",
+          "createdAt": "2026-12-22T23:36:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memory-en-5",
+      "platform": "gemini",
+      "title": "Where to pick up next time",
+      "createdAt": "2026-12-23T23:30:00Z",
+      "updatedAt": "2026-12-23T23:32:00Z",
+      "messages": [
+        {
+          "externalId": "memory-en-5-0",
+          "role": "user",
+          "content": "After a few days away, my first step is always rereading the entire chat. How do I cut that down?",
+          "createdAt": "2026-12-23T23:30:00Z"
+        },
+        {
+          "externalId": "memory-en-5-1",
+          "role": "assistant",
+          "content": "Look for the last decision you made. Then read forward to see what’s unfinished.",
+          "createdAt": "2026-12-23T23:32:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memory-en-6",
+      "platform": "chatgpt",
+      "title": "How much detail do I need?",
+      "createdAt": "2026-12-17T19:30:00Z",
+      "updatedAt": "2026-12-17T19:32:00Z",
+      "messages": [
+        {
+          "externalId": "memory-en-6-0",
+          "role": "user",
+          "content": "This is new to me. Explain the reasoning behind each step for now.",
+          "createdAt": "2026-12-17T19:30:00Z"
+        },
+        {
+          "externalId": "memory-en-6-1",
+          "role": "assistant",
+          "content": "I’ll include the reasoning alongside each step.",
+          "createdAt": "2026-12-17T19:32:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memory-en-7",
+      "platform": "codex",
+      "title": "What changed in this version?",
+      "createdAt": "2026-12-24T03:30:00Z",
+      "updatedAt": "2026-12-24T03:32:00Z",
+      "messages": [
+        {
+          "externalId": "memory-en-7-0",
+          "role": "user",
+          "content": "Show me what changed between the two versions before you overwrite anything.",
+          "createdAt": "2026-12-24T03:30:00Z",
+          "attachments": [
+            {
+              "filename": "revision-notes.txt",
+              "mimeType": "text/plain",
+              "dataUrl": "data:text/plain;base64,U2hvdyBtZSB3aGF0IGNoYW5nZWQgYmV0d2VlbiB0aGUgdHdvIHZlcnNpb25zIGJlZm9yZSB5b3Ugb3ZlcndyaXRlIGFueXRoaW5nLg=="
+            }
+          ]
+        },
+        {
+          "externalId": "memory-en-7-1",
+          "role": "assistant",
+          "content": "I’ll show the differences and wait for you to confirm.",
+          "createdAt": "2026-12-24T03:32:00Z"
+        }
+      ]
+    },
+    {
+      "externalId": "memory-en-8",
+      "platform": "kimi",
+      "title": "Too many ideas at once",
+      "createdAt": "2026-12-19T22:30:00Z",
+      "updatedAt": "2026-12-19T22:32:00Z",
+      "messages": [
+        {
+          "externalId": "memory-en-8-0",
+          "role": "user",
+          "content": "I’ve saved a lot of ideas. Which ones should I act on now?",
+          "createdAt": "2026-12-19T22:30:00Z"
+        },
+        {
+          "externalId": "memory-en-8-1",
+          "role": "assistant",
+          "content": "Start with the idea that already has a clear first step. The others can wait.",
+          "createdAt": "2026-12-19T22:32:00Z"
+        }
+      ]
+    }
+  ]
+}

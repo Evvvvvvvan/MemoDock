@@ -68,6 +68,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"unsafe"
@@ -192,13 +193,58 @@ func beginSnapshot(path string, flags C.int) (*Store, error) {
 	return s, nil
 }
 
+func needsPrivateWALSnapshot(path string) (bool, error) {
+	if runtime.GOOS != "windows" {
+		return false, nil
+	}
+	source, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer source.Close()
+	var header [20]byte
+	if _, err := io.ReadFull(source, header[:]); err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return false, nil
+		}
+		return false, err
+	}
+	if string(header[:16]) != "SQLite format 3\x00" || (header[18] != 2 && header[19] != 2) {
+		return false, nil
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		info, err := os.Lstat(path + suffix)
+		if errors.Is(err, os.ErrNotExist) {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if !info.Mode().IsRegular() {
+			return false, errors.New("外部 WAL 辅助文件类型异常")
+		}
+	}
+	return false, nil
+}
+
 // 外部库始终以严格只读模式打开。系统 SQLite 无法为冷关闭的 WAL 库打开只读
 // 连接时，仅复制没有日志且复制期间未变化的主文件，禁止在原始目录生成侧文件。
 func OpenSourceDB(path string) (*Store, error) {
-	s, err := beginSnapshot(path, C.SQLITE_OPEN_READONLY)
-	if sqliteCode(err) != int(C.SQLITE_CANTOPEN) {
-		return s, err
+	private, err := needsPrivateWALSnapshot(path)
+	if err != nil {
+		return nil, err
 	}
+	if private {
+		return copySourceSnapshot(path, errors.New("外部 WAL 库无法安全创建只读快照"))
+	}
+	snapshot, err := beginSnapshot(path, C.SQLITE_OPEN_READONLY)
+	if sqliteCode(err) != int(C.SQLITE_CANTOPEN) {
+		return snapshot, err
+	}
+	return copySourceSnapshot(path, err)
+}
+
+func copySourceSnapshot(path string, err error) (*Store, error) {
 	source, e := os.Open(path)
 	if e != nil {
 		return nil, err
@@ -257,7 +303,7 @@ func OpenSourceDB(path string) (*Store, error) {
 	if e != nil || !os.SameFile(initial, current) || !initial.ModTime().Equal(current.ModTime()) || initial.Size() != n || current.Size() != n || !clean() {
 		return nil, errors.New("读取时源库已变化，请重试")
 	}
-	s, e = beginSnapshot(copyPath, C.SQLITE_OPEN_READWRITE)
+	s, e := beginSnapshot(copyPath, C.SQLITE_OPEN_READWRITE)
 	if e != nil {
 		return nil, e
 	}

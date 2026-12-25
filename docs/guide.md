@@ -156,8 +156,13 @@ The conversation JSON in one ZIP can total up to 4 GiB uncompressed. Each chat, 
 | Claude | Export ZIP or JSON with messages, available attachments and separate `thinking` blocks. |
 | DeepSeek | ZIP or JSON. The importer follows the active branch and separates `THINK` from `RESPONSE`. |
 | Gemini | Google Takeout activity in JSON or a ZIP containing it. The importer recognizes English and Chinese activity prefixes. |
+| Alma | Leave **Auto-detect** on or choose **Alma**. Import a thread JSON (`alma thread export <id> --format json`), an array of threads, or a data export ZIP containing `threads.json`. Look for the `Alma` tag. When you select Alma, the ZIP must contain exactly one `threads.json`, even across subfolders. Reimport keeps your edited title. If the existing chat’s origin is unclear or the new history looks incomplete, MemoDock warns you and leaves the chat unchanged. Only user and assistant text is kept, not tool calls, reasoning or attachments. |
 | MemoDock | Conversation ZIP or JSON. Use settings to restore a database snapshot. |
 | Local notes | One UTF-8 `.md` or `.txt` file up to 2 MiB. Identical text is skipped. Link it to a project after import. |
+
+**Continuing Alma imports after moving chats via a MemoDock conversation ZIP:** Select **Alma: link**, choose a trusted original Alma export (not the MemoDock backup), and confirm. Only migrated chats marked as Alma in the ZIP are eligible. The existing message IDs, roles, text and order must match the beginning of the original export exactly. MemoDock links matching chats and appends new messages, leaving all others untouched. Switch back to **Auto-detect** or **Alma** for later updates. An `alma:` ID prefix or tag alone does not establish origin.
+
+**Mixed arrays:** If an array contains Alma threads alongside other formats, **Auto-detect** imports Alma first and lists the skipped entries. Import the Claude export separately to include those chats.
 
 ## Browser extension
 

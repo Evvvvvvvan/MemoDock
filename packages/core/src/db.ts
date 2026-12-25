@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { trustedImportOrigin } from './import-origin.js';
 import { makeStableId } from './stable-id.js';
 import { readSourceReport, saveWorkspaces, SourceScan, SOURCE_ARCHIVE_SQL } from './source-inventory.js';
 import { workBuddyPreview, workBuddyStaleTitle, workBuddyTitle, workBuddyWrapped } from './workbuddy.js';
@@ -23,6 +24,7 @@ import {
   ConversationSummary,
   DEFAULT_CONFIG,
   DiagnoseReport,
+  ImportOrigin,
   LocalAgentId,
   MemoDockConfig,
   MessageInput,
@@ -195,6 +197,8 @@ function mergeAgentHistory(previous: MessageRecord[], incoming: MessageInput[]):
   return merged;
 }
 
+export class ImportConflictError extends Error {}
+
 export class MemoDockStore {
   public readonly dataDir: string;
   public readonly dbPath: string;
@@ -355,6 +359,9 @@ export class MemoDockStore {
       targetDb.exec('BEGIN');
       try {
         if (existingTables.has('conversations')) {
+          if (src.prepare('PRAGMA table_info(conversations)').all().some(col => col.name === 'import_origin')) {
+            convCols.push('import_origin');
+          }
           const rows = this.readSalvageRows(src, 'conversations', convCols);
           const ins = targetDb.prepare(
             `INSERT OR IGNORE INTO conversations (${convCols.join(', ')})
@@ -589,6 +596,7 @@ export class MemoDockStore {
         synced_at TEXT NOT NULL,
         source_path TEXT NOT NULL DEFAULT '',
         source_mtime_ms REAL NOT NULL DEFAULT 0,
+        import_origin TEXT NOT NULL DEFAULT '',
         UNIQUE(platform, external_id)
       );
 
@@ -698,6 +706,19 @@ export class MemoDockStore {
         tokenize = 'unicode61'
       );
     `);
+    const hasOrigin = () => targetDb.prepare('PRAGMA table_info(conversations)').all()
+      .some(column => column.name === 'import_origin');
+    if (!hasOrigin()) {
+      // Another process may migrate this shared library while we wait for the lock.
+      targetDb.exec('BEGIN IMMEDIATE');
+      try {
+        if (!hasOrigin()) targetDb.exec("ALTER TABLE conversations ADD COLUMN import_origin TEXT NOT NULL DEFAULT ''");
+        targetDb.exec('COMMIT');
+      } catch (err) {
+        targetDb.exec('ROLLBACK');
+        throw err;
+      }
+    }
     targetDb.exec(RELAY_SCHEMA);
   }
 
@@ -1156,6 +1177,72 @@ export class MemoDockStore {
     return incomingMessages;
   }
 
+  private linkAlma(id: string, messages: MessageInput[]) {
+    const current = this.db.prepare(`SELECT title, tags_json, starred, message_count, attachment_count
+      FROM conversations WHERE id=? AND platform='custom' AND external_id GLOB 'alma:*' AND import_origin='alma-pending'`
+    ).get(id);
+    if (!current) {
+      throw new ImportConflictError('没有对应的待关联归档，未写入 / No matching pending Alma archive');
+    }
+    // Linking replaces the stored messages. Unlike a normal Alma refresh, even
+    // insertions and continuations inside the saved prefix are ambiguous here.
+    const mismatch = new ImportConflictError('Alma 关联要求非空纯文本历史逐条完全匹配，已保留原归档 / Expected an exact plain-text Alma history prefix; original kept');
+    if (current.attachment_count || this.db.prepare('SELECT 1 FROM attachments WHERE conversation_id=? LIMIT 1').get(id)) {
+      throw mismatch;
+    }
+    const history = this.db.prepare('SELECT external_id, role, content, thinking FROM messages WHERE conversation_id=? ORDER BY seq');
+    let count = 0;
+    for (const old of history.iterate(id)) {
+      const next = messages[count++];
+      if (!next || old.thinking || !String(old.content).trim() || !String(old.external_id).trim() ||
+          old.external_id !== next.externalId || old.role !== next.role || old.content !== next.content) {
+        throw mismatch;
+      }
+    }
+    if (!count || count !== current.message_count) throw mismatch;
+    this.db.prepare("UPDATE conversations SET import_origin='alma' WHERE id=?").run(id);
+    // ZIPs carry the visible title but not the manual_titles table. Keep it on future refreshes too.
+    this.db.prepare('INSERT OR IGNORE INTO manual_titles(conversation_id) VALUES(?)').run(id);
+    return current;
+  }
+
+  private checkCustomImport(id: string, prevId: string, origin: ImportOrigin, messages: MessageInput[]): string | undefined {
+    // Check both keys under the write lock, before saving attachments or deleting a redirect.
+    const saved = this.db.prepare(`SELECT id, external_id, import_origin, title,
+      EXISTS(SELECT 1 FROM manual_titles WHERE conversation_id=c.id) AS manual
+      FROM conversations c WHERE id IN (?, ?)`
+    ).all(id, prevId);
+    for (const row of saved) {
+      if (row.import_origin === 'alma-pending' && origin === 'alma' && row.id === id) {
+        throw new ImportConflictError('请选「Alma 关联」并使用 Alma 原始导出核对历史 / Choose Alma: link with the original Alma export');
+      }
+      // Pending is a restore-only state, not a source that may update itself.
+      if (row.import_origin !== origin || origin === 'alma-pending' ||
+          ((!origin || row.id === prevId) && String(row.external_id).startsWith('alma:'))) {
+        throw new ImportConflictError('对话来源冲突或来源不明，已保留原归档 / Import origin conflict or unknown origin; original kept');
+      }
+    }
+    const current = saved.find(row => row.id === id);
+    if (!current || origin !== 'alma') return;
+
+    // New messages can mask a dropped reply. Allow insertions and continuations,
+    // but require the complete old text in order, with the same IDs and roles.
+    const history = this.db.prepare('SELECT external_id, role, content FROM messages WHERE conversation_id=? ORDER BY seq');
+    let cursor = 0;
+    for (const old of history.iterate(id)) {
+      while (cursor < messages.length) {
+        const next = messages[cursor];
+        if (old.external_id === next.externalId && old.role === next.role && next.content.startsWith(String(old.content))) break;
+        cursor++;
+      }
+      if (cursor === messages.length) {
+        throw new ImportConflictError('Alma 消息缺失或正文不完整，已保留原归档 / Incomplete Alma history; original kept');
+      }
+      cursor++;
+    }
+    return current.manual ? String(current.title) : undefined;
+  }
+
   public upsertConversation(input: UpsertConversationInput): { id: string; created: boolean } {
     const externalId = (input.externalId || '').trim();
     if (!externalId) {
@@ -1183,7 +1270,12 @@ export class MemoDockStore {
       (m) => (m.content && m.content.trim().length > 0) || (m.attachments && m.attachments.length > 0)
     );
 
-    const existingDetail = existing ? this.getConversation(id) : prevExisting ? this.getConversation(prevId) : null;
+    const request = input[trustedImportOrigin];
+    const linking = request === 'alma-link';
+    const importOrigin: ImportOrigin = linking ? 'alma' : request ?? '';
+    // Alma text imports need only the ordered history check inside the transaction below.
+    const existingDetail = importOrigin === 'alma' ? null :
+      existing ? this.getConversation(id) : prevExisting ? this.getConversation(prevId) : null;
 
     if ((input.platform === 'pi' || input.platform === 'omp') && existingDetail?.messages.some((old, i) => {
       const next = rawCleanMessages[i];
@@ -1249,10 +1341,9 @@ export class MemoDockStore {
 
     const prevTags = safeParseJson<string[]>(prevExisting?.tags_json, []);
     const existingTags = safeParseJson<string[]>(existing?.tags_json, []);
-    const mergedTags = input.tags
-      ? Array.from(new Set([...prevTags, ...input.tags].map((t) => t.trim()).filter(Boolean)))
-      : Array.from(new Set([...existingTags, ...prevTags].map((t) => t.trim()).filter(Boolean)));
-    const starred =
+    const tags = input.tags && !input.mergeTags ? [] : existingTags;
+    let mergedTags = Array.from(new Set([...tags, ...prevTags, ...(input.tags ?? [])].map((t) => t.trim()).filter(Boolean)));
+    let starred =
       input.starred !== undefined
         ? input.starred
           ? 1
@@ -1261,8 +1352,17 @@ export class MemoDockStore {
           ? 1
           : 0;
 
-    this.db.exec('BEGIN');
+    this.db.exec(input.platform === 'custom' ? 'BEGIN IMMEDIATE' : 'BEGIN');
     try {
+      if (linking) {
+        if (prevId) throw new ImportConflictError('Alma 关联不能迁移对话 ID / Cannot redirect an Alma link');
+        const saved = this.linkAlma(id, finalMessages);
+        title = String(saved.title);
+        mergedTags = safeParseJson<string[]>(String(saved.tags_json), []);
+        starred = Number(saved.starred);
+      } else if (input.platform === 'custom') {
+        title = this.checkCustomImport(id, prevId, importOrigin, finalMessages) ?? title;
+      }
       const attachmentRecords: AttachmentRecord[] = [];
       const bodyParts: string[] = [];
       const attachmentNames: string[] = [];
@@ -1326,8 +1426,8 @@ export class MemoDockStore {
           `INSERT INTO conversations (
             id, external_id, platform, title, url, model, workspace_cwd,
             tags_json, starred, message_count, attachment_count, preview,
-            created_at, updated_at, synced_at, source_path, source_mtime_ms
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            created_at, updated_at, synced_at, source_path, source_mtime_ms, import_origin
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             title = excluded.title,
             url = CASE WHEN excluded.url != '' THEN excluded.url ELSE conversations.url END,
@@ -1360,7 +1460,8 @@ export class MemoDockStore {
           updatedAt,
           syncedAt,
           input.sourcePath || '',
-          input.sourceMtimeMs || 0
+          input.sourceMtimeMs || 0,
+          importOrigin
         );
 
       if (input.platform === 'antigravity' && input.sourceKind === 'agent_collector' &&
@@ -1466,7 +1567,8 @@ export class MemoDockStore {
         this.db
           .prepare(`UPDATE conversations SET ${updates.join(', ')} WHERE id = ?`)
           .run(...params, id);
-        if (patch.title !== undefined && (existing.platform === 'gemini' || PLATFORM_META[existing.platform as PlatformId]?.category === 'agent')) {
+        if (patch.title !== undefined && (existing.import_origin === 'alma' || existing.platform === 'gemini' ||
+            PLATFORM_META[existing.platform as PlatformId]?.category === 'agent')) {
           this.db.prepare('INSERT OR IGNORE INTO manual_titles(conversation_id) VALUES(?)').run(id);
         }
         if (needsFtsRebuild) {
@@ -1489,6 +1591,8 @@ export class MemoDockStore {
     return {
       id: String(row.id),
       externalId: String(row.external_id),
+      importOrigin: row.import_origin === 'alma' || row.import_origin === 'custom' || row.import_origin === 'alma-pending'
+        ? row.import_origin : '',
       platform: String(row.platform) as PlatformId,
       title: String(row.title),
       url: String(row.url || ''),

@@ -1,13 +1,14 @@
 # MemoDock平台标识来源
 
-核对日期为2026-12-18。桌面和扩展面板从[同一份平台映射](platform-icons.ts)导入静态资源，Vite和esbuild在构建时打包。加载对话时无需联网取图。自定义导入沿用通用文件标识。
+核对日期为2026-12-18。桌面和扩展面板从[同一份平台映射](platform-icons.ts)导入静态资源，Vite和esbuild在构建时打包。加载对话时无需联网取图。Alma 图标依据 `custom` 对话的导入来源 `importOrigin: alma` 显示，不靠 `alma:` 前缀判断，其他自定义导入沿用通用文件标识。
 
 ## 本机macOS应用包
 
-下表文件位于应用包的 `Contents/Resources` 内。ICNS用系统iconutil取出128px原始图层，Codex使用ChatGPT随附的独立产品图标。
+下表文件位于应用包的 `Contents/Resources` 内。除另有说明外，ICNS用系统iconutil取出128px原始图层，Codex使用ChatGPT随附的独立产品图标。
 
 | 资源 | 应用与版本 | 来源 |
 | --- | --- | --- |
+| [alma](platforms/alma.png) | Alma 0.4.3017 | AppIcon.icns，系统 sips 缩至128px |
 | [antigravity](platforms/antigravity.png) | Antigravity 2.35.2 | icon.icns |
 | [codex](platforms/codex.png) | ChatGPT 26.1212.42035 | icon-codex-light.png，等比缩至128px |
 | [chatgpt](platforms/chatgpt.png) | ChatGPT 26.1212.42035 | electron.icns |

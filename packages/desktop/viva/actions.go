@@ -231,6 +231,9 @@ func saveTo(path string, r io.Reader) error {
 }
 
 func (m *model) platformName(id string) string {
+	if id == "alma" {
+		return "Alma"
+	}
 	for _, p := range m.platforms {
 		if p.ID == id {
 			return p.Name

@@ -331,7 +331,10 @@ func (s *Store) Restore(filename string) (M, error) {
 	if err = staged.copyDatabaseFrom(source); err != nil {
 		return nil, err
 	}
-	if err = staged.Exec("PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;" + archiveSchema); err != nil {
+	if err = staged.Exec("PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;"); err != nil {
+		return nil, err
+	}
+	if err = staged.ensureArchiveSchema(); err != nil {
 		return nil, err
 	}
 	if _, err = staged.Query("SELECT " + attachmentCols + " FROM attachments a LIMIT 0"); err != nil {

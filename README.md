@@ -130,7 +130,7 @@ If the source changes or a new decision replaces an old one, the old summary dro
 
 Can’t remember which AI you asked? Search for a few words you remember. If all you have is a filename, find it in **Attachments** and choose **Source** to see the conversation around it. Your saved chats stay readable offline when you switch accounts.
 
-Drop a ChatGPT, Claude or DeepSeek export or Google Takeout’s Gemini activity into **Import to MemoDock**. Bring Markdown and plain text notes along, too. [Supported files](docs/guide.md#import-files)
+Drop a ChatGPT, Claude, DeepSeek or Alma export or Google Takeout’s Gemini activity into **Import to MemoDock**. Bring Markdown and plain text notes along, too. [Supported files](docs/guide.md#import-files)
 
 If a ChatGPT export exceeds 200 MiB or contains numbered JSON files, choose the original ZIP. The desktop reads the parts in order and saves the attachments they reference. [Limits and troubleshooting](docs/guide.md#import-files)
 

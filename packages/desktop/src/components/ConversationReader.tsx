@@ -31,7 +31,7 @@ import {
   fetchConversationMatches,
   openSafeExternal,
 } from '../api';
-import { PLATFORM_MAP, type AttachmentRecord, type ConversationDetail, type MessageRecord } from '../types';
+import { type AttachmentRecord, type ConversationDetail, type MessageRecord } from '../types';
 import { evidenceLabel, resolveEvidence, type EvidenceTarget } from '../evidence';
 import '../styles/evidence.css';
 import {
@@ -41,7 +41,7 @@ import {
 } from '../utils/format';
 import { highlightSafeHtml, renderMarkdownSafe } from '../utils/markdown';
 import { AttachmentImage } from './AttachmentImage';
-import { PlatformIcon } from './PlatformIcon';
+import { conversationBrand, PlatformIcon } from './PlatformIcon';
 
 interface ConversationReaderProps {
   conversation: ConversationDetail | null;
@@ -434,7 +434,7 @@ export const ConversationReader: React.FC<ConversationReaderProps> = ({
     );
   }
 
-  const meta = PLATFORM_MAP[conversation.platform] || PLATFORM_MAP.custom;
+  const meta = conversationBrand(conversation);
   const updatedAt = formatFullTime(conversation.updatedAt);
   const hasWebUrl = /^https?:\/\//i.test(conversation.url || '');
 

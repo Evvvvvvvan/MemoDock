@@ -35,6 +35,58 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   });
 
+  it('imports Alma thread JSON, arrays and data backups without duplicating messages or keeping tool output', () => {
+    const store = new MemoDockStore(path.join(tmpRoot, 'alma-store'));
+    const createdAt = '2025-01-01T00:00:00.000Z';
+    const thread = {
+      id: 'atlas', title: 'Prompted Atlas', model: 'demo', createdAt, updatedAt: 1735689660000,
+      messages: [
+        { id: 'u', threadId: 'atlas', timestamp: 1735689601, message: { role: 'user', parts: [{ type: 'text', text: '路线？' }] } },
+        { threadId: 'atlas', message: { role: 'tool', parts: [{ type: 'text', text: 'result' }] } },
+        { threadId: 'atlas', message: { id: 'a', role: 'assistant', parts: [
+          { type: 'reasoning', text: 'hidden' }, { type: 'text', text: '桥头' },
+          { type: 'tool-call', text: 'call' }, { type: 'text', text: '左转' },
+        ] } },
+      ],
+    };
+    const load = (data, format = 'auto') => importBufferIntoStore(store, Buffer.from(JSON.stringify(data)), 'chat.json', format);
+    try {
+      assert.deepEqual(load(thread), { detectedFormat: 'alma', imported: 1, updated: 0, skipped: 0, errors: [] });
+      const id = store.search({ platform: 'custom' }).items[0].id;
+      const chat = store.getConversation(id);
+      assert.equal(chat.externalId, 'alma:atlas');
+      assert.equal(chat.title, thread.title);
+      assert.equal(chat.model, thread.model);
+      assert.deepEqual(chat.tags, ['Alma']);
+      assert.equal(chat.createdAt, createdAt);
+      assert.equal(chat.updatedAt, '2025-01-01T00:01:00.000Z');
+      assert.equal(chat.messages[0].createdAt, '2025-01-01T00:00:01.000Z');
+      assert.deepEqual(chat.messages.map(m => [m.externalId, m.role, m.content, m.thinking]), [
+        ['u', 'user', '路线？', ''], ['a', 'assistant', '桥头\n左转', ''],
+      ]);
+      const second = { id: 'map', messages: [{ _dbId: 'db1', _createdAt: createdAt, role: 'user', content: 'test' }] };
+      store.updateTags(id, ['Atlas']);
+      const batch = [second, thread];
+      assert.deepEqual(load(batch, 'alma'), { detectedFormat: 'alma', imported: 1, updated: 1, skipped: 0, errors: [] });
+      assert.equal(load(batch).updated, 2);
+      assert.deepEqual(store.getConversation(id).tags, ['Atlas', 'Alma']);
+      assert.deepEqual(store.getConversation(id).messages.map(m => m.id), chat.messages.map(m => m.id));
+      const zip = zipSync({
+        'settings.json': strToU8('not a chat'),
+        'manifest.json': strToU8('{"version":1,"includedData":["threads"]}'),
+        'threads.json': strToU8(JSON.stringify([second])),
+      });
+      assert.equal(importBufferIntoStore(store, Buffer.from(zip), 'data.zip').updated, 1);
+      assert.equal(store.search({}).total, 2);
+      const generic = [{ id: 'atlas', messages: [{ role: 'user', content: 'other', parts: [{ type: 'text', text: 'other' }] }] }];
+      assert.equal(load(generic, 'alma').errors.length, 1);
+      assert.equal(load(generic).detectedFormat, 'generic');
+      assert.equal(store.getConversation(id).messages.length, 2);
+    } finally {
+      store.close();
+    }
+  });
+
   it('imports ChatGPT official JSON and ZIP with active-branch traversal and lossless image_asset_pointer extraction', () => {
     const chatgptExport = [
       {
@@ -171,6 +223,8 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
     }]));
     const entries = {
       'profile.json': strToU8('{}'),
+      'manifest.json': strToU8('{}'),
+      'threads.json': strToU8('unrelated'),
       'preferences-backup.json': strToU8('{}'),
       'data/__MACOSX/conversations-000.json': strToU8('ignored'),
       'data/conversations-010.json': shard('last'),

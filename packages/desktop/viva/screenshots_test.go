@@ -43,6 +43,9 @@ func TestHandoffScreens(t *testing.T) {
 			}
 			m := &model{ctx: t.Context(), assets: "../dist/native-assets", pending: map[int64]callback{}, requests: make(chan []byte, 12)}
 			check(m.loadAssets())
+			if m.icons["alma"].Width != 40 {
+				t.Fatal("未加载 Alma 导入图标")
+			}
 			if m.icons["memodock"].Width == 0 {
 				t.Fatal("演示图缺少应用图标")
 			}

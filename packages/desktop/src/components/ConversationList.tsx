@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { PLATFORM_LIST, PLATFORM_MAP, type PlatformId, type SearchResultItem, type TagCount } from '../types';
 import { conversationPreview, formatRelativeTime, splitHighlightSegments } from '../utils/format';
-import { PlatformIcon } from './PlatformIcon';
+import { conversationBrand, PlatformIcon } from './PlatformIcon';
 
 interface ConversationListProps {
   sidebarCollapsed: boolean;
@@ -405,7 +405,7 @@ export const ConversationList: React.FC<ConversationListProps> = ({
         ) : (
           <>
             {items.map((item) => {
-              const meta = PLATFORM_MAP[item.platform] || PLATFORM_MAP.custom;
+              const meta = conversationBrand(item);
               const isSelected = item.id === selectedId;
               const isChecked = checkedIds.has(item.id);
 

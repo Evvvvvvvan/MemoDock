@@ -50,7 +50,7 @@ export type LocalAgentId =
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
-export type ImportFormatHint = 'auto' | 'chatgpt' | 'claude' | 'deepseek' | 'gemini' | 'memodock';
+export type ImportFormatHint = 'auto' | 'chatgpt' | 'claude' | 'deepseek' | 'gemini' | 'alma' | 'alma-link' | 'memodock';
 
 export type McpClientId =
   | 'antigravity'
@@ -153,6 +153,7 @@ export interface MessageRecord {
 export interface ConversationSummary {
   id: string;
   externalId: string;
+  importOrigin?: 'alma' | 'alma-pending' | 'custom' | '';
   platform: PlatformId;
   title: string;
   url: string;

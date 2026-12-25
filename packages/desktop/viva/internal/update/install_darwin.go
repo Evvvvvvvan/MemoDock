@@ -163,7 +163,7 @@ func unpack(file *os.File, dir string, n int64) (string, error) {
 			return "", err
 		}
 		mode := os.FileMode(0644)
-		if name == "MemoDock.app/Contents/MacOS/MemoDock" {
+		if name == "MemoDock.app/Contents/MacOS/MemoDock" || name == "MemoDock.app/Contents/Helpers/memodock" {
 			mode = 0755
 		}
 		out, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)

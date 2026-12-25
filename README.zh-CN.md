@@ -239,6 +239,17 @@ Codex、Claude Code、Gemini CLI、Cursor、OpenCode、DeepSeek Harness、Hermes
 
 **另两种用草稿续聊。** [Trae CN](docs/guide.zh-CN.md#trae-cn)支持导入Markdown，也可自行开启本机钩子收录后续问答。续聊时复制草稿，在Trae CN中粘贴。Grok Bot只读取指定目录的导出文件，续聊时只填草稿。[同步目录](docs/guide.zh-CN.md#本地来源) · [导入与恢复](docs/guide.zh-CN.md#导入会话)
 
+## Agent 命令行
+
+**“昨天和 Claude Code 聊过支付模块重构，今天能让 Codex 接着做吗？”** 只要记忆坞已同步那段对话并将它归到当前项目，就不用再手动复制聊天记录。在「数据与设置 → 配对与安全」[启用随包 CLI](docs/agent-cli.md#install) 后，可信的本机 AI 可以在项目根目录先看上次的目标，再找当时的讨论：
+
+```sh
+memodock context --max-tokens 4096
+memodock search "支付模块" --limit 5
+```
+
+找到相关对话后，AI 可以用搜索结果里的 `conversationId` 查看最近的消息，核对当时定了什么、哪些问题还没解决。[查看完整示例：从找回原话到提交记忆供审核](docs/agent-cli.md)。
+
 ## MCP接入
 
 **换一个Agent继续。** 在「项目接力 → 上下文」看它能带走什么，再从项目根目录启动。项目Stdio和HTTP项目密钥提供6个工具，可以读取上下文、只取上次之后的变化、核对证据和提交候选。查看[开场命令、SDK与记忆交换格式](docs/project-context.md#中文上手)。

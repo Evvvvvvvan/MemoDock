@@ -58,6 +58,8 @@ This starts new conversations with context. Experimental direct import into Anti
 
 ## CLI
 
+[Standalone Agent CLI / 独立命令行](agent-cli.md) adds project session browsing and JSON results. The desktop commands below keep their original output.
+
 Run these commands in the project root. Set `MEMODOCK_BIN` to the absolute executable path shown on the MCP page. On Windows, use `MemoDock.exe` and capture stdout through a pipe. The examples use a POSIX shell. `MEMODOCK_DATA_DIR` selects a non-default archive.
 
 在项目根目录运行。`MEMODOCK_BIN`指向「MCP接入」显示的可执行文件，Windows使用`MemoDock.exe`并通过管道读取输出。下列示例采用POSIX终端。自定义数据目录可设置`MEMODOCK_DATA_DIR`。

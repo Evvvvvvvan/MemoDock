@@ -2,6 +2,26 @@ package main
 
 // 词条只用于界面和内置提示，不翻译用户的标题、消息和文件名。
 var englishText = map[string]string{
+	"命令行工具 CLI": "Command line tools",
+	"CLI 未启用":   "CLI disabled",
+	"CLI 已启用":   "CLI enabled",
+	"CLI 已禁用":   "CLI disabled",
+	"CLI 已就绪":   "CLI ready",
+	"启用 CLI":    "Enable CLI",
+	"启用 CLI？":   "Enable the CLI?",
+	"修复入口":      "Repair command",
+	"检测环境":      "Check setup",
+	"无法定位桌面程序":  "Could not locate the desktop app.",
+	"未找到 CLI，请安装完整桌面包。":                                                  "CLI not found. Install the full desktop package.",
+	"请重启终端或 AI 客户端后再检测 PATH。":                                            "Restart your terminal or AI client to pick up PATH changes.",
+	"安装路径含有 PATH 不支持的字符。":                                                "The installation path contains unsupported PATH characters.",
+	"严格配对已开启，调用时需要 MEMODOCK_TOKEN。":                                      "Strict pairing is on. CLI access requires MEMODOCK_TOKEN.",
+	"启用后，可信的本机程序可读取项目历史并提交待审核记忆。":                                        "Let trusted local apps read project history and propose memories for review.",
+	"检测到其他同名命令。请核对 PATH 或使用下方完整路径。":                                      "Another command has this name. Check PATH or use the full path below.",
+	"请确认 ~/.local/bin 已在 PATH 中，然后重启终端或 AI 客户端。":                         "Check that ~/.local/bin is on PATH, then restart your terminal or AI client.",
+	"将随包的 bin 目录加入当前用户 PATH。可信的本机程序可读取项目历史并提交记忆候选。":                      "Add the bundled bin folder to your user PATH. Trusted local apps can read project history and propose memories.",
+	"将在 ~/.local/bin 创建 memodock 链接，不修改 Shell 配置。可信的本机程序可读取项目历史并提交记忆候选。": "Create a memodock link in ~/.local/bin without editing shell profiles. Trusted local apps can read project history and propose memories.",
+
 	"请指定Node.js可执行文件的完整路径": "Choose the Node.js executable using its full path.",
 	"请将脚本保存为.cjs文件": "Save the script with a .cjs extension.",
 	"Windows脚本和Node.js路径不能包含双引号、百分号或感叹号": "On Windows, avoid double quotes, percent signs and exclamation marks in the script and Node.js paths.",

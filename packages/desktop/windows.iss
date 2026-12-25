@@ -22,14 +22,19 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 RestartApplications=no
+ChangesEnvironment=yes
 
 [Files]
 ; 私有程序和资源必须来自同一包，历史预览版的数字版本高于 0.x。
 Source: "{#AppSource}\MemoDock.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#AppSource}\bin\memodock.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "{#AppSource}\Resources\*"; DestDir: "{app}\Resources"; Flags: ignoreversion recursesubdirs
 
 [Icons]
 Name: "{userprograms}\MemoDock"; Filename: "{app}\MemoDock.exe"; WorkingDir: "{app}"
+
+[UninstallRun]
+Filename: "{app}\MemoDock.exe"; Parameters: "--remove-agent-cli"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveAgentCLI"
 
 [Run]
 Filename: "{app}\MemoDock.exe"; Description: "{cm:LaunchProgram,MemoDock}"; Flags: nowait postinstall skipifsilent unchecked

@@ -160,6 +160,10 @@ The conversation JSON in one ZIP can total up to 4 GiB uncompressed. Each chat, 
 | MemoDock | Conversation ZIP or JSON. Use settings to restore a database snapshot. |
 | Local notes | One UTF-8 `.md` or `.txt` file up to 2 MiB. Identical text is skipped. Link it to a project after import. |
 
+**Continuing Alma imports after moving chats via a MemoDock conversation ZIP:** Select **Alma: link**, choose a trusted original Alma export (not the MemoDock backup), and confirm. Only migrated chats marked as Alma in the ZIP are eligible. The existing message IDs, roles, text and order must match the beginning of the original export exactly. MemoDock links matching chats and appends new messages, leaving all others untouched. Switch back to **Auto-detect** or **Alma** for later updates. An `alma:` ID prefix or tag alone does not establish origin.
+
+**Mixed arrays:** If an array contains Alma threads alongside other formats, **Auto-detect** imports Alma first and lists the skipped entries. Import the Claude export separately to include those chats.
+
 ## Browser extension
 
 **Several Gemini chats have the same title?** Update the desktop to 0.0.21 or later first, then update the extension to 1.2.7 or later. Refresh any open Gemini tabs. Open each affected chat, wait for its title and messages to load, then sync. The extension matches the current chat link. MemoDock corrects an old name only when it matches the last title the extension successfully synced. Desktop renames stay in place. If you changed browsers or cleared the extension cache, you can rename the chat manually on the desktop.

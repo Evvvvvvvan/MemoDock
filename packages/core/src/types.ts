@@ -145,8 +145,11 @@ export interface MessageRecord {
 
 export type ConversationSourceKind = 'web_dom' | 'agent_collector' | 'import' | 'api';
 
+export type ImportOrigin = '' | 'custom' | 'alma-pending' | 'alma';
+
 export interface UpsertConversationInput {
-  [trustedImportOrigin]?: 'alma';
+  /** 'alma-link' is a parser-only request, never a persisted origin. */
+  [trustedImportOrigin]?: Exclude<ImportOrigin, ''> | 'alma-link';
   externalId: string;
   previousExternalId?: string;
   /** Gemini上次成功同步的网页标题，用于核对归档中的旧标题。 */
@@ -181,7 +184,7 @@ export type SourceArchive = 'archived' | 'active' | 'unknown';
 export interface ConversationSummary {
   id: string;
   externalId: string;
-  importOrigin?: 'alma' | '';
+  importOrigin?: ImportOrigin;
   platform: PlatformId;
   title: string;
   url: string;
@@ -233,7 +236,7 @@ export interface StatsSummary {
   lastBackupAt: string | null;
 }
 
-export type ImportFormatHint = 'auto' | 'chatgpt' | 'claude' | 'deepseek' | 'gemini' | 'alma' | 'memodock';
+export type ImportFormatHint = 'auto' | 'chatgpt' | 'claude' | 'deepseek' | 'gemini' | 'alma' | 'alma-link' | 'memodock';
 
 export interface ImportSummary {
   detectedFormat: string;

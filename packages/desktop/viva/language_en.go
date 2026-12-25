@@ -626,6 +626,15 @@ var englishText = map[string]string{
 	"异常 %d":      "Issues %d",
 	"异常归档":       "Damaged archive",
 	"归档格式":       "Format",
+
+	"Alma 关联": "Alma: link",
+	"选择原始 Alma 导出": "Choose an original Alma export",
+	"请选择 Alma ZIP 或 JSON 文件": "Choose an Alma ZIP or JSON file",
+	"仅关联从 MemoDock 对话 ZIP 迁移且历史完全匹配的对话，不新增对话。": "Link only chats migrated via a MemoDock ZIP whose history matches the original. No new chats will be created.",
+	"关联迁移的 Alma 对话？": "Link migrated Alma chats?",
+	"仅关联原有消息逐条匹配的对话，并追加新消息。其他对话将跳过。": "Only chats whose entire history matches will be linked and updated with new messages. All others will be skipped.",
+	"选择原始 ZIP 或 JSON。迁移后要继续更新，请选「Alma 关联」，再提供原始 Alma 导出。": "Choose the original ZIP or JSON. To resume updates after migration, select Alma: link and provide the original Alma export.",
+
 	"当前决定":       "Current decision",
 	"当前列表中的用户要求": "User requirements in this list",
 	"当前列表中的用户要求和 Agent 提交的候选会显示在这里。": "User requirements from this list and suggestions from agents will appear here.",

@@ -92,7 +92,10 @@ func (m *model) importPage() {
 		m.format = "auto"
 	}
 	t := ui.PageTheme()
-	formats := map[string]string{"auto": tr("自动识别"), "chatgpt": "ChatGPT", "claude": "Claude", "deepseek": "DeepSeek", "gemini": "Gemini", "alma": "Alma", "memodock": "MemoDock"}
+	formats := map[string]string{
+		"auto": tr("自动识别"), "chatgpt": "ChatGPT", "claude": "Claude", "deepseek": "DeepSeek",
+		"gemini": "Gemini", "alma": "Alma", "alma-link": tr("Alma 关联"), "memodock": "MemoDock",
+	}
 	chat := m.doc.ConversationID != ""
 	preview := tr("文档预览")
 	if chat {
@@ -104,7 +107,7 @@ func (m *model) importPage() {
 			return
 		}
 		ui.Text(tr("归档格式")).FontSize(12).Muted()
-		ui.Select(&m.format, []string{"auto", "chatgpt", "claude", "deepseek", "gemini", "alma", "memodock"}, func(id string) string { return formats[id] }).Small().Width(138).Disabled(m.importing)
+		ui.Select(&m.format, []string{"auto", "chatgpt", "claude", "deepseek", "gemini", "alma", "alma-link", "memodock"}, func(id string) string { return formats[id] }).Small().Width(138).Disabled(m.importing)
 	}, func() {
 		if m.doc.Text != "" {
 			ui.Column().FillWidth().Grow(1).Pad(20).Gap(14).Children(func() {
@@ -194,6 +197,9 @@ func (m *model) importPage() {
 					if m.importing {
 						ui.Text(tr("正在导入…")).FontSize(16).Bold()
 						ui.Text(m.filename).FillWidth().Ellipsis().EllipsisTooltip(true).FontSize(13).Muted()
+					} else if m.format == "alma-link" {
+						ui.Text(tr("选择原始 Alma 导出")).FontSize(16).Bold()
+						ui.Wrap(tr("仅关联从 MemoDock 对话 ZIP 迁移且历史完全匹配的对话，不新增对话。")).FillWidth().LineHeight(18).FontSize(13).Muted()
 					} else {
 						ui.Row().Items(ui.Center).Gap(9).Children(func() {
 							ui.Text(tr("拖入对话归档或文档")).FontSize(16).Bold()
@@ -248,7 +254,7 @@ func (m *model) importPage() {
 						{"claude", "Claude", tr("设置 → 隐私 → 导出数据"), "ZIP / JSON"},
 						{"deepseek", "DeepSeek", tr("设置 → 数据管理 → 导出数据，保留思考过程"), "ZIP / JSON"},
 						{"gemini", "Gemini", tr("在 Google Takeout 中选择 Gemini 应用活动，导出 JSON"), "ZIP / JSON"},
-						{"alma", "Alma", tr("选择单线程 JSON、线程数组或含 threads.json 的数据备份。只导入用户和助手正文。"), "ZIP / JSON"},
+						{"alma", "Alma", tr("选择原始 ZIP 或 JSON。迁移后要继续更新，请选「Alma 关联」，再提供原始 Alma 导出。"), "ZIP / JSON"},
 					} {
 						if i > 0 {
 							divider()
@@ -277,7 +283,28 @@ func (m *model) pickAgentFile(agent string) {
 	})
 }
 
-func (m *model) importFile(path string) { m.importFromFile(path, "") }
+func (m *model) importFile(path string) {
+	if m.importing || m.doc.Text != "" {
+		return
+	}
+	if m.format == "alma" || m.format == "alma-link" {
+		ext := strings.ToLower(filepath.Ext(path))
+		if ext != ".zip" && ext != ".json" {
+			m.notice(tr("请选择 Alma ZIP 或 JSON 文件"))
+			return
+		}
+	}
+	if m.format == "alma-link" {
+		details := filepath.Base(path) + "\n" + tr("仅关联原有消息逐条匹配的对话，并追加新消息。其他对话将跳过。")
+		m.confirm(tr("关联迁移的 Alma 对话？"), details, func() {
+			if m.format == "alma-link" {
+				m.importFromFile(path, "")
+			}
+		})
+		return
+	}
+	m.importFromFile(path, "")
+}
 
 func (m *model) importFromFile(path, agent string) {
 	if m.importing || m.doc.Text != "" {

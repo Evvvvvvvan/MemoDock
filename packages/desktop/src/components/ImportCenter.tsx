@@ -57,7 +57,7 @@ const FORMAT_GUIDES = [
     title: 'MemoDock备份包',
     ext: 'memodock-export-*.zip',
     platform: 'memodock',
-    step: '支持100%无损回导由MemoDock导出的ZIP归档（含本地图片附件与backup.json），换机迁移零数据丢失且自动去重。',
+    step: '导入 MemoDock 对话 ZIP（含附件和 backup.json）。要继续更新迁移的 Alma 对话，请切换到「Alma 关联」并选择原始 Alma 导出。',
   },
   {
     title: '本地文档',
@@ -82,13 +82,21 @@ export const ImportCenter: React.FC<ImportCenterProps> = ({
   const [summary, setSummary] = useState<ImportSummary | null>(null);
   const [preview, setPreview] = useState<DocumentPreview | null>(null);
 
+  const linking = format === 'alma-link';
+  const almaOnly = format === 'alma' || linking;
   const handleFile = async (file: File) => {
     if (importing || preview) return;
+    if (almaOnly && !/\.(zip|json)$/i.test(file.name)) {
+      onNotify('请选择 Alma ZIP 或 JSON 文件', 'error');
+      return;
+    }
+    if (linking && !window.confirm(
+      `确认用「${file.name}」关联迁移的 Alma 对话？\n仅关联原有消息逐条匹配的对话，并追加新消息。其他对话将跳过。`
+    )) return;
     setImporting(true);
     setLastFilename(file.name);
     setSummary(null);
     try {
-      if (format === 'alma' && !/\.(zip|json)$/i.test(file.name)) throw new Error('请选择 Alma ZIP 或 JSON 文件');
       if (isTextDocument(file.name)) {
         setPreview(await readTextDocument(file));
         return;
@@ -167,6 +175,7 @@ export const ImportCenter: React.FC<ImportCenterProps> = ({
             <option value="deepseek">DeepSeek JSON</option>
             <option value="gemini">Gemini Takeout JSON</option>
             <option value="alma">Alma ZIP/JSON</option>
+            <option value="alma-link">Alma 关联（迁移后）</option>
             <option value="memodock">MemoDock备份包</option>
           </select>
         </div>
@@ -178,7 +187,8 @@ export const ImportCenter: React.FC<ImportCenterProps> = ({
             <div>
               <h1 className="hero-title">导入对话与本地文档</h1>
               <p className="hero-desc">
-                选择对话归档，或预览并确认一份项目文档。文件在本地处理，只读取你选择的文件。
+                {linking ? '请选择原始 Alma 导出，不要选 MemoDock 备份。仅关联从对话 ZIP 迁移且历史完全匹配的对话，不新增对话。' :
+                  '选择对话归档，或预览并确认一份项目文档。文件在本地处理，只读取你选择的文件。'}
               </p>
             </div>
           </div>
@@ -228,7 +238,7 @@ export const ImportCenter: React.FC<ImportCenterProps> = ({
               <input
                 ref={inputRef}
                 type="file"
-                accept={format === 'alma' ? '.zip,.json' : '.zip,.json,.md,.txt'}
+                accept={almaOnly ? '.zip,.json' : '.zip,.json,.md,.txt'}
                 disabled={importing}
                 style={{ display: 'none' }}
                 onChange={(e) => {
@@ -244,7 +254,7 @@ export const ImportCenter: React.FC<ImportCenterProps> = ({
                 {importing ? `正在解析${lastFilename}…` : '拖入文件，或点击选择'}
               </div>
               <div style={{ fontSize: 12.5, color: 'var(--text-tertiary)' }}>
-                {format === 'alma' ? 'Alma ZIP / JSON（最大 200 MB）' : '对话归档 ZIP / JSON（最大 200 MB） · UTF-8 文档 MD / TXT（最大 2 MiB）'}
+                {almaOnly ? 'Alma ZIP / JSON（最大 200 MB）' : '对话归档 ZIP / JSON（最大 200 MB） · UTF-8 文档 MD / TXT（最大 2 MiB）'}
               </div>
             </div>
           )}
@@ -297,11 +307,11 @@ export const ImportCenter: React.FC<ImportCenterProps> = ({
                     <AlertTriangle size={13} />
                     <span>部分条目存在警告 ({summary.errors.length})</span>
                   </div>
-                  {summary.errors.slice(0, 5).map((e, i) => (
-                    <div key={i} style={{ color: 'var(--text-secondary)' }}>
-                      • {e}
-                    </div>
-                  ))}
+                  <div style={{ maxHeight: 180, overflowY: 'auto', overflowWrap: 'anywhere' }}>
+                    {summary.errors.map((e, i) => (
+                      <div key={i} style={{ color: 'var(--text-secondary)' }}>• {e}</div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

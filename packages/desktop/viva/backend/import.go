@@ -420,11 +420,11 @@ func importWalk(r io.Reader, visit func(raw json.RawMessage, single M) error) (b
 }
 
 func importDetect(c M, detected string) string {
+	if detected == "alma" || isAlmaThread(c) {
+		return "alma"
+	}
 	if array(c["chat_messages"]) != nil || detected == "claude" {
 		return "claude"
-	}
-	if isAlmaThread(c) || detected == "alma" {
-		return "alma"
 	}
 	if importGeminiEntry(c) || detected == "gemini" {
 		return "gemini"
@@ -475,6 +475,10 @@ func (s *service) importLocalZip(ctx context.Context, name, format string) (M, e
 func (s *Store) importReader(ctx context.Context, format string, source io.ReaderAt, size int64, zipped bool) (M, error) {
 	if format == "" {
 		format = "auto"
+	}
+	linkAlma := format == "alma-link"
+	if linkAlma {
+		format = "alma"
 	}
 	summary := M{"detectedFormat": format, "imported": 0, "updated": 0, "skipped": 0, "errors": []string{}}
 	fail := func(e error) (M, error) { summary["errors"] = []string{e.Error()}; return summary, nil }
@@ -537,7 +541,7 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 			return nil
 		}
 		// Alma 备份开头可能有多条空线程，不扩大其他来源的抽样范围。
-		if i >= 5 && (detected != "generic" || !bytes.Contains(raw, []byte(`"messages"`))) {
+		if detected == "alma" || i >= 5 && !bytes.Contains(raw, []byte(`"messages"`)) {
 			return nil
 		}
 		if sample == nil && json.Unmarshal(raw, &sample) != nil {
@@ -560,11 +564,14 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 		format = detected
 	}
 	summary["detectedFormat"] = format
-	count, total := 0, 0
+	count := 0
+	var skipped []string
 	problems := []string{}
 	_, err = walk(func(i int, raw json.RawMessage, c M) error {
-		total++
 		if c == nil && (json.Unmarshal(raw, &c) != nil || c == nil) {
+			if format == "alma" {
+				skipped = append(skipped, almaItemLabel(nil, i))
+			}
 			return nil
 		}
 		var input M
@@ -572,8 +579,13 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 		switch format {
 		case "memodock":
 			input, parseErr = assets.backup(c, count)
+			// ZIP 中的来源只用于标记待核对的记录，不授权写入已有对话。
+			if zipped && c["platform"] == "custom" && strings.HasPrefix(strings.TrimSpace(str(input["externalId"])), "alma:") &&
+				(c["importOrigin"] == "alma" || c["importOrigin"] == "alma-pending") {
+				input["importOrigin"] = trustedImportOrigin("alma-pending")
+			}
 		case "alma":
-			input = importAlma(c)
+			input = importAlma(c, linkAlma)
 		case "claude":
 			input, parseErr = assets.claude(c, count)
 		case "gemini":
@@ -582,8 +594,14 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 			input, parseErr = assets.chatGPTEntry(c, raw, count)
 		default:
 			input = importDeepSeek(c, raw, count, format == "generic")
+			if format == "generic" && strings.HasPrefix(strings.TrimSpace(str(input["externalId"])), "alma:") {
+				input["importOrigin"] = trustedImportOrigin("custom")
+			}
 		}
 		if parseErr == nil && len(maps(input["messages"])) == 0 {
+			if format == "alma" {
+				skipped = append(skipped, almaItemLabel(c, i))
+			}
 			return nil
 		}
 		if parseErr == nil {
@@ -602,14 +620,18 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 		}
 		if parseErr != nil {
 			summary["skipped"] = integer(summary["skipped"]) + 1
-			problems = append(problems, pickText(input["title"], c["title"], c["name"], fmt.Sprintf("第 %d 条", i+1))+": "+parseErr.Error())
+			label := pickText(input["title"], c["title"], c["name"], fmt.Sprintf("第 %d 条", i+1))
+			if format == "alma" {
+				label = almaItemLabel(c, i)
+			}
+			problems = append(problems, label+": "+parseErr.Error())
 		}
 		return nil
 	})
-	// count 已包含尝试写入但发生冲突的线程，此处只统计解析阶段跳过的项。
-	if missing := total - count; format == "alma" && missing > 0 {
-		summary["skipped"] = integer(summary["skipped"]) + missing
-		problems = append(problems, fmt.Sprintf("%d 项不是 Alma 线程或缺少用户和助手正文，未写入 / Skipped items without Alma user or assistant text", missing))
+	// 写入冲突已单独计数，此处只统计解析阶段跳过的项。
+	if len(skipped) > 0 {
+		summary["skipped"] = integer(summary["skipped"]) + len(skipped)
+		problems = append(problems, fmt.Sprintf("跳过 %d 项（非 Alma 线程或缺少有效消息） / Skipped invalid or non-Alma items: %s", len(skipped), strings.Join(skipped, "、")))
 	} else if format == "alma" && count == 0 && err == nil {
 		problems = append(problems, "未找到 Alma 用户或助手正文 / No Alma user or assistant text found")
 	}

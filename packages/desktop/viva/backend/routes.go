@@ -107,7 +107,7 @@ func (s *service) api(w http.ResponseWriter, r *http.Request, route string, body
 		}
 		format := strings.ToLower(r.Header.Get("X-MemoDock-Format"))
 		switch format {
-		case "chatgpt", "claude", "deepseek", "gemini", "alma", "memodock":
+		case "chatgpt", "claude", "deepseek", "gemini", "alma", "alma-link", "memodock":
 		default:
 			format = "auto"
 		}

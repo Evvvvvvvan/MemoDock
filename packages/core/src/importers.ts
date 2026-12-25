@@ -781,34 +781,41 @@ function isAlmaThread(value: unknown): value is AlmaRow & { id: string; messages
     });
 }
 
-function parseAlmaExport(items: unknown[]): UpsertConversationInput[] {
-  const results: UpsertConversationInput[] = [];
-  for (const c of items) {
-    if (!isAlmaThread(c)) continue;
-    const messages: MessageInput[] = [];
-    for (const [index, row] of c.messages.entries()) {
-      const m = almaMessage(row);
-      if (!m || (row.threadId !== undefined && row.threadId !== c.id) ||
-          (m.threadId !== undefined && m.threadId !== c.id) || row.parentToolCallId || m.parentToolCallId ||
-          (m.role !== 'user' && m.role !== 'assistant')) continue;
-      const content = almaBody(m);
-      if (!content.trim()) continue;
-      messages.push({
-        externalId: String(row._dbId || row.id || m.id || index),
-        role: m.role,
-        content,
-        createdAt: unixToIso(row.timestamp) ?? unixToIso(row._createdAt) ?? unixToIso(row.createdAt),
-      });
-    }
-    if (!messages.length) continue;
-    results.push({
-      platform: 'custom', externalId: `alma:${c.id}`, [trustedImportOrigin]: 'alma', tags: ['Alma'], mergeTags: true,
-      title: typeof c.title === 'string' && c.title ? c.title : messages[0].content.slice(0, 60),
-      model: typeof c.model === 'string' ? c.model : '',
-      createdAt: unixToIso(c.createdAt), updatedAt: unixToIso(c.updatedAt), messages,
+function almaItemLabel(item: unknown, index: number): string {
+  const c = item as AlmaRow | null;
+  // Never use the parsed title here: it may be synthesized from the first message.
+  const title = [c?.title, c?.name].find((s): s is string => typeof s === 'string' && !!s.trim());
+  const name = title?.trim().replace(/\s+/g, ' ').slice(0, 100) || '未命名';
+  return `#${index + 1} ${Array.isArray(c?.chat_messages) ? 'Claude ' : ''}「${name}」`;
+}
+
+function parseAlmaThread(c: unknown, link: boolean): UpsertConversationInput | undefined {
+  if (!isAlmaThread(c)) return;
+  const messages: MessageInput[] = [];
+  for (const [index, row] of c.messages.entries()) {
+    const m = almaMessage(row);
+    if (!m || (row.threadId !== undefined && row.threadId !== c.id) ||
+        (m.threadId !== undefined && m.threadId !== c.id) || row.parentToolCallId || m.parentToolCallId ||
+        (m.role !== 'user' && m.role !== 'assistant')) continue;
+    const content = almaBody(m);
+    if (!content.trim()) continue;
+    const messageId = row._dbId || row.id || m.id;
+    if (link && (typeof messageId !== 'string' || !messageId.trim())) return;
+    messages.push({
+      externalId: String(messageId || index),
+      role: m.role,
+      content,
+      createdAt: unixToIso(row.timestamp) ?? unixToIso(row._createdAt) ?? unixToIso(row.createdAt),
     });
   }
-  return results;
+  if (!messages.length) return;
+  return {
+    platform: 'custom', externalId: `alma:${c.id}`, [trustedImportOrigin]: link ? 'alma-link' : 'alma',
+    tags: ['Alma'], mergeTags: true,
+    title: typeof c.title === 'string' && c.title ? c.title : messages[0].content.slice(0, 60),
+    model: typeof c.model === 'string' ? c.model : '',
+    createdAt: unixToIso(c.createdAt), updatedAt: unixToIso(c.updatedAt), messages,
+  };
 }
 
 function parseMemoDockBackup(
@@ -877,8 +884,13 @@ function parseMemoDockBackup(
     }
 
     if (messages.length === 0) continue;
+    const externalId = String(c.externalId || c.id || `backup-${results.length}`);
+    // ZIP metadata can nominate a record for comparison, never authenticate it.
+    const pending = zipFiles && c.platform === 'custom' && externalId.trim().startsWith('alma:') &&
+      (c.importOrigin === 'alma' || c.importOrigin === 'alma-pending');
     results.push({
-      externalId: String(c.externalId || c.id || `backup-${results.length}`),
+      externalId,
+      [trustedImportOrigin]: pending ? 'alma-pending' : undefined,
       platform: (typeof c.platform === 'string' ? c.platform : 'custom') as PlatformId,
       title: String(c.title || '导入对话'),
       url: typeof c.url === 'string' ? c.url : '',
@@ -902,6 +914,8 @@ export function importBufferIntoStore(
   filename: string,
   hintFormat: ImportFormatHint = 'auto'
 ): ImportSummary {
+  const linkAlma = hintFormat === 'alma-link';
+  if (linkAlma) hintFormat = 'alma';
   const summary: ImportSummary = {
     detectedFormat: hintFormat,
     imported: 0,
@@ -981,6 +995,17 @@ export function importBufferIntoStore(
     return summary;
   }
 
+  function save(conv: UpsertConversationInput, label: string) {
+    try {
+      const res = store.upsertConversation({ ...conv, sourceKind: 'import', forceReplace: true });
+      if (res.created) summary.imported += 1;
+      else summary.updated += 1;
+    } catch (err) {
+      summary.skipped += 1;
+      summary.errors.push(`${label}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   let conversations: UpsertConversationInput[] = [];
 
   if (
@@ -997,17 +1022,26 @@ export function importBufferIntoStore(
     }
     summary.detectedFormat = 'memodock';
     conversations = parseMemoDockBackup(parsed as Record<string, unknown>, zipFiles);
+  // Check the entire array for Alma before sampling other formats: a Claude
+  // conversation near the front must not hide a later Alma thread.
   } else if (hintFormat === 'alma' || (hintFormat === 'auto' &&
       (Array.isArray(parsed) ? parsed.some(isAlmaThread) : isAlmaThread(parsed)))) {
     summary.detectedFormat = 'alma';
     const items = Array.isArray(parsed) ? parsed : [parsed];
-    conversations = parseAlmaExport(items);
-    summary.skipped = items.length - conversations.length;
-    if (summary.skipped) {
-      summary.errors.push(`${summary.skipped} 项不是 Alma 线程或缺少用户和助手正文，未写入 / Skipped items without Alma user or assistant text`);
-    } else if (!conversations.length) {
+    const skipped: string[] = [];
+    for (const [index, item] of items.entries()) {
+      const conv = parseAlmaThread(item, linkAlma);
+      const label = almaItemLabel(item, index);
+      if (conv) save(conv, label);
+      else skipped.push(label);
+    }
+    if (skipped.length) {
+      summary.skipped += skipped.length;
+      summary.errors.push(`跳过 ${skipped.length} 项（非 Alma 线程或缺少有效消息） / Skipped invalid or non-Alma items: ${skipped.join('、')}`);
+    } else if (!items.length) {
       summary.errors.push('未找到 Alma 用户或助手正文 / No Alma user or assistant text found');
     }
+    return summary;
   } else if (Array.isArray(parsed)) {
     const samples = parsed
       .slice(0, 5)
@@ -1040,27 +1074,17 @@ export function importBufferIntoStore(
       conversations = parseChatGptExport(parsed, zipFiles);
     } else {
       summary.detectedFormat = 'generic';
-      conversations = parseDeepSeekExport(parsed).map((c) => ({ ...c, platform: 'custom' }));
+      conversations = parseDeepSeekExport(parsed).map((c) => ({
+        ...c, platform: 'custom',
+        [trustedImportOrigin]: c.externalId.trim().startsWith('alma:') ? 'custom' : undefined,
+      }));
     }
   } else if (parsed && typeof parsed === 'object') {
     summary.errors.push('不支持的JSON根结构，请确认导出文件来源');
     return summary;
   }
 
-  for (const conv of conversations) {
-    try {
-      const res = store.upsertConversation({
-        ...conv,
-        sourceKind: 'import',
-        forceReplace: true,
-      });
-      if (res.created) summary.imported += 1;
-      else summary.updated += 1;
-    } catch (err) {
-      summary.skipped += 1;
-      summary.errors.push(`${conv.title}: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
+  for (const conv of conversations) save(conv, conv.title);
 
   return summary;
 }

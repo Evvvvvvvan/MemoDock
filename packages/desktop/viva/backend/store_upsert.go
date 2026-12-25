@@ -360,6 +360,10 @@ type trustedImportOrigin string
 
 func (s *Store) Upsert(in M) (M, error) {
 	origin, _ := in["importOrigin"].(trustedImportOrigin)
+	linkAlma := origin == "alma-link"
+	if linkAlma {
+		origin = "alma"
+	}
 	external := strings.TrimSpace(str(in["externalId"]))
 	if external == "" {
 		return nil, errors.New("externalId is required")
@@ -393,12 +397,16 @@ func (s *Store) Upsert(in M) (M, error) {
 				return err
 			}
 		}
-		// 旧库中的 alma: 可能只是普通自定义 ID。改号时也不能借 previousExternalId 删除它。
-		conflict := func(row M, key string) bool {
-			return row != nil && (row["import_origin"] != string(origin) ||
-				platform == "custom" && strings.HasPrefix(key, "alma:") && origin == "")
-		}
-		if conflict(existing, external) || conflict(prior, prev) {
+		// 旧库中的 alma: 可能只是普通自定义 ID。待关联记录也不能被第二份备份替换。
+		if linkAlma {
+			if platform != "custom" || !strings.HasPrefix(external, "alma:") || prev != "" || existing["import_origin"] != "alma-pending" {
+				return errors.New("没有对应的待关联归档，未写入 / No matching pending Alma archive")
+			}
+		} else if origin == "alma" && existing["import_origin"] == "alma-pending" {
+			return errors.New("请选「Alma 关联」并使用 Alma 原始导出核对历史 / Choose Alma: link with the original Alma export")
+		} else if existing != nil && (existing["import_origin"] != string(origin) || origin == "alma-pending" ||
+			platform == "custom" && strings.HasPrefix(external, "alma:") && origin == "") ||
+			prior != nil && (prior["import_origin"] != string(origin) || platform == "custom" && strings.HasPrefix(prev, "alma:")) {
 			return errors.New("对话来源冲突或来源不明，已保留原归档 / Import origin conflict or unknown origin; original kept")
 		}
 		var old []M
@@ -412,8 +420,17 @@ func (s *Store) Upsert(in M) (M, error) {
 				return err
 			}
 			old = maps(detail["messages"])
+			if linkAlma {
+				if !almaLinkMatches(detail, clean) {
+					return errors.New("Alma 关联要求非空纯文本历史逐条完全匹配，已保留原归档 / Expected an exact plain-text Alma history prefix; original kept")
+				}
+				// 对话 ZIP 不包含 manual_titles。首次关联时保留归档标题，后续刷新也不能覆盖。
+				if err := tx.Exec("UPDATE conversations SET import_origin='alma' WHERE id=?", id); err != nil {
+					return err
+				}
+			}
 		}
-		if origin == "alma" && !almaHistoryComplete(old, clean) {
+		if origin == "alma" && !linkAlma && !almaHistoryComplete(old, clean) {
 			return errors.New("Alma 消息缺失或正文不完整，已保留原归档 / Incomplete Alma history; original kept")
 		}
 		// Pi日志只追加。旧文件或同编号的其他正文不能覆盖已经收录的新一轮对话。
@@ -503,10 +520,10 @@ func (s *Store) Upsert(in M) (M, error) {
 		created := storeFirst(str(in["createdAt"]), str(existing["created_at"]), str(prior["created_at"]), str(first["createdAt"]), synced)
 		updated := storeFirst(str(in["updatedAt"]), str(last["createdAt"]), created)
 		title := storeClip(strings.TrimSpace(storeFirst(str(in["title"]), "未命名对话")), 200)
-		if origin == "alma" && truth(existing["manual"]) {
+		if origin == "alma" && (linkAlma || truth(existing["manual"])) {
 			title = str(existing["title"])
 		}
-		moveManualTitle := false
+		moveManualTitle := linkAlma
 		if platform == "gemini" && in["sourceKind"] == "web_dom" && (existing != nil || prior != nil) {
 			// 临时会话并入正式编号时优先保留手动标题。旧库缺少改名记录，只有网页旧名吻合才允许覆盖。
 			saved, err := tx.One(`SELECT c.id,c.title,m.conversation_id IS NOT NULL AS manual
@@ -546,6 +563,10 @@ func (s *Store) Upsert(in M) (M, error) {
 		starred := truth(existing["starred"]) || truth(prior["starred"])
 		if v, ok := in["starred"]; ok {
 			starred = truth(v)
+		}
+		if linkAlma {
+			tags = storeTags(existing["tags_json"])
+			starred = truth(existing["starred"])
 		}
 		count := 0
 		for _, msg := range messages {

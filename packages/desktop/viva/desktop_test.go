@@ -21,6 +21,8 @@ func TestConversationBrand(t *testing.T) {
 	for _, tc := range []struct{ platform, externalID, origin, want string }{
 		{"custom", "alma:thread-1", "alma", "alma"},
 		{"custom", "alma:thread-1", "", "custom"},
+		{"custom", "alma:thread-1", "custom", "custom"},
+		{"custom", "alma:thread-1", "alma-pending", "custom"},
 		{"custom", "doc:1", "alma", "custom"},
 		{"custom", "alma:", "alma", "custom"},
 		{"claude", "alma:thread-1", "alma", "claude"},

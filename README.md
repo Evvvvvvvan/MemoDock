@@ -237,7 +237,14 @@ Codex, Claude Code, Gemini CLI, Cursor, OpenCode, DeepSeek Harness, Hermes, Pi C
 
 ## Agent CLI
 
-Prefer shell commands? [Build the standalone CLI](docs/agent-cli.md) and run `memodock context` or `memodock search "offline"` in a trusted project. It reads the local archive without starting the desktop UI. Memory proposals still need desktop review.
+**“We planned the payment refactor in Claude Code. Can Codex pick it up?”** Once MemoDock has synced that conversation to this project, a trusted local agent can look up the plan without asking you to paste the chat. [Install the standalone CLI](docs/agent-cli.md#install), then run these commands in the project root:
+
+```sh
+memodock context --max-tokens 4096
+memodock search "payment" --limit 5
+```
+
+Pick a result and use its `conversationId` in `memodock session messages EXAMPLE_ID --last 10` to read the latest excerpts. [See how to check a decision and propose it for review](docs/agent-cli.md).
 
 ## MCP integration
 

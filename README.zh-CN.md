@@ -241,7 +241,14 @@ Codex、Claude Code、Gemini CLI、Cursor、OpenCode、DeepSeek Harness、Hermes
 
 ## Agent 命令行
 
-在可信项目中[安装独立 CLI](docs/agent-cli.md)，运行 `memodock context` 读取开场资料，或用 `memodock search "离线"` 搜索本项目历史。不需要启动桌面窗口；记忆候选仍需在桌面端审核。
+**“昨天和 Claude Code 聊过支付模块重构，今天能让 Codex 接着做吗？”** 只要记忆坞已同步那段对话并将它归到当前项目，就不用再手动复制聊天记录。[安装独立 CLI](docs/agent-cli.md#install) 后，可信的本机 AI 可以在项目根目录先看上次的目标，再找当时的讨论：
+
+```sh
+memodock context --max-tokens 4096
+memodock search "支付模块" --limit 5
+```
+
+找到相关对话后，AI 可以用搜索结果里的 `conversationId` 查看最近的消息，核对当时定了什么、哪些问题还没解决。[查看完整示例：从找回原话到提交记忆供审核](docs/agent-cli.md)。
 
 ## MCP接入
 

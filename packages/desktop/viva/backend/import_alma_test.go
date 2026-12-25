@@ -7,9 +7,234 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
+
+const almaQuestion = `{"_dbId":"q","_createdAt":1,"threadId":"atlas","role":"user","content":"方向？"}`
+const almaAnswer = `{"_dbId":"a","_createdAt":2,"role":"assistant","parts":[],"content":"向左"}`
+const almaThread = `{"id":"atlas","title":"源标题","messages":[` + almaQuestion + `,` + almaAnswer + `]}`
+const almaGeneric = `{"id":"alma:atlas","title":"普通","importOrigin":"alma","tags":["Alma"],"messages":[{"role":"user","content":"普通正文"}]}`
+const almaBackup = `{"conversations":[{"platform":"custom","externalId":"alma:atlas","importOrigin":"alma","messages":[{"role":"system","content":"备份系统消息"}]}]}`
+
+func TestAlmaManualRoute(t *testing.T) {
+	threads := "[" + almaThread + "]"
+	for _, tc := range []struct {
+		name    string
+		data    []byte
+		problem string
+	}{
+		{"mixed", almaZip(t, "backup.json", almaBackup, "__MACOSX/threads.json", "ignored", "export/threads.json", threads), ""},
+		{"missing", almaZip(t, "backup.json", almaBackup, "not-threads.json", threads), "threads.json"},
+		{"ambiguous", almaZip(t, "a/threads.json", threads, "b/threads.json", threads), "threads.json"},
+		{"duplicate", almaZip(t, "threads.json", threads, "threads.json", threads), "threads.json"},
+		{"wrong-root", almaZip(t, "threads.json", almaBackup), "MemoDock"},
+		{"json", []byte(almaBackup), "MemoDock"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &service{Store: newStoreFixture(t)}
+			var got M
+			if tc.name == "json" {
+				r := httptest.NewRequest("POST", "/api/import", nil)
+				r.Header.Set("X-MemoDock-Format", "alma")
+				result, err := s.api(nil, r, "POST /api/import", nil, tc.data)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got = obj(obj(result)["summary"])
+			} else {
+				name := filepath.Join(t.TempDir(), "data.zip")
+				if err := os.WriteFile(name, tc.data, 0600); err != nil {
+					t.Fatal(err)
+				}
+				result, err := s.invoke(t.Context(), "importLocalZip", []any{name, "alma"}, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got = obj(result)
+			}
+			rows, err := s.Query(`SELECT c.platform,c.external_id,c.import_origin,c.title,m.role,m.content FROM conversations c
+				LEFT JOIN messages m ON m.conversation_id=c.id ORDER BY m.seq`)
+			if err != nil || got["detectedFormat"] != "alma" {
+				t.Fatal(err, got)
+			}
+			if tc.problem != "" {
+				if len(rows) != 0 || got["imported"] != 0 || got["updated"] != 0 || !strings.Contains(strings.Join(texts(got["errors"]), " "), tc.problem) {
+					t.Fatal(got, rows)
+				}
+			} else if got["imported"] != 1 || len(texts(got["errors"])) != 0 || len(rows) != 2 || rows[0]["import_origin"] != "alma" ||
+				rows[0]["platform"] != "custom" || rows[0]["external_id"] != "alma:atlas" || rows[0]["title"] != "源标题" ||
+				rows[0]["role"] != "user" || rows[0]["content"] != "方向？" || rows[1]["role"] != "assistant" || rows[1]["content"] != "向左" {
+				t.Fatal(got, rows)
+			}
+		})
+	}
+}
+
+func TestAlmaReimportHistory(t *testing.T) {
+	s := newStoreFixture(t)
+	id := StableID("custom", "alma:atlas")
+	const wrapped = `{"id":"atlas","title":"原始","messages":[
+		{"id":"q","threadId":"atlas","message":{"role":"user","parts":[{"type":"text","text":"方向？"}]}},
+		{"id":"a","threadId":"atlas","message":{"role":"assistant","parts":[{"type":"text","text":"向左"}]}}]}`
+	if got, err := s.Import("thread.json", "auto", []byte(wrapped)); err != nil || got["imported"] != 1 {
+		t.Fatal(err, got)
+	}
+	if _, err := s.Update(id, M{"title": "手动标题", "starred": true, "tags": []string{"保留"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Import("threads.json", "alma", []byte("["+almaThread+"]")); err != nil || got["updated"] != 1 || len(texts(got["errors"])) != 0 {
+		t.Fatal(err, got)
+	}
+	before, err := s.Conversation(id)
+	msgs := maps(before["messages"])
+	if err != nil || before["title"] != "手动标题" || before["importOrigin"] != "alma" || before["starred"] != true ||
+		strings.Join(texts(before["tags"]), ",") != "保留,Alma" || len(msgs) != 2 || msgs[0]["content"] != "方向？" || msgs[1]["content"] != "向左" {
+		t.Fatal(err, before)
+	}
+	for _, replacement := range []string{
+		"", strings.Replace(almaAnswer, `"a"`, `"other"`, 1), strings.Replace(almaAnswer, "向左", "向", 1),
+		strings.Replace(almaAnswer, `[]`, `[{"type":"reasoning","text":"隐含"}]`, 1),
+		strings.Replace(almaAnswer, `[]`, `[{"type":"tool-call"}]`, 1),
+		strings.Replace(almaAnswer, `"role"`, `"threadId":"foreign","role"`, 1),
+	} {
+		if replacement != "" {
+			replacement = "," + replacement
+		}
+		raw := strings.Replace(almaThread, ","+almaAnswer, replacement, 1)
+		got, err := s.Import("thread.json", "auto", []byte(raw))
+		if err != nil || got["skipped"] != 1 || got["updated"] != 0 || len(texts(got["errors"])) == 0 {
+			t.Fatal(err, got, raw)
+		}
+		if after, err := s.Conversation(id); err != nil || !reflect.DeepEqual(after, before) {
+			t.Fatal("不完整的重导改写了历史", err, after)
+		}
+	}
+	if got, err := s.Import("empty.json", "alma", []byte(`{"id":"atlas","messages":[]}`)); err != nil || got["skipped"] != 1 || len(texts(got["errors"])) == 0 {
+		t.Fatal(err, got)
+	}
+	if after, err := s.Conversation(id); err != nil || !reflect.DeepEqual(after, before) {
+		t.Fatal("空线程改变了已归档内容", err, after)
+	}
+	grown := strings.Replace(almaThread, "向左", "向左转", 1)
+	if got, err := s.Import("thread.json", "alma", []byte(grown)); err != nil || got["updated"] != 1 {
+		t.Fatal(err, got)
+	}
+	if c, err := s.Conversation(id); err != nil || c["title"] != "手动标题" || maps(c["messages"])[1]["content"] != "向左转" {
+		t.Fatal(err, c)
+	}
+}
+
+func TestAlmaMixedAndForeignRows(t *testing.T) {
+	foreign := strings.Replace(almaQuestion, `"atlas"`, `"other"`, 1)
+	mixed := `[{"id":"plain","messages":[{"role":"user","content":"普通"}]},` +
+		`{"id":"atlas","messages":[` + foreign + `,` + almaQuestion + `,
+		{"threadId":"atlas","message":{"threadId":"other","role":"assistant","parts":[{"type":"text","text":"其他线程"}]}},
+		{"_dbId":"t","_createdAt":2,"role":"assistant","parts":[{"type":"tool-result"}],"content":"工具结果"},
+		{"_dbId":"r","_createdAt":3,"role":"assistant","parts":[{"type":"reasoning"}],"content":"推理内容"}]}]`
+	for _, format := range []string{"auto", "alma"} {
+		s := newStoreFixture(t)
+		for _, raw := range []string{`[{"id":"atlas","messages":[` + foreign + `]}]`, mixed} {
+			got, err := s.Import("threads.json", format, []byte(raw))
+			if err != nil || got["detectedFormat"] != "alma" || got["skipped"] != 1 || len(texts(got["errors"])) == 0 {
+				t.Fatal(err, got)
+			}
+		}
+		list, err := s.Search(M{})
+		items := maps(list["items"])
+		if err != nil || len(items) != 1 || items[0]["importOrigin"] != "alma" || items[0]["externalId"] != "alma:atlas" {
+			t.Fatal(err, list)
+		}
+		rows, err := s.Query("SELECT content,thinking FROM messages")
+		if err != nil || len(rows) != 1 || rows[0]["content"] != "方向？" || rows[0]["thinking"] != "" {
+			t.Fatal(err, rows)
+		}
+	}
+}
+
+func TestAlmaOriginConflict(t *testing.T) {
+	id := StableID("custom", "alma:atlas")
+	ordinary := "[" + almaGeneric + "]"
+	for _, tc := range []struct{ first, next, origin, title, body string }{
+		{ordinary, almaThread, "", "普通", "普通正文"},
+		{almaThread, ordinary, "alma", "源标题", "方向？"},
+		{almaThread, almaBackup, "alma", "源标题", "方向？"},
+		{almaBackup, almaThread, "", "导入对话", "备份系统消息"},
+	} {
+		s := newStoreFixture(t)
+		if got, err := s.Import("in.json", "auto", []byte(tc.first)); err != nil || got["imported"] != 1 {
+			t.Fatal(err, got)
+		}
+		before, err := s.Conversation(id)
+		if err != nil || before["importOrigin"] != tc.origin || before["title"] != tc.title || maps(before["messages"])[0]["content"] != tc.body {
+			t.Fatal(err, before)
+		}
+		got, err := s.Import("in.json", "auto", []byte(tc.next))
+		if err != nil || got["updated"] != 0 || got["imported"] != 0 || got["skipped"] != 1 || !strings.Contains(strings.Join(texts(got["errors"]), " "), "来源冲突") {
+			t.Fatal(err, got)
+		}
+		for _, key := range []string{"externalId", "previousExternalId"} {
+			input := M{"platform": "custom", "externalId": "moved", "sourceKind": "import", "importOrigin": "alma", "forceReplace": true}
+			input[key] = "alma:atlas"
+			if _, err := s.Upsert(input); err == nil {
+				t.Fatal("伪造来源绕过冲突检查", key)
+			}
+		}
+		if after, err := s.Conversation(id); err != nil || !reflect.DeepEqual(after, before) {
+			t.Fatal(err, after)
+		}
+	}
+}
+
+func TestAlmaLegacyOrigin(t *testing.T) {
+	s := newStoreFixture(t)
+	id := StableID("custom", "alma:atlas")
+	input := M{"platform": "custom", "externalId": "alma:atlas", "title": "旧标题", "tags": []string{"Alma"}, "importOrigin": "alma",
+		"messages": []M{collectMessage("q", "user", "旧正文", "", "")}}
+	if _, err := s.Upsert(input); err != nil {
+		t.Fatal(err)
+	}
+	if row, err := s.One("SELECT import_origin FROM conversations"); err != nil || row["import_origin"] != "" {
+		t.Fatal("直接写入不应信任来源字符串", err, row)
+	}
+	if err := s.Exec("ALTER TABLE conversations DROP COLUMN import_origin"); err != nil {
+		t.Fatal(err)
+	}
+	backup, err := s.Backup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := OpenStore(s.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reopened.Close(); err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		t.Helper()
+		col, err := s.One(`SELECT type,"notnull",dflt_value FROM pragma_table_info('conversations') WHERE name='import_origin'`)
+		if err != nil || col["type"] != "TEXT" || !truth(col["notnull"]) || col["dflt_value"] != "''" {
+			t.Fatal(err, col)
+		}
+		for _, data := range []string{almaThread, "[" + almaGeneric + "]"} {
+			got, err := s.Import("in.json", "auto", []byte(data))
+			if err != nil || got["skipped"] != 1 || got["updated"] != 0 || len(texts(got["errors"])) == 0 {
+				t.Fatal(err, got)
+			}
+		}
+		c, err := s.Conversation(id)
+		if err != nil || c["importOrigin"] != "" || c["title"] != "旧标题" || maps(c["messages"])[0]["content"] != "旧正文" {
+			t.Fatal(err, c)
+		}
+	}
+	check()
+	if _, err := s.Restore(filepath.Base(str(backup["path"]))); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}
 
 func TestImportAlma(t *testing.T) {
 	const thread = `{"id":"atlas","title":"Prompted Atlas","model":"demo","createdAt":"2025-01-01T00:00:00Z","updatedAt":1735689660000,"messages":[
@@ -73,34 +298,38 @@ func TestImportAlma(t *testing.T) {
 	}
 }
 
-func TestImportAlmaBackup(t *testing.T) {
+func almaZip(t *testing.T, entries ...string) []byte {
+	t.Helper()
 	var data bytes.Buffer
 	w := zip.NewWriter(&data)
-	add := func(name, body string) {
-		f, err := w.Create(name)
+	for i := 0; i < len(entries); i += 2 {
+		f, err := w.Create(entries[i])
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = io.WriteString(f, body); err != nil {
+		if _, err = io.WriteString(f, entries[i+1]); err != nil {
 			t.Fatal(err)
 		}
 	}
-	add("settings.json", `not a chat`)
-	add("manifest.json", `{"version":1,"includedData":["threads"]}`)
-	add("threads.json", `[`+strings.Repeat(`{"messages":[]},`, 5)+`{"id":"trip","messages":[
-		{"_dbId":"db1","_createdAt":"2025-01-01T00:00:01Z","id":"inner","role":"user","content":"go"},
-		{"_dbId":"db2","_createdAt":"2025-01-01T00:00:02Z","role":"assistant","parts":[{"type":"text","text":"ok"},{"type":"tool-result","text":"hidden"}]}
-	]}]`)
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
+	return data.Bytes()
+}
+
+func TestImportAlmaBackup(t *testing.T) {
+	data := almaZip(t, "settings.json", `not a chat`, "export/manifest.json", `{"version":1,"includedData":["threads"]}`,
+		"export/threads.json", `[`+strings.Repeat(`{"messages":[]},`, 5)+`{"id":"trip","messages":[
+		{"_dbId":"db1","_createdAt":"2025-01-01T00:00:01Z","id":"inner","role":"user","content":"go"},
+		{"_dbId":"db2","_createdAt":"2025-01-01T00:00:02Z","role":"assistant","parts":[{"type":"text","text":"ok"},{"type":"tool-result","text":"hidden"}]}
+	]}]`)
 	s := &service{Store: newStoreFixture(t)}
 	name := filepath.Join(t.TempDir(), "data.zip")
-	if err := os.WriteFile(name, data.Bytes(), 0600); err != nil {
+	if err := os.WriteFile(name, data, 0600); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.importLocalZip(t.Context(), name, "auto")
-	if err != nil || got["detectedFormat"] != "alma" || got["imported"] != 1 {
+	if err != nil || got["detectedFormat"] != "alma" || got["imported"] != 1 || got["skipped"] != 5 {
 		t.Fatal(err, got)
 	}
 	c, err := s.Conversation(StableID("custom", "alma:trip"))

@@ -44,14 +44,14 @@ type importAssets struct {
 var importShard = regexp.MustCompile(`^conversations-(\d+)\.json$`)
 var importFileID = regexp.MustCompile(`^file[-_][a-z0-9]+`)
 
-func importZip(source io.ReaderAt, size int64) (*importAssets, []*zip.File, error) {
+func importZip(source io.ReaderAt, size int64, format string) (*importAssets, []*zip.File, error) {
 	reader, err := zip.NewReader(source, size)
 	if err != nil {
 		return nil, nil, err
 	}
 	assets := &importAssets{exact: map[string]*zip.File{}, names: map[string]*zip.File{}, fileIDs: map[string]*zip.File{}}
 	var target *zip.File
-	var parts []*zip.File
+	var parts, threads []*zip.File
 	order := map[*zip.File]uint64{}
 	priority := 5
 	for _, f := range reader.File {
@@ -59,9 +59,15 @@ func importZip(source io.ReaderAt, size int64) (*importAssets, []*zip.File, erro
 		if strings.Contains("/"+key, "/__MACOSX/") || strings.HasSuffix(key, "/") {
 			continue
 		}
+		base := strings.ToLower(path.Base(key))
+		if base == "threads.json" {
+			threads = append(threads, f)
+		}
+		if format == "alma" {
+			continue
+		}
 		assets.entries = append(assets.entries, f)
 		assets.exact[key] = f
-		base := strings.ToLower(path.Base(key))
 		if assets.names[base] == nil {
 			assets.names[base] = f
 		}
@@ -90,7 +96,7 @@ func importZip(source io.ReaderAt, size int64) (*importAssets, []*zip.File, erro
 			rank = 1
 		case strings.HasSuffix(base, "conversations.json"):
 			rank = 2
-		case strings.Contains(strings.ToLower(key), "myactivity"), key == "threads.json":
+		case strings.Contains(strings.ToLower(key), "myactivity"):
 			rank = 3
 		}
 		if rank < priority {
@@ -98,8 +104,13 @@ func importZip(source io.ReaderAt, size int64) (*importAssets, []*zip.File, erro
 			target = f
 		}
 	}
-	// 标准备份优先。编号分片按数值而非压缩包内顺序读取，所有分片共用同一份附件索引。
-	if len(parts) == 0 || priority == 1 && len(order) == 0 {
+	// 手选 Alma 时不回退到其他归档；自动识别仍优先使用标准备份及编号分片。
+	if format == "alma" || format == "auto" && len(threads) > 0 && len(parts) == 0 && priority > 3 {
+		if len(threads) != 1 {
+			return nil, nil, fmt.Errorf("Alma ZIP 必须包含唯一的 threads.json（找到 %d 个） / Expected exactly one threads.json", len(threads))
+		}
+		parts = threads
+	} else if len(parts) == 0 || priority == 1 && len(order) == 0 {
 		if target == nil {
 			return nil, nil, errors.New("ZIP 压缩包内未找到可识别的 JSON 数据文件")
 		}
@@ -391,9 +402,6 @@ func importWalk(r io.Reader, visit func(raw json.RawMessage, single M) error) (b
 			if decoder.InputOffset() > recordLimit {
 				return false, errors.New("单条对话超过 200 MiB，请拆分后导入")
 			}
-			if !isAlmaThread(single) {
-				return false, errors.New("不支持的 JSON 根结构，请确认导出文件来源")
-			}
 			err = visit(nil, single)
 		}
 	default:
@@ -474,9 +482,13 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 	var targets []*zip.File
 	if zipped {
 		var err error
-		assets, targets, err = importZip(source, size)
+		assets, targets, err = importZip(source, size, format)
 		if err != nil {
 			return fail(fmt.Errorf("ZIP 解压失败：%w", err))
+		}
+		if format == "auto" && len(targets) == 1 && targets[0] == assets.names["threads.json"] {
+			format = "alma"
+			summary["detectedFormat"] = format
 		}
 		assets.ctx, assets.dir = ctx, s.Dir
 	}
@@ -485,6 +497,9 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 		visit := func(raw json.RawMessage, single M) error {
 			if err := ctx.Err(); err != nil {
 				return err
+			}
+			if single != nil && format != "alma" && !isAlmaThread(single) {
+				return errors.New("不支持的 JSON 根结构，请确认导出文件来源")
 			}
 			if single != nil && len(targets) > 1 {
 				return errors.New("对话分片必须是 JSON 数组")
@@ -536,15 +551,19 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 	if err != nil {
 		return fail(fmt.Errorf("JSON 解析失败：%w", err))
 	}
+	if backup && format == "alma" {
+		return fail(errors.New("所选文件是 MemoDock 备份，不是 Alma 线程 / Expected Alma threads, not a MemoDock backup"))
+	}
 	if backup {
 		format = "memodock"
 	} else if format == "auto" {
 		format = detected
 	}
 	summary["detectedFormat"] = format
-	count := 0
+	count, total := 0, 0
 	problems := []string{}
 	_, err = walk(func(i int, raw json.RawMessage, c M) error {
+		total++
 		if c == nil && (json.Unmarshal(raw, &c) != nil || c == nil) {
 			return nil
 		}
@@ -587,7 +606,11 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 		}
 		return nil
 	})
-	if format == "alma" && count == 0 && err == nil {
+	// count 已包含尝试写入但发生冲突的线程，此处只统计解析阶段跳过的项。
+	if missing := total - count; format == "alma" && missing > 0 {
+		summary["skipped"] = integer(summary["skipped"]) + missing
+		problems = append(problems, fmt.Sprintf("%d 项不是 Alma 线程或缺少用户和助手正文，未写入 / Skipped items without Alma user or assistant text", missing))
+	} else if format == "alma" && count == 0 && err == nil {
 		problems = append(problems, "未找到 Alma 用户或助手正文 / No Alma user or assistant text found")
 	}
 	summary["errors"] = problems

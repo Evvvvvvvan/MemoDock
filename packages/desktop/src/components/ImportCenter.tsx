@@ -51,7 +51,7 @@ const FORMAT_GUIDES = [
     title: 'Alma',
     ext: 'ZIP / JSON',
     platform: 'alma',
-    step: '选择单线程 JSON、线程数组或含 threads.json 的数据备份。只导入用户和助手正文。',
+    step: '选择单线程 JSON、线程数组或仅含一份 threads.json 的 ZIP（可在子目录）。只导入用户和助手正文。',
   },
   {
     title: 'MemoDock备份包',
@@ -88,6 +88,7 @@ export const ImportCenter: React.FC<ImportCenterProps> = ({
     setLastFilename(file.name);
     setSummary(null);
     try {
+      if (format === 'alma' && !/\.(zip|json)$/i.test(file.name)) throw new Error('请选择 Alma ZIP 或 JSON 文件');
       if (isTextDocument(file.name)) {
         setPreview(await readTextDocument(file));
         return;
@@ -95,8 +96,12 @@ export const ImportCenter: React.FC<ImportCenterProps> = ({
       if (!/\.(zip|json)$/i.test(file.name)) throw new Error('请选择 ZIP、JSON、MD 或 TXT 文件');
       const res = await importArchiveFile(file, format);
       setSummary(res);
-      await onImportSuccess();
-      onNotify(`导入完成：新增${res.imported}条，更新${res.updated}条`, 'success');
+      if (res.imported || res.updated) await onImportSuccess();
+      if (res.errors.length) {
+        onNotify(res.errors[0], res.imported || res.updated ? 'info' : 'error');
+      } else {
+        onNotify(`导入完成：新增${res.imported}条，更新${res.updated}条`, 'success');
+      }
     } catch (err) {
       onNotify(err instanceof Error ? err.message : '导入失败', 'error');
     } finally {
@@ -223,7 +228,7 @@ export const ImportCenter: React.FC<ImportCenterProps> = ({
               <input
                 ref={inputRef}
                 type="file"
-                accept=".zip,.json,.md,.txt"
+                accept={format === 'alma' ? '.zip,.json' : '.zip,.json,.md,.txt'}
                 disabled={importing}
                 style={{ display: 'none' }}
                 onChange={(e) => {
@@ -239,19 +244,21 @@ export const ImportCenter: React.FC<ImportCenterProps> = ({
                 {importing ? `正在解析${lastFilename}…` : '拖入文件，或点击选择'}
               </div>
               <div style={{ fontSize: 12.5, color: 'var(--text-tertiary)' }}>
-                对话归档 ZIP / JSON（最大 200 MB） · UTF-8 文档 MD / TXT（最大 2 MiB）
+                {format === 'alma' ? 'Alma ZIP / JSON（最大 200 MB）' : '对话归档 ZIP / JSON（最大 200 MB） · UTF-8 文档 MD / TXT（最大 2 MiB）'}
               </div>
             </div>
           )}
 
           {summary && (
-            <div className="card-panel" style={{ borderColor: 'var(--success)' }}>
+            <div className="card-panel" style={{ borderColor: summary.errors.length ? 'var(--warning)' : 'var(--success)' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <CheckCircle2 size={18} style={{ color: 'var(--success)' }} />
+                  {summary.errors.length ? <AlertTriangle size={18} style={{ color: 'var(--warning)' }} /> :
+                    <CheckCircle2 size={18} style={{ color: 'var(--success)' }} />}
                   <div>
                     <div style={{ fontWeight: 650, fontSize: 14 }}>
-                      {isTextDocument(lastFilename) && summary.skipped ? '正文已收录，跳过重复文档' : '导入完成'} · {lastFilename}
+                      {summary.errors.length && !summary.imported && !summary.updated ? '未导入' :
+                        isTextDocument(lastFilename) && summary.skipped ? '正文已收录，跳过重复文档' : '导入完成'} · {lastFilename}
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
                       识别格式：{summary.detectedFormat}

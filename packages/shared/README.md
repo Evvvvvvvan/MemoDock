@@ -1,6 +1,6 @@
 # MemoDock平台标识来源
 
-核对日期为2026-12-18。桌面和扩展面板从[同一份平台映射](platform-icons.ts)导入静态资源，Vite和esbuild在构建时打包。加载对话时无需联网取图。Alma 导入按 `custom` 与 `alma:` 外部 ID 前缀识别，其他自定义导入沿用通用文件标识。
+核对日期为2026-12-18。桌面和扩展面板从[同一份平台映射](platform-icons.ts)导入静态资源，Vite和esbuild在构建时打包。加载对话时无需联网取图。Alma 图标依据 `custom` 对话的导入来源 `importOrigin: alma` 显示，不靠 `alma:` 前缀判断，其他自定义导入沿用通用文件标识。
 
 ## 本机macOS应用包
 

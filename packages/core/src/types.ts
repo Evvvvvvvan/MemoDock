@@ -1,3 +1,5 @@
+import type { trustedImportOrigin } from './import-origin.js';
+
 export type PlatformId =
   | 'chatgpt'
   | 'claude'
@@ -144,6 +146,7 @@ export interface MessageRecord {
 export type ConversationSourceKind = 'web_dom' | 'agent_collector' | 'import' | 'api';
 
 export interface UpsertConversationInput {
+  [trustedImportOrigin]?: 'alma';
   externalId: string;
   previousExternalId?: string;
   /** Gemini上次成功同步的网页标题，用于核对归档中的旧标题。 */
@@ -178,6 +181,7 @@ export type SourceArchive = 'archived' | 'active' | 'unknown';
 export interface ConversationSummary {
   id: string;
   externalId: string;
+  importOrigin?: 'alma' | '';
   platform: PlatformId;
   title: string;
   url: string;

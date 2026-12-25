@@ -42,7 +42,7 @@ func storeSummary(row M) M {
 	if row == nil {
 		return nil
 	}
-	return M{"id": row["id"], "externalId": row["external_id"], "platform": row["platform"],
+	return M{"id": row["id"], "externalId": row["external_id"], "platform": row["platform"], "importOrigin": str(row["import_origin"]),
 		"title": row["title"], "url": row["url"], "model": row["model"], "workspaceCwd": row["workspace_cwd"],
 		"tags": storeTags(row["tags_json"]), "starred": truth(row["starred"]), "messageCount": integer(row["message_count"]),
 		"attachmentCount": integer(row["attachment_count"]), "preview": row["preview"], "createdAt": row["created_at"],
@@ -121,7 +121,7 @@ func (s *Store) Update(id string, patch M) (M, error) {
 			if title == "" {
 				return errors.New("标题不能为空")
 			}
-			if r["platform"] == "gemini" || IsLocalAgent(str(r["platform"])) {
+			if r["import_origin"] == "alma" || r["platform"] == "gemini" || IsLocalAgent(str(r["platform"])) {
 				if err := tx.Exec("INSERT OR IGNORE INTO manual_titles(conversation_id) VALUES(?)", id); err != nil {
 					return err
 				}

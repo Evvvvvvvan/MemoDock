@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { MemoDockStore } from './db.js';
+import { trustedImportOrigin } from './import-origin.js';
 import {
   AttachmentInput,
   ImportFormatHint,
@@ -749,11 +750,25 @@ function parseGeminiTakeout(data: unknown[]): UpsertConversationInput[] {
 // the same message and prefixes its database fields with underscores.
 type AlmaRow = Record<string, unknown>;
 
-function almaMessage(row: AlmaRow, threadId: string): AlmaRow | undefined {
+// Recognize the shape before checking ownership. Otherwise an array of foreign
+// rows would fall through to the generic importer and be saved as ordinary text.
+function almaMessage(row: AlmaRow): AlmaRow | undefined {
   const message = row?.message as AlmaRow | undefined;
-  if (row?.threadId === threadId && Array.isArray(message?.parts)) return message;
+  if (typeof row?.threadId === 'string' && row.threadId && Array.isArray(message?.parts)) return message;
   if (typeof row?._dbId === 'string' && row._dbId && row._createdAt != null &&
       (Array.isArray(row.parts) || row.content != null)) return row;
+}
+
+function almaBody(message: AlmaRow): string {
+  let parts = message.parts;
+  // Non-empty parts are authoritative, even when they only contain tool calls or reasoning.
+  if (parts == null || (Array.isArray(parts) && !parts.length)) {
+    parts = message.content;
+    if (typeof parts === 'string') return parts;
+  }
+  if (!Array.isArray(parts)) return '';
+  return parts.filter(part => part?.type === 'text' && typeof part.text === 'string' && part.text)
+    .map(part => part.text).join('\n');
 }
 
 function isAlmaThread(value: unknown): value is AlmaRow & { id: string; messages: AlmaRow[] } {
@@ -761,7 +776,7 @@ function isAlmaThread(value: unknown): value is AlmaRow & { id: string; messages
   const id = c?.id;
   return typeof id === 'string' && !!id.trim() && c.mapping == null && c.chat_messages == null &&
     c.chat_session_id == null && Array.isArray(c.messages) && c.messages.some(row => {
-      const role = almaMessage(row, id)?.role;
+      const role = almaMessage(row)?.role;
       return typeof role === 'string' && !!role;
     });
 }
@@ -772,12 +787,11 @@ function parseAlmaExport(items: unknown[]): UpsertConversationInput[] {
     if (!isAlmaThread(c)) continue;
     const messages: MessageInput[] = [];
     for (const [index, row] of c.messages.entries()) {
-      const m = almaMessage(row, c.id);
-      if (!m || (m.role !== 'user' && m.role !== 'assistant') || row.parentToolCallId) continue;
-      const parts = m.parts ?? m.content;
-      const content = typeof parts === 'string' ? parts : Array.isArray(parts) ? parts
-        .filter(part => part?.type === 'text' && typeof part.text === 'string' && part.text)
-        .map(part => part.text).join('\n') : '';
+      const m = almaMessage(row);
+      if (!m || (row.threadId !== undefined && row.threadId !== c.id) ||
+          (m.threadId !== undefined && m.threadId !== c.id) || row.parentToolCallId || m.parentToolCallId ||
+          (m.role !== 'user' && m.role !== 'assistant')) continue;
+      const content = almaBody(m);
       if (!content.trim()) continue;
       messages.push({
         externalId: String(row._dbId || row.id || m.id || index),
@@ -788,7 +802,7 @@ function parseAlmaExport(items: unknown[]): UpsertConversationInput[] {
     }
     if (!messages.length) continue;
     results.push({
-      platform: 'custom', externalId: `alma:${c.id}`, tags: ['Alma'], mergeTags: true,
+      platform: 'custom', externalId: `alma:${c.id}`, [trustedImportOrigin]: 'alma', tags: ['Alma'], mergeTags: true,
       title: typeof c.title === 'string' && c.title ? c.title : messages[0].content.slice(0, 60),
       model: typeof c.model === 'string' ? c.model : '',
       createdAt: unixToIso(c.createdAt), updatedAt: unixToIso(c.updatedAt), messages,
@@ -907,23 +921,30 @@ export function importBufferIntoStore(
       // 缓冲区导入仍有内存上限。大包由桌面原生文件入口逐条读取。
       let total = 0;
       const bytes = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
-      // Inspect names only: don't inflate settings or provider files from Alma backups.
-      let hasThreads = false;
+      const base = (n: string) => path.posix.basename(n.replace(/\\/g, '/')).toLowerCase();
+      const ignored = (n: string) => n.split(/[\\/]/).includes('__MACOSX') || /[\\/]$/.test(n);
+      // Count central directory entries, including duplicate paths, without inflating unrelated files.
+      const threads: string[] = [];
       let hasArchive = false;
-      if ((hintFormat === 'auto' || hintFormat === 'alma') && buffer.includes('threads.json')) {
+      if (hintFormat === 'auto' || hintFormat === 'alma') {
         unzipSync(bytes, {
           filter({ name }) {
-            hasThreads ||= name === 'threads.json';
+            if (ignored(name)) return false;
+            if (base(name) === 'threads.json') threads.push(name);
             hasArchive ||= /(?:backup|conversations(?:-\d+)?|myactivity[^/]*)\.json$/i.test(name);
             return false;
           },
         });
       }
-      const almaZip = hasThreads && !hasArchive;
+      if (hintFormat === 'alma' || (threads.length && !hasArchive)) {
+        if (threads.length !== 1) {
+          throw new Error(`Alma ZIP 必须包含唯一的 threads.json（找到 ${threads.length} 个） / Expected exactly one threads.json`);
+        }
+        hintFormat = 'alma';
+      }
       const files = unzipSync(bytes, {
         filter(entry) {
-          if (almaZip && entry.name !== 'threads.json') return false;
-          if (entry.name.split(/[\\/]/).includes('__MACOSX') || entry.name.endsWith('/')) return false;
+          if (ignored(entry.name) || (hintFormat === 'alma' && entry.name !== threads[0])) return false;
           total += entry.originalSize;
           if (entry.originalSize > 200 * 1024 * 1024 || total > 512 * 1024 * 1024) {
             throw new Error('解压内容过大，请在桌面端直接选择原始ZIP');
@@ -933,7 +954,6 @@ export function importBufferIntoStore(
       });
       zipFiles = files;
       const names = Object.keys(files);
-      const base = (n: string) => path.posix.basename(n.replace(/\\/g, '/')).toLowerCase();
       const shards = names.filter((n) => /^conversations(?:-\d+)?\.json$/.test(base(n)));
       const backup = shards.some(n => base(n) !== 'conversations.json') ? undefined :
         names.find(n => base(n).endsWith('backup.json'));
@@ -971,13 +991,23 @@ export function importBufferIntoStore(
       ((parsed as Record<string, unknown>).format === 'memodock-backup' ||
         Array.isArray((parsed as Record<string, unknown>).conversations)))
   ) {
+    if (hintFormat === 'alma') {
+      summary.errors.push('所选文件是 MemoDock 备份，不是 Alma 线程 / Expected Alma threads, not a MemoDock backup');
+      return summary;
+    }
     summary.detectedFormat = 'memodock';
     conversations = parseMemoDockBackup(parsed as Record<string, unknown>, zipFiles);
   } else if (hintFormat === 'alma' || (hintFormat === 'auto' &&
       (Array.isArray(parsed) ? parsed.some(isAlmaThread) : isAlmaThread(parsed)))) {
     summary.detectedFormat = 'alma';
-    conversations = parseAlmaExport(Array.isArray(parsed) ? parsed : [parsed]);
-    if (!conversations.length) summary.errors.push('未找到 Alma 用户或助手正文 / No Alma user or assistant text found');
+    const items = Array.isArray(parsed) ? parsed : [parsed];
+    conversations = parseAlmaExport(items);
+    summary.skipped = items.length - conversations.length;
+    if (summary.skipped) {
+      summary.errors.push(`${summary.skipped} 项不是 Alma 线程或缺少用户和助手正文，未写入 / Skipped items without Alma user or assistant text`);
+    } else if (!conversations.length) {
+      summary.errors.push('未找到 Alma 用户或助手正文 / No Alma user or assistant text found');
+    }
   } else if (Array.isArray(parsed)) {
     const samples = parsed
       .slice(0, 5)

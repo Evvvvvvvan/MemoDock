@@ -3,8 +3,8 @@ import { FileText } from 'lucide-react';
 import { platformIcons } from '../../../shared/platform-icons';
 import { PLATFORM_MAP, type ConversationSummary } from '../types';
 
-export function conversationBrand({ platform, externalId }: ConversationSummary) {
-  if (platform === 'custom' && externalId?.startsWith('alma:') && externalId !== 'alma:') {
+export function conversationBrand({ platform, importOrigin, externalId }: ConversationSummary) {
+  if (platform === 'custom' && importOrigin === 'alma' && externalId?.startsWith('alma:') && externalId !== 'alma:') {
     return { id: 'alma', name: 'Alma' } as const;
   }
   return PLATFORM_MAP[platform] || PLATFORM_MAP.custom;

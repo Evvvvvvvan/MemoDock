@@ -25,14 +25,14 @@ type platform struct{ ID, Name, Category string }
 type summary struct {
 	ID, Title, Platform, Preview, Snippet, UpdatedAt, SyncedAt string
 	URL, WorkspaceCwd, Model, CreatedAt, MatchedField          string
-	SourceArchive, ExternalID                                  string
+	SourceArchive, ExternalID, ImportOrigin                    string
 	Tags                                                       []string
 	Starred                                                    bool
 	MessageCount, AttachmentCount                              int
 }
 
 func (s summary) brand() string {
-	if s.Platform == "custom" && strings.HasPrefix(s.ExternalID, "alma:") && s.ExternalID != "alma:" {
+	if s.Platform == "custom" && s.ImportOrigin == "alma" && strings.HasPrefix(s.ExternalID, "alma:") && s.ExternalID != "alma:" {
 		return "alma"
 	}
 	return s.Platform

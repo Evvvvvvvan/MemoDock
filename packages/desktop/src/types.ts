@@ -153,6 +153,7 @@ export interface MessageRecord {
 export interface ConversationSummary {
   id: string;
   externalId: string;
+  importOrigin?: 'alma' | '';
   platform: PlatformId;
   title: string;
   url: string;

@@ -18,14 +18,15 @@ import (
 )
 
 func TestConversationBrand(t *testing.T) {
-	for _, tc := range []struct{ platform, externalID, want string }{
-		{"custom", "alma:thread-1", "alma"},
-		{"custom", "doc:1", "custom"},
-		{"custom", "alma:", "custom"},
-		{"claude", "alma:thread-1", "claude"},
+	for _, tc := range []struct{ platform, externalID, origin, want string }{
+		{"custom", "alma:thread-1", "alma", "alma"},
+		{"custom", "alma:thread-1", "", "custom"},
+		{"custom", "doc:1", "alma", "custom"},
+		{"custom", "alma:", "alma", "custom"},
+		{"claude", "alma:thread-1", "alma", "claude"},
 	} {
 		var d detail
-		if err := json.Unmarshal([]byte(`{"platform":"`+tc.platform+`","externalId":"`+tc.externalID+`","tags":["Alma"]}`), &d); err != nil {
+		if err := json.Unmarshal([]byte(`{"platform":"`+tc.platform+`","externalId":"`+tc.externalID+`","importOrigin":"`+tc.origin+`","tags":["Alma"]}`), &d); err != nil {
 			t.Fatal(err)
 		}
 		if got := d.brand(); got != tc.want {

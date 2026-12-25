@@ -30,6 +30,7 @@ const archiveSchema = `
         synced_at TEXT NOT NULL,
         source_path TEXT NOT NULL DEFAULT '',
         source_mtime_ms REAL NOT NULL DEFAULT 0,
+        import_origin TEXT NOT NULL DEFAULT '',
         UNIQUE(platform, external_id)
       );
 
@@ -226,12 +227,26 @@ func openArchive(dir string) (*Store, error) {
 		err = s.quickCheck()
 	}
 	if err == nil {
-		err = s.Exec(archiveSchema)
+		err = s.ensureArchiveSchema()
 	}
 	if err != nil {
 		return nil, errors.Join(err, s.Close())
 	}
 	return s, nil
+}
+
+// 打开旧库和恢复快照共用迁移。旧记录不根据标签或外部 ID 猜测来源。
+func (s *Store) ensureArchiveSchema() error {
+	if err := s.Exec(archiveSchema); err != nil {
+		return err
+	}
+	return s.Transaction(func(tx *Store) error {
+		col, err := tx.One("SELECT 1 FROM pragma_table_info('conversations') WHERE name='import_origin'")
+		if err != nil || col != nil {
+			return err
+		}
+		return tx.Exec("ALTER TABLE conversations ADD COLUMN import_origin TEXT NOT NULL DEFAULT ''")
+	})
 }
 
 func (s *Store) quickCheck() error {
@@ -296,6 +311,12 @@ func (s *Store) salvage(path string) (int, int, error) {
 			}
 			cols := make([]string, 0, len(info))
 			for _, field := range info {
+				if table == "conversations" && field["name"] == "import_origin" {
+					// 旧库打捞时不能因缺少新列而跳过整个会话表。
+					if _, err := src.Query("SELECT import_origin FROM conversations LIMIT 0"); err != nil {
+						continue
+					}
+				}
 				cols = append(cols, str(field["name"]))
 			}
 			fields := strings.Join(cols, ",")

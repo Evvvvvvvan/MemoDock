@@ -355,7 +355,11 @@ func (s *Store) persistAttachment(id, msg, created string, a M, reuse map[string
 		"sourceUrl": source, "createdAt": created}, nil
 }
 
+// 来源由进程内解析器标记，API 和备份 JSON 传入的同名字符串不是凭据。
+type trustedImportOrigin string
+
 func (s *Store) Upsert(in M) (M, error) {
+	origin, _ := in["importOrigin"].(trustedImportOrigin)
 	external := strings.TrimSpace(str(in["externalId"]))
 	if external == "" {
 		return nil, errors.New("externalId is required")
@@ -374,19 +378,28 @@ func (s *Store) Upsert(in M) (M, error) {
 		}
 	}
 	err := s.Transaction(func(tx *Store) error {
-		existing, err := tx.One(`SELECT starred,tags_json,created_at,title,source_path,
+		existing, err := tx.One(`SELECT starred,tags_json,created_at,title,source_path,import_origin,
 			EXISTS(SELECT 1 FROM manual_titles WHERE conversation_id=c.id) AS manual FROM conversations c WHERE id=?`, id)
 		if err != nil {
 			return err
 		}
 		var prior M
 		var oldID string
-		if prev := strings.TrimSpace(str(in["previousExternalId"])); prev != "" && prev != external {
+		prev := strings.TrimSpace(str(in["previousExternalId"]))
+		if prev != "" && prev != external {
 			oldID = StableID(platform, prev)
-			prior, err = tx.One("SELECT starred,tags_json,created_at FROM conversations WHERE id=?", oldID)
+			prior, err = tx.One("SELECT starred,tags_json,created_at,import_origin FROM conversations WHERE id=?", oldID)
 			if err != nil {
 				return err
 			}
+		}
+		// 旧库中的 alma: 可能只是普通自定义 ID。改号时也不能借 previousExternalId 删除它。
+		conflict := func(row M, key string) bool {
+			return row != nil && (row["import_origin"] != string(origin) ||
+				platform == "custom" && strings.HasPrefix(key, "alma:") && origin == "")
+		}
+		if conflict(existing, external) || conflict(prior, prev) {
+			return errors.New("对话来源冲突或来源不明，已保留原归档 / Import origin conflict or unknown origin; original kept")
 		}
 		var old []M
 		if existing != nil || prior != nil {
@@ -399,6 +412,9 @@ func (s *Store) Upsert(in M) (M, error) {
 				return err
 			}
 			old = maps(detail["messages"])
+		}
+		if origin == "alma" && !almaHistoryComplete(old, clean) {
+			return errors.New("Alma 消息缺失或正文不完整，已保留原归档 / Incomplete Alma history; original kept")
 		}
 		// Pi日志只追加。旧文件或同编号的其他正文不能覆盖已经收录的新一轮对话。
 		if (platform == "pi" || platform == "omp") && len(old) > 0 {
@@ -487,6 +503,9 @@ func (s *Store) Upsert(in M) (M, error) {
 		created := storeFirst(str(in["createdAt"]), str(existing["created_at"]), str(prior["created_at"]), str(first["createdAt"]), synced)
 		updated := storeFirst(str(in["updatedAt"]), str(last["createdAt"]), created)
 		title := storeClip(strings.TrimSpace(storeFirst(str(in["title"]), "未命名对话")), 200)
+		if origin == "alma" && truth(existing["manual"]) {
+			title = str(existing["title"])
+		}
 		moveManualTitle := false
 		if platform == "gemini" && in["sourceKind"] == "web_dom" && (existing != nil || prior != nil) {
 			// 临时会话并入正式编号时优先保留手动标题。旧库缺少改名记录，只有网页旧名吻合才允许覆盖。
@@ -532,7 +551,7 @@ func (s *Store) Upsert(in M) (M, error) {
 		for _, msg := range messages {
 			count += len(maps(msg["attachments"]))
 		}
-		if err := tx.Exec(upsertStatement, id, external, platform, title, str(in["url"]), str(in["model"]), str(in["workspaceCwd"]), jsonText(tags), starred, len(messages), count, preview, created, updated, synced, str(in["sourcePath"]), num(in["sourceMtimeMs"])); err != nil {
+		if err := tx.Exec(upsertStatement, id, external, platform, title, str(in["url"]), str(in["model"]), str(in["workspaceCwd"]), jsonText(tags), starred, len(messages), count, preview, created, updated, synced, str(in["sourcePath"]), num(in["sourceMtimeMs"]), string(origin)); err != nil {
 			return err
 		}
 		if moveManualTitle {
@@ -615,8 +634,8 @@ func (s *Store) Upsert(in M) (M, error) {
 const upsertStatement = `INSERT INTO conversations (
   id, external_id, platform, title, url, model, workspace_cwd,
   tags_json, starred, message_count, attachment_count, preview,
-  created_at, updated_at, synced_at, source_path, source_mtime_ms
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  created_at, updated_at, synced_at, source_path, source_mtime_ms, import_origin
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
   title = excluded.title,
   url = CASE WHEN excluded.url != '' THEN excluded.url ELSE conversations.url END,

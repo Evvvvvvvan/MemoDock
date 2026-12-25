@@ -156,7 +156,7 @@ The conversation JSON in one ZIP can total up to 4 GiB uncompressed. Each chat, 
 | Claude | Export ZIP or JSON with messages, available attachments and separate `thinking` blocks. |
 | DeepSeek | ZIP or JSON. The importer follows the active branch and separates `THINK` from `RESPONSE`. |
 | Gemini | Google Takeout activity in JSON or a ZIP containing it. The importer recognizes English and Chinese activity prefixes. |
-| Alma | Leave **Auto-detect** on or choose **Alma**. Import a thread JSON (`alma thread export <id> --format json`), an array of threads, or a data export ZIP containing `threads.json`. Look for the `Alma` tag. Reimporting a thread ID updates the same chat. Only user and assistant text is kept, not tool calls, reasoning or attachments. |
+| Alma | Leave **Auto-detect** on or choose **Alma**. Import a thread JSON (`alma thread export <id> --format json`), an array of threads, or a data export ZIP containing `threads.json`. Look for the `Alma` tag. When you select Alma, the ZIP must contain exactly one `threads.json`, even across subfolders. Reimport keeps your edited title. If the existing chat’s origin is unclear or the new history looks incomplete, MemoDock warns you and leaves the chat unchanged. Only user and assistant text is kept, not tool calls, reasoning or attachments. |
 | MemoDock | Conversation ZIP or JSON. Use settings to restore a database snapshot. |
 | Local notes | One UTF-8 `.md` or `.txt` file up to 2 MiB. Identical text is skipped. Link it to a project after import. |
 

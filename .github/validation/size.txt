@@ -1,0 +1,46 @@
+package backend
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestReviewColdSize(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "memodock.db")
+	db := sessionFixtureDB(t, path, "PRAGMA journal_mode=WAL", "CREATE TABLE payloads(data BLOB)", "INSERT INTO payloads VALUES(zeroblob(33554432))")
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f, e := os.Stat(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for i := 1; i <= 3; i++ {
+		start := time.Now()
+		s, e := OpenSnapshot(dir)
+		if e != nil {
+			t.Fatal(e)
+		}
+		var size int64
+		temp := s.conn.temporary
+		if temp != "" {
+			copied, e := os.Stat(filepath.Join(temp, "snapshot.db"))
+			if e != nil {
+				t.Fatal(e)
+			}
+			size = copied.Size()
+		}
+		if e = s.Close(); e != nil {
+			t.Fatal(e)
+		}
+		if temp != "" {
+			if _, e = os.Stat(temp); !os.IsNotExist(e) {
+				t.Fatal("copy retained")
+			}
+		}
+		t.Logf("REVIEW snapshot attempt=%d dbBytes=%d tempBytes=%d closedAndClean=true elapsedMs=%d", i, f.Size(), size, time.Since(start).Milliseconds())
+	}
+}

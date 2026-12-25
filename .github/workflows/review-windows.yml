@@ -1,4 +1,4 @@
-name: Windows review 24 and 25
+name: Windows update and cold snapshot checks
 on:
   push:
     branches: [review/windows-pr24-pr25-20261225]
@@ -18,7 +18,7 @@ jobs:
             sha: 5b7a7eecdef812f6c2e5a20479038edbed151542
           - test: baseline
             sha: 780137c7e6ca07c3466d7719f43064f287539da2
-    name: Windows ${{ matrix.test }}
+    name: Focus ${{ matrix.test }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

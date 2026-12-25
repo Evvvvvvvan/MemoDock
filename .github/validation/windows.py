@@ -14,6 +14,7 @@ mode = sys.argv[1]
 assert sys.platform == "win32" and mode in {"cli", "wal", "baseline"}
 assets = P(__file__).parent.resolve()
 viva = (P.cwd() / "source/packages/desktop/viva").resolve()
+baseline = (P.cwd() / "harness/packages/desktop/viva").resolve()
 work = P(tempfile.mkdtemp(prefix="mdwin-"))
 os.chdir(viva)
 
@@ -45,19 +46,15 @@ run("ar", "rcs", work / "libsqlite3.a", work / "sqlite3.o")
 os.environ.update(CC="gcc", CGO_ENABLED="1", GOPROXY="off", CGO_CFLAGS="-I" + work.as_posix(),
                   CGO_LDFLAGS="-L" + work.as_posix(), MD_QA=mode, MEMODOCK_DATA_DIR=str(work / "data"))
 if mode == "cli":
-    os.environ["MD_CLI_FIXTURE"] = str(work)
-    inject("cli", "backend/review_cli_test.go")
-    inject("path", "review_path_test.go")
-    run("go", "test", "-count=1", "-v", "-timeout=2m", "-run", "^Test(ReviewCLI|AgentCLI|AgentCLIAccess)$", "./backend")
-    desktop = work / "MemoDock.exe"
-    helper = work / "bin/memodock.exe"
-    helper.parent.mkdir()
-    run("go", "build", "-buildvcs=false", "-ldflags=-H=windowsgui -X memodock/desktop/backend.version=0.0.23", "-o", desktop, ".")
-    run("go", "build", "-buildvcs=false", "-o", helper, "./cmd/launcher")
-    run("go", "test", "-c", "-o", work / "probe.exe", ".")
-    run(work / "probe.exe", "-test.run", "^Test(CLIPathChange|ReviewPath)$", "-test.v", "-test.timeout=2m")
+    current = work / "candidate.exe"
+    old = work / "old.exe"
+    opt = "-ldflags=-H=windowsgui -X memodock/desktop/backend.version=0.0.23"
+    run("go", "build", "-buildvcs=false", opt, "-o", current, ".")
+    os.chdir(baseline)
+    run("go", "build", "-buildvcs=false", opt, "-o", old, ".")
+    inject("upgrade", "internal/update/upgrade_review_test.go")
+    os.environ.update(OLDER_BINARY=str(old), NEW_BINARY=str(current))
+    run("go", "test", "-count=1", "-v", "-run", "^TestReviewProgramReplacement$", "./internal/update")
 else:
-    inject("wal", "backend/review_wal_test.go")
-    if mode == "wal":
-        run("go", "test", "-count=1", "-v", "-timeout=2m", "-run", "^Test(StoreColdWALStartupAndExternalRead|AttachmentRecoverySurvivesRecollection|AttachmentRecoveryChecksBeforeWriting|CollectAntigravityUploads|CollectAntigravityUntrustedMedia|SourceArchive|SourceArchiveDatabase|SourceRescan)$", "./backend")
-    run("go", "test", "-count=1", "-v", "-timeout=2m", "-run", "^TestReview(WAL|Index)$", "./backend")
+    inject("size", "backend/size_review_test.go")
+    run("go", "test", "-count=1", "-v", "-run", "^TestReviewColdSize$", "./backend")

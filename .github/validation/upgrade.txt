@@ -1,0 +1,53 @@
+package update
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestReviewProgramReplacement(t *testing.T) {
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "MemoDock.exe")
+	origin, err := os.ReadFile(os.Getenv("OLDER_BINARY"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(dst, origin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	input, err := os.Open(os.Getenv("NEW_BINARY"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer input.Close()
+	st, err := input.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := unpack(input, t.TempDir(), st.Size())
+	if err != nil {
+		t.Fatal(err)
+	}
+	undo, err := replaceApp(dst, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, err := exec.Command(dst, "--agent-cli", "version").CombinedOutput()
+	if err != nil || !strings.Contains(string(reply), "0.0.23") {
+		t.Fatal("CLI dispatch unavailable", err)
+	}
+	_, missing := os.Stat(filepath.Join(dir, "bin", "memodock.exe"))
+	t.Logf("REVIEW Windows update uses %s, dispatch works=true launcherPresent=%v", assetName("0.0.23"), missing == nil)
+	if err = undo(); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := os.ReadFile(dst)
+	if err != nil || !bytes.Equal(restored, origin) {
+		t.Fatal("rollback mismatch")
+	}
+	t.Log("REVIEW rollback bytes match")
+}

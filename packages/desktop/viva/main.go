@@ -43,6 +43,20 @@ func stdioMode(args []string, resources string) bool {
 }
 
 func main() {
+	if len(os.Args) >= 2 && (os.Args[1] == "--agent-cli" || os.Args[1] == "--remove-agent-cli") {
+		dir, err := backend.AgentDataDir()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if os.Args[1] == "--remove-agent-cli" {
+			if err := setCLI(dir, false); err != nil {
+				os.Exit(1)
+			}
+			return
+		}
+		os.Exit(backend.AgentCLI(dir, os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	// 由Trae的本机钩子启动时不初始化窗口、后台服务或HTTP监听。
 	if len(os.Args) == 2 && os.Args[1] == backend.TraeHookFlag {
 		exe, err := os.Executable()
@@ -83,13 +97,9 @@ func run() error {
 		resources = filepath.Dir(exe)
 		assets = filepath.Join(resources, "native-assets")
 	}
-	dir := os.Getenv("MEMODOCK_DATA_DIR")
-	if dir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return err
-		}
-		dir = filepath.Join(home, ".memodock")
+	dir, err := backend.AgentDataDir()
+	if err != nil {
+		return err
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "--project" {
 		return backend.ProjectCLI(dir, exe, os.Args[2:], os.Stdin, os.Stdout)

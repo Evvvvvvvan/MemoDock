@@ -33,6 +33,7 @@ type adminPlan struct {
 	Capabilities map[string]bool
 }
 type adminSettings struct {
+	cli          cliStatus
 	report       *adminDiagnosis
 	backups      []adminBackup
 	login        map[string]bool
@@ -58,6 +59,7 @@ func (m *model) loadAdminSettings() {
 		var backup struct{ Backups []adminBackup }
 		m.adminRead("/api/backups", &backup, func() { s.backups = backup.Backups })
 	case "配对与安全":
+		s.cli = checkCLI(m.service.DataDir)
 		var auth adminAuth
 		m.adminRead("/api/auth/status", &auth, func() { s.auth = auth })
 	default:
@@ -257,6 +259,7 @@ func (m *model) pairingSettings() {
 			}
 		})
 	})
+	m.cliSettings()
 }
 
 // 配对码被使用或重新生成后会提前失效。只在当前设置页存在有效码时轮询。

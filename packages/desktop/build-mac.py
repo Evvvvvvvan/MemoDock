@@ -38,6 +38,9 @@ def build():
         binary = DIST / "MemoDock"
         subprocess.run(["go", "build", "-mod=vendor", "-trimpath",
                         f"-ldflags=-s -w -X memodock/desktop/backend.version={VERSION}",
+                        "-o", DIST / "Helpers/memodock", "./cmd/memodock"], cwd=src, env=env, check=True)
+        subprocess.run(["go", "build", "-mod=vendor", "-trimpath",
+                        f"-ldflags=-s -w -X memodock/desktop/backend.version={VERSION}",
                         "-o", binary, "."], cwd=src, env=env, check=True)
         linked = output("otool", "-L", binary)
         if "WebKit.framework" in linked or "libnode" in linked:
@@ -129,6 +132,10 @@ def package(release=False):
                     NSAppTransportSecurity=dict(NSAllowsLocalNetworking=True))
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
         shutil.copy2(DIST / "MemoDock", contents / "MacOS")
+        (contents / "Helpers").mkdir()
+        helper = contents / "Helpers/memodock"
+        shutil.copy2(DIST / "Helpers/memodock", helper)
+        subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", helper], check=True)
         copy_assets(resources / "assets")
         shutil.copy2(ROOT / "assets/icon.icns", resources)
         for name in ("LICENSE", "NOTICE"):
@@ -147,7 +154,7 @@ def package(release=False):
         archive = Path(temp) / f"MemoDock-{VERSION}-macos-arm64.zip"
         subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", app], check=True)
         for path in [app, *app.rglob("*")]:
-            path.chmod(0o755 if path.is_dir() or path == contents / "MacOS/MemoDock" else 0o644)
+            path.chmod(0o755 if path.is_dir() or path in (contents / "MacOS/MemoDock", helper) else 0o644)
         subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
         subprocess.run(["ditto", "-c", "-k", "--norsrc", "--zlibCompressionLevel", "9", "--keepParent", app, archive], check=True)
         archive.chmod(0o644)

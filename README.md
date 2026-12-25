@@ -237,7 +237,7 @@ Codex, Claude Code, Gemini CLI, Cursor, OpenCode, DeepSeek Harness, Hermes, Pi C
 
 ## Agent CLI
 
-**“We planned the payment refactor in Claude Code. Can Codex pick it up?”** Once MemoDock has synced that conversation to this project, a trusted local agent can look up the plan without asking you to paste the chat. [Install the standalone CLI](docs/agent-cli.md#install), then run these commands in the project root:
+**“We planned the payment refactor in Claude Code. Can Codex pick it up?”** Once MemoDock has synced that conversation to this project, a trusted local agent can look up the plan without asking you to paste the chat. [Enable the bundled CLI](docs/agent-cli.md#install) in Settings & data → Pairing & security, then run these commands in the project root:
 
 ```sh
 memodock context --max-tokens 4096

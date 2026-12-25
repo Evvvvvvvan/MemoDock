@@ -241,7 +241,7 @@ Codex、Claude Code、Gemini CLI、Cursor、OpenCode、DeepSeek Harness、Hermes
 
 ## Agent 命令行
 
-**“昨天和 Claude Code 聊过支付模块重构，今天能让 Codex 接着做吗？”** 只要记忆坞已同步那段对话并将它归到当前项目，就不用再手动复制聊天记录。[安装独立 CLI](docs/agent-cli.md#install) 后，可信的本机 AI 可以在项目根目录先看上次的目标，再找当时的讨论：
+**“昨天和 Claude Code 聊过支付模块重构，今天能让 Codex 接着做吗？”** 只要记忆坞已同步那段对话并将它归到当前项目，就不用再手动复制聊天记录。在「数据与设置 → 配对与安全」[启用随包 CLI](docs/agent-cli.md#install) 后，可信的本机 AI 可以在项目根目录先看上次的目标，再找当时的讨论：
 
 ```sh
 memodock context --max-tokens 4096

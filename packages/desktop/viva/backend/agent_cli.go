@@ -2,6 +2,7 @@ package backend
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -89,6 +90,51 @@ func parseAgent(args []string) (agentRequest, error) {
 	return req, nil
 }
 
+func AgentDataDir() (string, error) {
+	if dir := os.Getenv("MEMODOCK_DATA_DIR"); dir != "" {
+		return dir, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".memodock"), nil
+}
+
+func AgentCLIEnabled(dir string) bool {
+	raw, err := os.ReadFile(filepath.Join(dir, "agent-cli-enabled"))
+	return err == nil && string(raw) == "enabled"
+}
+
+func SetAgentCLIEnabled(dir string, enabled bool) error {
+	path := filepath.Join(dir, "agent-cli-enabled")
+	if enabled {
+		return writeAtomic(path, []byte("enabled"))
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+func checkAgentAccess(dir string) error {
+	if !AgentCLIEnabled(dir) {
+		return errors.New("Enable CLI in MemoDock Settings first")
+	}
+	config, err := (&Store{Dir: dir}).readConfig()
+	if err != nil {
+		return err
+	}
+	if truth(config["requirePairingToken"]) {
+		token := os.Getenv("MEMODOCK_TOKEN")
+		raw, err := os.ReadFile(filepath.Join(dir, "auth-token"))
+		if err != nil || token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(strings.TrimSpace(string(raw)))) != 1 {
+			return errors.New("Strict pairing requires MEMODOCK_TOKEN")
+		}
+	}
+	return nil
+}
+
 func AgentCLI(dir string, args []string, in io.Reader, out, stderr io.Writer) int {
 	req, err := parseAgent(args)
 	if err == nil {
@@ -112,6 +158,9 @@ func (req agentRequest) run(dir string, in io.Reader, out io.Writer) error {
 		return write(M{"commands": agentCommands, "usage": "memodock COMMAND [VALUE] [--project .|ABSOLUTE_PATH] [--json]", "scope": "local project only", "write": "memory propose (pending review)"})
 	case "version":
 		return write(M{"version": version})
+	}
+	if err := checkAgentAccess(dir); err != nil {
+		return err
 	}
 	project, err := cliProject(dir, req.project)
 	if err != nil {

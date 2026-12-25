@@ -3,13 +3,60 @@ package backend
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 )
 
+func TestAgentCLIAccess(t *testing.T) {
+	store := newStoreFixture(t)
+	t.Chdir(t.TempDir())
+	t.Setenv("MEMODOCK_TOKEN", "")
+	check := func(want int, args ...string) {
+		t.Helper()
+		var output, problems bytes.Buffer
+		code := AgentCLI(store.Dir, args, strings.NewReader("{}"), &output, &problems)
+		if code != want || (code != 0 && (output.Len() != 0 || !json.Valid(problems.Bytes()))) {
+			t.Fatalf("%v: %d %s", args, code, problems.String())
+		}
+	}
+	check(0, "help")
+	check(0, "version")
+	check(1, "status")
+	check(1, "context")
+	check(1, "memory", "propose", "--stdin")
+	if err := SetAgentCLIEnabled(store.Dir, true); err != nil {
+		t.Fatal(err)
+	}
+	check(0, "status")
+	if _, err := store.SaveConfig(M{"requirePairingToken": true}); err != nil {
+		t.Fatal(err)
+	}
+	check(1, "status")
+	if _, err := os.Stat(filepath.Join(store.Dir, "auth-token")); !os.IsNotExist(err) {
+		t.Fatal("CLI created a token")
+	}
+	credential, err := tokenFor(store.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MEMODOCK_TOKEN", "invalid")
+	check(1, "status")
+	t.Setenv("MEMODOCK_TOKEN", credential)
+	check(0, "status")
+	if err := SetAgentCLIEnabled(store.Dir, false); err != nil {
+		t.Fatal(err)
+	}
+	check(1, "status")
+}
+
 func TestAgentCLI(t *testing.T) {
 	store := newStoreFixture(t)
+	if err := SetAgentCLIEnabled(store.Dir, true); err != nil {
+		t.Fatal(err)
+	}
 	project, other := t.TempDir(), t.TempDir()
 	t.Chdir(project)
 	id := projectDialog(t, store, project, "local", M{"role": "user", "content": "本项目使用 SQLite。", "thinking": "private-thought"}, M{"role": "assistant", "content": "password: hidden-example"}, M{"role": "user", "content": "Check indexing"})

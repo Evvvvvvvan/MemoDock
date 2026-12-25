@@ -188,6 +188,9 @@ def package():
         copy_licenses(work, resources / "licenses")
         binary = app / "MemoDock.exe"
         build_exe(work, binary)
+        subprocess.run(["go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags=-s -w",
+                        "-o", app / "bin/memodock.exe", "./cmd/launcher"], cwd=VIVA, check=True,
+                       env=dict(os.environ, GOOS="windows", GOARCH="amd64", CGO_ENABLED="0"))
         # 只有完整且能通过校验的压缩包才会替换上一次构建。
         archive = work / OUTPUT.name
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as files:

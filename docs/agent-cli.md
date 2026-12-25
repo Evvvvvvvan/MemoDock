@@ -90,9 +90,17 @@ The CLI uses the selected project and its linked folders, with no archive-wide f
 
 ## Install
 
-独立 CLI 目前需从源码安装，不随桌面端自动安装。先启动桌面端同步一次，在「项目接力」确认目录和对话归属，再到目标项目根目录运行 `memodock status`。CLI 不会主动同步。
+Windows 安装包、完整便携 ZIP 和 macOS 应用已包含 CLI，默认关闭。先同步来源，再到「数据与设置 → 配对与安全 → 命令行工具 CLI」确认启用。重启终端或 AI 客户端，在项目根目录运行 `memodock status`。CLI 不会主动同步。命令失效时用「检测环境」「修复入口」，或核对设置中显示的路径。请勿把凭据粘贴到对话、命令参数或日志。
 
-The CLI is a separate build. Start MemoDock Desktop once, sync your sources and check project membership. Use Go 1.26+, CGO, a C compiler and SQLite headers and library with FTS5. On macOS use Xcode command line tools. On Windows see the [pinned SQLite build](windows-build.md) and set `CGO_ENABLED=1`, `CC`, `CGO_CFLAGS=-I…` and `CGO_LDFLAGS=-L…` for your compiler and SQLite directories. From the repository root:
+The CLI is **off by default**. Sync once and turn it on in **Settings & data → Pairing & security → Command line tools**. Restart your terminal or agent before trying `memodock status`. If another command wins on PATH, use the absolute path shown in settings. Check setup uses the desktop process environment; restart the app to refresh it.
+
+- **Windows**: the installer and portable ZIP include `bin/memodock.exe`. It forwards to the adjacent desktop installation without starting a window, so in-app updates update the CLI logic too. The single-file download alone has no console launcher. Enabling adds the bin folder to your user PATH; disabling or uninstalling removes only an entry added by this installation. Disable before moving a portable copy.
+- **macOS**: move MemoDock to Applications first. Enabling links the bundled helper to `~/.local/bin/memodock`. Existing commands are not replaced. Add `~/.local/bin` to PATH yourself if needed. Disable before moving or deleting the app to remove the link.
+- **Access**: only help and version work when disabled. With strict pairing, provide the archive token via `MEMODOCK_TOKEN` in a trusted private environment. Never share that token with a restricted client; use project HTTP pairing instead. The switch applies to the new CLI for the selected archive, not legacy desktop commands or direct filesystem access.
+
+### Optional source build
+
+Source builds also require the desktop opt-in. Use Go 1.26+, CGO, a C compiler and SQLite headers and library with FTS5. On macOS use Xcode command line tools. On Windows see the [pinned SQLite build](windows-build.md) and set `CGO_ENABLED=1`, `CC`, `CGO_CFLAGS=-I…` and `CGO_LDFLAGS=-L…` for your compiler and SQLite directories. From the repository root:
 
 ```sh
 cd packages/desktop/viva

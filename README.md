@@ -8,11 +8,11 @@
 
 I’ve asked one AI 30 questions. I’d like to ask a different one my 31st.
 
-> How much would the second option we settled on cost?
+> Let’s go with the second one.
 
-One line should do it. **Except we chose that option in a different app.**
+**Both options are in the other chat.** So is the reason I gave up on the first one.
 
-I built **MemoDock** to keep my chats on my computer. I can [take a few messages](#pick-up-where-you-left-off) or [move a whole thread](#move-a-whole-conversation-into-another-client) into another client. Connected agents can [share the project decisions I’ve confirmed](#why-we-made-that-choice).
+I built **MemoDock** to keep my chats on my computer. When I switch tools, I can [take a few messages](#pick-up-where-you-left-off) or [move a whole conversation](#move-a-whole-conversation-into-another-client). I save the instructions I keep repeating in [project memory](#project-memory). Agents I connect to MemoDock can look them up once I grant them access to that project.
 
 <p align="center">
   <strong>Free and open source</strong> · Archive and search locally without an account or API key
@@ -48,9 +48,13 @@ I built **MemoDock** to keep my chats on my computer. I can [take a few messages
 
 ## Pick up where you left off
 
-Say I spent the afternoon working out two plans for a workshop in ChatGPT. Now I want Claude to check the budget. The price quote is in the first exchange. The plan we picked is in the last one. Claude can skip the dozen drafts in between.
+In [this sample chat](docs/readme/cases/chats-en.json), I’ve got a dozen half-finished conversations and want to finish one thing today. ChatGPT suggests two ways to start. Sort the chats by topic, or pick one task and find just the messages I need for it.
 
-I pick the quote and the final plan in MemoDock, add my question and paste the draft into Claude. Now “the second option” makes sense.
+> I tried the first one. I spent the whole evening sorting and got nothing done.
+
+To pick this up in Claude, I select ChatGPT’s suggestions and my reply in MemoDock. I paste the draft into Claude and ask how to get started with the second option.
+
+[![The two options in ChatGPT and the reply explaining what happened the first time](docs/readme/cases/original-en.png)](docs/readme/cases/original-en.png)
 
 <details>
 <summary>Choose exactly which messages to include</summary>
@@ -71,6 +75,8 @@ To put the **whole exchange** into a web chat, switch to **Import chat** and sel
 Halfway through building MemoDock, I ran out of quota in Antigravity and switched to Codex. The code was in the same folder. The reasons we’d ruled out a few approaches, and what we meant to try next, were still in the other chat.
 
 I used MemoDock to import that conversation into Codex. **When I reopened Codex, the thread was right there in its history.** On my Mac, all 32 messages across four turns matched. I kept going for one more turn, and MemoDock synced just the two new messages.
+
+To try a full import, use the sample chat “Which approach should I try?” [All six messages made it into Codex](docs/readme/cases/import-en.png). Open the thread and scroll up to see why the first option didn’t work.
 
 MemoDock writes conversations in the native formats of 13 local clients. Depending on the client, you can open the session directly, find it by title or resume by ID.
 
@@ -93,19 +99,30 @@ Choose **Import &amp; continue → Import chat**, select a client and check the 
 
 <a name="project-memory"></a>
 
-## Why we made that choice
+<a name="why-we-made-that-choice"></a>
 
-After a dozen revisions, I’ll remember to save the final draft. Will I remember why we cut a paragraph in version three or changed direction in version five?
+## How many times do I have to ask for a shorter answer?
 
-In the [indigo workshop example](docs/guide.md#try-five-everyday-chats), the invitation is in ChatGPT and the waiting list discussion is in Claude. The room seats 80. Why did we open only 60 places?
+> When I ask a question, give me the answer first. I’ll ask if I want the reasoning.
 
-**We had 60 kits.** We were still waiting to hear if we could borrow 20 more. The next AI helping me with the invitation needs to know that, too.
+That’s what I told [Claude in the sample chat](docs/readme/cases/preference-en.png). In another chat, I asked Gemini to keep my voice when editing. I’d like to take both requests with me the next time I switch tools.
 
-Link both chats to the workshop project. Mark the 60 places as a decision and the extra 20 kits as **To verify**. The handoff shows both, with links back to the messages that explain them.
+In **Project handoff**, link the chats to the same project. Find a message you want to keep, click **Remember**, check the summary against the original and click **Confirm memory**.
 
-[![A handoff keeps the 60 confirmed places separate from the 20 kits still to be verified](docs/images/decisions-en.png)](docs/images/decisions-en.png)
+Once you connect an agent and give it access to the project, it can look up those preferences. For a regular chat, select the instructions you need, check the draft, click **Copy handoff** and paste it into the chat.
 
-When I write, I want the next AI to remember the edits I keep making. When a colleague takes over a project, I want them to know what we tried and why we dropped it. MemoDock groups local sessions by working directory. Link web chats and documents by hand. Each memory points back to its source.
+[![A handoff brings together instructions from Claude, Gemini and DeepSeek, each linked to its source](docs/readme/cases/memory-en.png)](docs/readme/cases/memory-en.png)
+
+<details>
+<summary>What if I used to want every step explained?</summary>
+
+Mark both requests as **Decision**. On the newer one, choose **Replace decision** and select the old request. Project memory now returns the request for a short answer. You can still find the earlier conversation under **History**.
+
+[![History shows the old request as replaced. The handoff asks for the answer first.](docs/readme/cases/history-en.png)](docs/readme/cases/history-en.png)
+
+</details>
+
+MemoDock groups local sessions by working directory. Link web chats and documents by hand. Each memory points back to its source.
 
 | What to keep | How to reuse it |
 | --- | --- |
@@ -127,9 +144,17 @@ If the source changes or a new decision replaces an old one, the old summary dro
 
 <a name="search-across-providers"></a>
 
-## Bring your old conversations with you
+<a name="bring-your-old-conversations-with-you"></a>
 
-Can’t remember which AI you asked? Search for a few words you remember. If all you have is a filename, find it in **Attachments** and choose **Source** to see the conversation around it. Your saved chats stay readable offline when you switch accounts.
+## All I remember is “first step”
+
+I liked the opening line we worked on a few days ago. Was it in Claude or ChatGPT? A search for `first step` turns up four sample chats. In the Claude thread, the message right after the draft tells me which version I picked.
+
+> Let’s use this version. Keep “already started” and cut the explanation after it.
+
+[![Four chats match “first step”. The Claude thread shows the draft, the edit and the final opening line.](docs/readme/cases/search-dark-en.png)](docs/readme/cases/search-dark-en.png)
+
+You can also search for `opening-draft.txt`. Choose **Source** in **Attachments** to jump to the message with the file. Saved chats stay readable offline even if you switch accounts.
 
 Drop a ChatGPT, Claude or DeepSeek export or Google Takeout’s Gemini activity into **Import to MemoDock**. Bring Markdown and plain text notes along, too. [Supported files](docs/guide.md#import-files)
 
@@ -174,7 +199,9 @@ Sizes refer to downloads. The Mac app has an ad hoc signature and no Apple notar
 2. **Pair the extension if you use web chats.** Unzip the extension, enable developer mode in your browser’s extension manager and choose **Load unpacked**. Enter the six-digit code from the app’s pairing settings in the extension side panel. The extension saves the visible conversation when a reply finishes.
 3. **Find a message.** Press `⌘ K` or `Ctrl+K` and type a phrase or filename. Open a result and select **Import &amp; continue** to choose a destination.
 
-**Try the sample.** Open [five sample chats](docs/examples/everyday-en.json) on GitHub and choose **Download raw file**. Drop the JSON into **Import to MemoDock** and [search for `indigo`](docs/images/found-en.png). You’ll find the ChatGPT invitation and the Claude waiting list discussion together. [Walk through the example](docs/guide.md#try-five-everyday-chats)
+**Try these examples.** Open [nine fictional chats with two text attachments](docs/readme/cases/chats-en.json), choose **Download raw file** and drop the JSON into **Import to MemoDock**. Search for `first step` and open “The opening line I want to keep”. To try project memory, link “Shorter answers, please” and “Keep it in my voice” to the same project and choose which messages to keep.
+
+[Use the indigo workshop example to separate decisions from open questions](docs/guide.md#try-five-everyday-chats) · [View the handoff](docs/images/decisions-en.png)
 
 <details>
 <summary>View local sync and file import</summary>

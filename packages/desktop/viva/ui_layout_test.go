@@ -81,6 +81,11 @@ func TestDesktopLayoutBounds(t *testing.T) {
 				r.panel, r.contextTab = "context", "自动装载"
 				r.context = backend.ProjectContext{ProjectID: "sample", Hidden: 1, Conversations: 2345, Messages: 123456}
 				check(tr("导入记忆"), tr("导出记忆"), tr("自动提炼本项目"), tr("接收共享的个人偏好"), tr("恢复已隐藏项"), tr("接入Agent"))
+				r.contextTab = "目录管理"
+				r.context.Folders = []string{r.project, "/projects/long folder name/another component/long folder name/another component/client"}
+				check(tr("添加目录"), tr("主目录"), tr("移出项目"))
+				r.contextTab = "接入Agent"
+				check(tr("反重力开场"), tr("导出开场脚本并复制配置"))
 				r.resetContext()
 				m.pane = "settings"
 				m.adminState.loaded = true

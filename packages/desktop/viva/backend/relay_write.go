@@ -2,10 +2,14 @@ package backend
 
 import (
 	"errors"
+	"slices"
 	"strings"
 )
 
 type relayScope struct {
+	origins                                          map[string]string
+	folders                                          projectFolders
+	members                                          []string
 	project                                          string
 	projects, conversations, loose, marks, proposals []M
 	all, scope, byStamp                              map[string]M
@@ -17,6 +21,14 @@ func loadRelayScope(tx *Store, req M) (*relayScope, error) {
 }
 
 func readRelayScope(tx *Store, req M, projectOnly bool) (*relayScope, error) {
+	folders, err := loadProjectFolders(tx)
+	if err != nil {
+		return nil, err
+	}
+	origins, err := folders.sharedConversations(tx)
+	if err != nil {
+		return nil, err
+	}
 	fields := "c.id,c.platform,c.workspace_cwd cwd,l.project linked"
 	if !projectOnly {
 		fields += ",c.title,c.url,c.tags_json tags"
@@ -25,16 +37,19 @@ func readRelayScope(tx *Store, req M, projectOnly bool) (*relayScope, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &relayScope{project: str(req["project"]), all: map[string]M{}, scope: map[string]M{}, byStamp: map[string]M{}, projects: []M{}, conversations: []M{}, loose: []M{}}
+	s := &relayScope{folders: folders, origins: origins, project: folders.root(str(req["project"])), all: map[string]M{}, scope: map[string]M{}, byStamp: map[string]M{}, projects: []M{}, conversations: []M{}, loose: []M{}}
 	counts := map[string]int{}
 	order := []string{}
 	for _, c := range rows {
-		project := memoryProject(c)
+		id := str(c["id"])
+		folder := pickText(memoryProject(c), origins[id])
+		origins[id] = folder
+		project := folders.root(folder)
 		if projectOnly && (project != s.project || project == "") {
 			continue
 		}
 		c["project"] = project
-		c["manual"] = memoryRoot(str(c["cwd"])) == "" && project != ""
+		c["manual"] = memoryRoot(str(c["cwd"])) == "" && str(c["linked"]) != ""
 		delete(c, "cwd")
 		delete(c, "linked")
 		s.all[str(c["id"])] = c
@@ -46,6 +61,27 @@ func readRelayScope(tx *Store, req M, projectOnly bool) (*relayScope, error) {
 			order = append(order, project)
 		}
 		counts[project]++
+	}
+	// 主目录本身暂时没有对话时，仍保留管理目录和解除关联的入口。
+	if !projectOnly && folders != nil {
+		// 只有多目录会话时，仍可从项目列表选择主目录，再明确关联其他成员。
+		paths, err := tx.Query("SELECT DISTINCT folder FROM conversation_folders UNION SELECT project folder FROM project_folders")
+		if err != nil {
+			return nil, err
+		}
+		var empty []string
+		for _, row := range paths {
+			p := folders.root(str(row["folder"]))
+			if !contextProject(p) {
+				continue
+			}
+			if _, ok := counts[p]; !ok {
+				counts[p] = 0
+				empty = append(empty, p)
+			}
+		}
+		slices.Sort(empty)
+		order = append(order, empty...)
 	}
 	for _, p := range order {
 		s.projects = append(s.projects, M{"key": p, "count": counts[p]})
@@ -72,15 +108,19 @@ func readRelayScope(tx *Store, req M, projectOnly bool) (*relayScope, error) {
 		}
 	}
 	s.ids = jsonText(ids)
-	where := " WHERE project=? AND conversation_id IN (SELECT value FROM json_each(?))"
-	s.marks, err = tx.Query("SELECT message_id id,stamp,kind,summary,retired_by retiredBy,changed_at changedAt FROM relay_marks"+where, s.project, s.ids)
+	s.members = folders.members(s.project)
+	where := " WHERE project IN (SELECT value FROM json_each(?)) AND conversation_id IN (SELECT value FROM json_each(?))"
+	s.marks, err = tx.Query("SELECT project,conversation_id conversationId,message_id id,stamp,kind,summary,retired_by retiredBy,changed_at changedAt FROM relay_marks"+where+" ORDER BY changed_at DESC,stamp", jsonText(s.members), s.ids)
 	if err != nil {
 		return nil, err
 	}
+	stale := func(m M) bool { return s.origins[str(m["conversationId"])] != m["project"] }
+	s.marks = slices.DeleteFunc(s.marks, stale)
 	for _, m := range s.marks {
 		s.byStamp[str(m["stamp"])] = m
 	}
-	s.proposals, err = tx.Query("SELECT id,message_id messageId,stamp,kind,summary,created_at createdAt FROM relay_proposals"+where+" ORDER BY created_at DESC", s.project, s.ids)
+	s.proposals, err = tx.Query("SELECT project,conversation_id conversationId,id,message_id messageId,stamp,kind,summary,created_at createdAt FROM relay_proposals"+where+" ORDER BY created_at DESC", jsonText(s.members), s.ids)
+	s.proposals = slices.DeleteFunc(s.proposals, stale)
 	return s, err
 }
 
@@ -118,6 +158,7 @@ func writeRelay(tx *Store, req M) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	project = s.project
 	ts := now()
 	const insert = "INSERT INTO relay_marks VALUES (?,?,?,?,?,?,?,?)"
 	switch str(req["type"]) {
@@ -133,7 +174,7 @@ func writeRelay(tx *Store, req M) (bool, error) {
 		if c == nil || !truth(c["manual"]) || c["project"] != project {
 			return false, errors.New("此对话已有工作目录或关联已变化，请刷新")
 		}
-		if err = tx.Exec("DELETE FROM personal_rules WHERE project=? AND message_id IN (SELECT id FROM messages WHERE conversation_id=?)", project, id); err != nil {
+		if err = tx.Exec("DELETE FROM personal_rules WHERE project=? AND message_id IN (SELECT id FROM messages WHERE conversation_id=?)", s.origins[id], id); err != nil {
 			return false, err
 		}
 		if err = tx.Exec("DELETE FROM relay_links WHERE conversation_id=?", id); err != nil {
@@ -165,7 +206,7 @@ func writeRelay(tx *Store, req M) (bool, error) {
 			if row["role"] != "user" || mark["changedAt"] != "" || suggestion["kind"] != "rule" || suggestion["summary"] != summary || existing[summary] || pending[str(ref["stamp"])] {
 				return false, errors.New("建议已变化或存在其他候选，请刷新后核对")
 			}
-			if err = tx.Exec(insert, project, ref["stamp"], row["conversationId"], row["id"], "rule", summary, "", ts); err != nil {
+			if err = tx.Exec(insert, s.origins[str(row["conversationId"])], ref["stamp"], row["conversationId"], row["id"], "rule", summary, "", ts); err != nil {
 				return false, err
 			}
 			existing[summary] = true
@@ -202,12 +243,12 @@ func writeRelay(tx *Store, req M) (bool, error) {
 					return false, errors.New("请检查记忆摘要")
 				}
 				summary, _ = maskSecrets(summary)
-				if err = tx.Exec(insert, project, stamp, row["conversationId"], row["id"], p["kind"], summary, "", ts); err != nil {
+				if err = tx.Exec(insert, p["project"], stamp, row["conversationId"], row["id"], p["kind"], summary, "", ts); err != nil {
 					return false, err
 				}
 				seen[stamp] = true
 			}
-			if err = tx.Exec("DELETE FROM relay_proposals WHERE id=? AND project=?", id, project); err != nil {
+			if err = tx.Exec("DELETE FROM relay_proposals WHERE id=? AND project=?", id, p["project"]); err != nil {
 				return false, err
 			}
 		}
@@ -216,6 +257,7 @@ func writeRelay(tx *Store, req M) (bool, error) {
 		if err != nil {
 			return false, err
 		}
+		project = s.origins[str(row["conversationId"])]
 		if req["type"] == "mark" {
 			summary, valid := req["summary"].(string)
 			if memoryLabels[str(req["kind"])] == "" || !valid || memoryLen(summary) > 2000 {

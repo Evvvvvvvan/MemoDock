@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { it } from 'node:test';
+import { after, it } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
 import { zstdCompressSync } from 'node:zlib';
 import {
   createMemoDockServer,
@@ -14,10 +16,12 @@ import {
   syncLocalAgentsAsync,
 } from '@memodock/core';
 
-function fixture(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'memodock-sources-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  return root;
+// Windows要求所有用例关闭数据库和服务后才能移除临时目录。
+const suiteRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'memodock-sources-'));
+after(() => fs.rmSync(suiteRoot, { recursive: true, force: true }));
+
+function fixture() {
+  return fs.mkdtempSync(path.join(suiteRoot, 'case-'));
 }
 
 function lines(...rows) {
@@ -27,7 +31,7 @@ function lines(...rows) {
 for (const mode of ['定时全量', '单来源']) {
   it(`关闭服务等待${mode}同步完成归档和健康记录，拒绝新任务`, async (t) => {
     t.mock.timers.enable({ apis: ['setInterval'] });
-    const root = fixture(t);
+    const root = fixture();
     const store = new MemoDockStore(path.join(root, 'archive'));
     const enabledAgents = Object.fromEntries(
       Object.keys(store.getConfig().enabledAgents).map((id) => [id, id === 'codex'])
@@ -58,8 +62,48 @@ for (const mode of ['定时全量', '单来源']) {
   });
 }
 
+it('反重力按全部工作区归属，索引单独变化和旧缓存也能识别', (t) => {
+  const root = fixture();
+  const brain = path.join(root, 'antigravity', 'brain');
+  const store = new MemoDockStore(path.join(root, 'archive'));
+  t.after(() => store.close());
+  const project = path.join(root, '前端 A');
+  const other = path.join(root, '后端 B');
+  const dir = path.join(brain, 'dual', '.system_generated', 'logs');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'transcript.jsonl');
+  fs.writeFileSync(file, lines(
+    { type: 'SYSTEM_MESSAGE', source: 'SYSTEM_SDK', workspacePaths: [other, project, project] },
+    { type: 'USER_INPUT', source: 'USER_EXPLICIT', content: 'Workspace Path: /unrelated' },
+  ));
+  const input = parseAntigravityTranscript(file);
+  assert.equal(input.workspaceCwd, '');
+  store.upsertConversation({ ...input, title: '保留标题', workspaceCwd: other });
+  store.setSourceScanMtime(file, input.sourceMtimeMs, 'recheck');
+  const db = new DatabaseSync(store.dbPath);
+  const index = new DatabaseSync(path.join(root, 'antigravity', 'conversation_summaries.db'));
+  t.after(() => { db.close(); index.close(); });
+  index.exec('CREATE TABLE conversation_summaries(conversation_id TEXT PRIMARY KEY,workspace_uris TEXT,app_data_dir TEXT)');
+  const sync = (cwd, folders) => {
+    const result = syncLocalAgents(store, { roots: { antigravityBrainDir: brain }, only: ['antigravity'] });
+    assert.deepEqual(result.results.find(item => item.agent === 'antigravity').errors, []);
+    const row = db.prepare('SELECT workspace_cwd,title FROM conversations').get();
+    assert.equal(row.title, '保留标题');
+    assert.equal(row.workspace_cwd, cwd);
+    assert.deepEqual(db.prepare('SELECT folder FROM conversation_folders ORDER BY folder').all().map(r => r.folder), folders.sort());
+  };
+  sync('', [project, other]);
+  const update = folders => index.prepare("INSERT OR REPLACE INTO conversation_summaries VALUES('dual',?,'antigravity')")
+    .run(JSON.stringify(folders.map(p => pathToFileURL(p).href)));
+  update([project]);
+  sync(project, []);
+  update([other, project]);
+  sync('', [project, other]);
+  sync('', [project, other]);
+});
+
 it('只从系统工作区元数据补齐旧归档，保留既有标题和手动归属', (t) => {
-  const root = fixture(t);
+  const root = fixture();
   const store = new MemoDockStore(path.join(root, 'archive'));
   t.after(() => store.close());
   const options = { roots: { antigravityBrainDir: root }, only: ['antigravity'] };
@@ -86,7 +130,7 @@ it('只从系统工作区元数据补齐旧归档，保留既有标题和手动�
 });
 
 it('Codex 按会话和轮次目录归属，避免正文中的上下文样例覆盖真实工作区', (t) => {
-  const file = path.join(fixture(t), 'codex.jsonl');
+  const file = path.join(fixture(), 'codex.jsonl');
   const message = (role, text) => ({
     type: 'response_item', payload: { type: 'message', role, content: [{ type: 'input_text', text }] },
   });
@@ -112,7 +156,7 @@ const tool = { type: 'tool/result', seq: 1 };
 const assistant = { type: 'assistant/message', seq: 2, data: { content: '回答' } };
 
 it('DSH 逐帧识别半写尾部和坏行，按完整事件流检查序号', (t) => {
-  const file = path.join(fixture(t), 'session.v4.jsonl.zstd');
+  const file = path.join(fixture(), 'session.v4.jsonl.zstd');
   const first = zstdCompressSync(lines(header, user, tool));
   const last = zstdCompressSync(lines(assistant));
   for (const n of [1, 3, 4, last.length - 1, last.length]) {
@@ -128,7 +172,7 @@ it('DSH 逐帧识别半写尾部和坏行，按完整事件流检查序号', (t)
 });
 
 it('疑似缺口跨重启保留，单独重试可修复同时间戳的文件且不误报其他来源', async (t) => {
-  const root = fixture(t);
+  const root = fixture();
   const dir = path.join(root, 'archive');
   let store = new MemoDockStore(dir);
   t.after(() => store.close());
@@ -164,7 +208,7 @@ it('疑似缺口跨重启保留，单独重试可修复同时间戳的文件且�
 });
 
 it('来源归档与收录分开统计，原路径来回移动、筛选与单独重扫保持稳定ID', async (t) => {
-  const root = fixture(t);
+  const root = fixture();
   const home = process.platform === 'win32' ? 'USERPROFILE' : 'HOME';
   const previous = process.env[home];
   process.env[home] = root;

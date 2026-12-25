@@ -1,3 +1,37 @@
+## MemoDock 0.0.23
+
+**[Mac ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.23/MemoDock-0.0.23-macos-arm64.zip) · [Windows EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.23/MemoDock-0.0.23-windows-x64.exe)** · [Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.23/MemoDock-0.0.23-macos-arm64.dmg) · [Windows installer / 安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.23/MemoDock-0.0.23-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.23/MemoDock-0.0.23-windows-x64.zip) · [Chrome / Edge 1.2.7](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.23/MemoDock-0.0.23-browser-extension.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.23/SHA256SUMS.txt)
+
+### 中文 · 多个目录共用项目记忆，反重力新会话自动接手
+
+#### ✨ 新增功能
+
+- **让前端和后端共用一份项目记忆** 在「项目接力」选中前端目录，打开「上下文 → 目录管理 → 添加目录」，选择后端目录并确认。此后从任一目录都能查到双方已有和后续的对话与决定。仅在编辑器里同时打开两个目录不会自动共享。
+- **在反重力新会话里接着做** 在「上下文 → 接入Agent」导出开场脚本，把复制的配置合入反重力的hooks.json并启用。新会话可自动带入已确认的决定和项目背景，省去反复粘贴。需要Node.js，开场内容可能随请求发送给所选模型。
+
+#### 🎨 体验优化
+
+- **随时调整共享范围** 在「目录管理」移出目录，原始对话和标记仍保留。任一目录原先关闭了自动提炼，关联后仍保持关闭。旧的HTTP项目密钥只能用于原来的目录集合，需要访问新范围时请重新签发。
+
+#### 🐛 问题修复
+
+- **修复反重力多目录对话可能只归到第一个目录的问题** 升级后同步反重力，记忆坞会重新核对已有会话的目录。所有目录属于同一项目时才会自动归入。暂时无法确定归属的对话仍可在全库搜索。
+
+### English · Share project memory across folders and resume work in Antigravity
+
+#### ✨ New Features
+
+- **Use the same project memory for your frontend and backend** In Project handoff, select the frontend folder, then choose Context → Folders → Add folder and confirm the backend folder. Search past and future chats and decisions from either folder. Opening two folders in your editor alone does not link them.
+- **Start a new Antigravity session with project context** Under Context → Connect an agent, save the startup script. Merge the copied entry into Antigravity’s hooks.json and enable it. New sessions can load confirmed decisions and project background without copying them by hand. This requires Node.js. Your client may send the context to its selected model.
+
+#### 🎨 Improvements
+
+- **Change which folders share memory** Remove a folder under Folders to separate it while keeping the original chats and marks. If extraction was off in any folder, it stays off when you link them. Existing HTTP project keys work only for their original folder set. Issue a new key to grant access to the changed set.
+
+#### 🐛 Bug Fixes
+
+- **Fixed Antigravity chats being assigned to the first folder only** Sync Antigravity after updating to recheck existing chats. A chat spanning several folders joins a project automatically only when all those folders belong to it. You can still find unassigned chats by searching the full archive.
+
 ## MemoDock 0.0.22
 
 **[Mac ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-macos-arm64.zip) · [Windows EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-windows-x64.exe)** · [Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-macos-arm64.dmg) · [Windows installer / 安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-windows-x64.zip) · [Chrome / Edge 1.2.7](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/MemoDock-0.0.22-browser-extension.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.22/SHA256SUMS.txt)

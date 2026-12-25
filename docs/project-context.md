@@ -4,7 +4,7 @@
 
 ## Quick start
 
-Open MemoDock 0.0.20 or later once. Sync your sources. Under **Project handoff → Context**, check the full path and the items in **Loaded**. Chats with a working directory belong to that exact directory. Link chats without one manually. A sibling with the same name, a parent folder, a subfolder and a separate worktree each have their own context.
+Open MemoDock 0.0.20 or later once. Sync your sources. Under **Project handoff → Context**, check the full path and the items in **Loaded**. Chats with a working directory belong to that exact directory. Link chats without one manually. By default, a sibling with the same name, a parent folder, a subfolder and a separate worktree each have their own context.
 
 1. **Start a trusted client.** Choose **Project Stdio** on the MCP page. Preview and confirm the entry, then start your client from the project root. Reconnect on project switches. The MCP server uses the working directory of its own process. Some clients start servers in another folder or ignore initialization instructions. Check `get_project_context` first. For a fixed project, use the HTTP option below.
 2. **Control what loads.** Short user statements may supply facts and preferences. Background and assistant reports stay labeled as unverified. Use **Hide** to omit a suggestion or **Confirm** to save it. For competing rules, check the original messages and update or retire the obsolete rule. Turn off extraction to keep only confirmed memory and any preferences you explicitly accepted.
@@ -15,7 +15,7 @@ MemoDock extracts context on your computer without a model download. An agent ca
 
 ## 中文上手
 
-先启动一次0.0.20或更高版本，再同步来源。在「项目接力 → 上下文」核对完整目录和「自动装载」里的内容。带工作目录的对话按完整目录归类，缺少目录的对话需要手动关联。同名目录、父子目录和不同工作树分别处理。
+先启动一次0.0.20或更高版本，再同步来源。在「项目接力 → 上下文」核对完整目录和「自动装载」里的内容。带工作目录的对话按完整目录归类，缺少目录的对话需要手动关联。同名目录、父子目录和不同工作树默认分别处理。
 
 1. **接入常用客户端。** 在「MCP接入」选择「项目Stdio」，预览并确认，在项目根目录启动客户端。换项目请重新连接。部分客户端会从其他目录启动服务，或者忽略开场资料。先用`get_project_context`核对结果。需要固定授权一个项目时，用下方的HTTP方式。
 2. **决定留下什么。** 本机按规则从简短的用户原话中提取事实和偏好。项目背景和助手自述保留待核实标签。自动项可隐藏或确认。出现冲突请核对原文，再编辑或替代旧决定。关闭自动提炼后，仍会保留已确认记忆和你选用的个人偏好。
@@ -23,6 +23,38 @@ MemoDock extracts context on your computer without a model download. An agent ca
 4. **限制第三方访问。** 开启严格配对，在「上下文 → 接入Agent」签发项目密钥。请存入客户端的私密设置。重新签发会使旧密钥失效，撤销后下一次请求即被拒绝。
 
 提炼和装载在本机执行，无需下载模型。客户端可能把收到的资料发给它配置的模型。私密项目请配合离线客户端和本地模型使用。仍有文件系统权限、全库凭据或旧MCP连接的程序可以继续使用这些权限。请勿把它们交给只应访问一个项目的调用方。关闭严格配对会停用项目密钥，并允许普通本机HTTP客户端直接使用原有全库接口。
+
+## Multiple folders and Antigravity
+
+**Requires MemoDock 0.0.23 or later.** In **Project handoff**, choose folder A. Open **Context → Folders → Add folder**, select B and confirm. A and B now share existing and future project searches and context. Opening two folders in an editor alone does not link them. Codex uses each session’s working directory. An Antigravity chat spanning several folders joins the project automatically only when all of them belong to it. You can still find unassigned chats in the archive. A project showing zero chats can be selected to start linking.
+
+- Parent folders, child folders and other worktrees stay separate unless you select them. If extraction was off in either folder it stays off for the group. Changing the switch affects all members.
+- Use **Remove** to separate a folder. Source chats and their marks stay in the archive. A chat spanning both projects leaves the automatic project view. Content already sent to clients cannot be recalled.
+- Project HTTP keys work only for their original set of folders. Reissue a key to grant access to a changed set. Trusted local clients and existing startup scripts that use the primary folder read the current project.
+
+### Antigravity SessionStart
+
+1. With Node.js installed, open **Context → Connect an agent → Save script and copy configuration**. Save the `.cjs` file in a private folder outside shared repositories. If prompted, select the Node.js executable. The script contains local paths and reads fresh project context when invoked.
+2. Merge the copied `memodock-…` entry into [Antigravity’s native hooks](https://antigravity.google/docs/hooks/) at `~/.gemini/config/hooks.json` or in one trusted workspace’s `.agents/hooks.json`. Keep the other entries. Enable the hook in Antigravity. Workspace hooks require trust in every project folder.
+3. Start a new session. A valid `cwd` selects the linked project. Without it, all reported workspace paths must agree. Ambiguous events and empty context add nothing. The client may send this context to its model. Re-export after changing the paths or membership. To stop, remove the MemoDock entry.
+
+This starts new conversations with context. Experimental direct import into Antigravity’s native history still requires a previously used single-folder target.
+
+## 多目录项目与反重力
+
+**适用于记忆坞0.0.23及以上版本。** 在「项目接力」选A，打开「上下文 → 目录管理 → 添加目录」，选择B并确认。此后从A、B都能查到整个项目的新旧记录。仅在编辑器里同时打开两个目录不会建立关联。Codex按每个会话的工作目录归类。反重力同一条对话涉及多个目录时，只有所有目录都属于同一项目才会自动归入。未归入的对话仍可在全库检索。如果只有跨目录对话，可先选显示为0段的目录作为主目录。
+
+- 父目录、子目录、其他工作树仍独立，除非逐个选入。任一成员原先关闭了自动提炼，关联后整个项目默认关闭。调整开关会同时作用于全部成员。
+- 「移出项目」保留原对话和标记。跨越两个项目的对话会退出自动归类。已发送给客户端的内容无法收回。
+- HTTP项目密钥只对签发时的目录集合有效。变更范围后，按需重新签发。使用主目录的本机客户端和已有开场脚本会读取当前项目的内容。
+
+### 反重力自动开场
+
+1. 本机需有Node.js。在「上下文 → 接入Agent」选「导出开场脚本并复制配置」，把`.cjs`文件保存在共享仓库之外的私人目录。如有提示，请指定Node.js可执行文件。脚本含本机路径，每次运行才读取当前项目的开场内容。
+2. 按[反重力原生Hook说明](https://antigravity.google/docs/hooks/)，把复制的`memodock-…`条目合入`~/.gemini/config/hooks.json`，或合入一个可信工作区的`.agents/hooks.json`。二选一，保留其他条目。在反重力中启用该Hook。工作区级Hook需要信任项目的所有目录。
+3. 新建会话。有效的`cwd`决定使用哪个项目。缺少主目录时，所有工作目录必须归属一致。无法判断归属或无开场内容时跳过。客户端可能将开场内容发送给所选模型。目录成员、程序或资料库路径变更后请重新导出。停用时移除对应条目即可。
+
+自动开场用于新会话。实验性的「导入会话」直接写入反重力历史，仍要求选择用过的单目录目标。
 
 ## CLI
 

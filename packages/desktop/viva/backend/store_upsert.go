@@ -534,6 +534,11 @@ func (s *Store) Upsert(in M) (M, error) {
 		if err := tx.Exec(upsertStatement, id, external, platform, title, str(in["url"]), str(in["model"]), str(in["workspaceCwd"]), jsonText(tags), starred, len(messages), count, preview, created, updated, synced, str(in["sourcePath"]), num(in["sourceMtimeMs"])); err != nil {
 			return err
 		}
+		if platform == "antigravity" && in["sourceKind"] == "agent_collector" && in["workspaceFolders"] != nil {
+			if err = tx.saveWorkspaces(id, texts(in["workspaceFolders"])); err != nil {
+				return err
+			}
+		}
 		if moveManualTitle {
 			if err := tx.Exec("INSERT OR IGNORE INTO manual_titles(conversation_id) VALUES(?)", id); err != nil {
 				return err

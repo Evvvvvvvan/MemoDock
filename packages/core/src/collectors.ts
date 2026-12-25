@@ -493,6 +493,13 @@ function hasAntigravityTruncation(obj: Record<string, unknown>): boolean {
 }
 
 export function parseAntigravityTranscript(filePath: string): UpsertConversationInput | null {
+  const input = collectAntigravity(filePath);
+  if (!input) return null;
+  const { workspaceFolders, ...chat } = input;
+  return chat;
+}
+
+function collectAntigravity(filePath: string): (UpsertConversationInput & { workspaceFolders?: string[] }) | null {
   const stat = fs.statSync(filePath);
   const compactRaw = fs.readFileSync(filePath, 'utf-8');
   const compactLines = compactRaw.split('\n');
@@ -540,7 +547,7 @@ export function parseAntigravityTranscript(filePath: string): UpsertConversation
   let parseHadBadLines = false;
   const messages: MessageInput[] = [];
   let model = '';
-  let workspaceCwd = '';
+  const folders = new Set<string>();
   let firstTime = '';
   let lastTime = '';
 
@@ -581,12 +588,19 @@ export function parseAntigravityTranscript(filePath: string): UpsertConversation
     }
 
     // 仅识别系统提供的独立目录字段，避免把对话里引用的其他项目当作当前工作区。
-    if (!workspaceCwd && t === 'SYSTEM_MESSAGE' && typeof obj.content === 'string') {
-      const hookRoot = src === 'SYSTEM_SDK'
-        ? /^项目根路径[：:][ \t]*`(\/[^`\r\n]+)`[ \t]*$/m.exec(obj.content)?.[1]
-        : undefined;
-      const workspace = /^(?:active workspace|Workspace Path|workspace root)[ \t]*(?:is|:)[ \t]*(?:[`"](\/[^"`\r\n]+)[`"]|(\/[^\s`"<>]+))[ \t]*$/im.exec(obj.content);
-      workspaceCwd = hookRoot || workspace?.[1] || workspace?.[2] || '';
+    if (t === 'SYSTEM_MESSAGE') {
+      const text = typeof obj.content === 'string' ? obj.content : '';
+      if (src === 'SYSTEM_SDK') {
+        if (Array.isArray(obj.workspacePaths)) {
+          for (const folder of obj.workspacePaths) if (typeof folder === 'string' && folder) folders.add(folder);
+        }
+        for (const match of text.matchAll(/^项目根路径[：:][ \t]*`((?:\/|[A-Za-z]:[\\/])[^`\r\n]+)`[ \t]*$/gm)) {
+          folders.add(match[1]);
+        }
+      }
+      for (const match of text.matchAll(/^(?:active workspace|Workspace Path|workspace root)[ \t]*(?:is|:)[ \t]*(?:[`"]((?:\/|[A-Za-z]:[\\/])[^"`\r\n]+)[`"]|((?:\/|[A-Za-z]:[\\/])[^\s`"<>]+))[ \t]*$/gim)) {
+        folders.add(match[1] || match[2]);
+      }
     }
 
     if (t === 'USER_INPUT' && src === 'USER_EXPLICIT') {
@@ -623,7 +637,8 @@ export function parseAntigravityTranscript(filePath: string): UpsertConversation
     platform: 'antigravity',
     title: cleanTitle(firstUser, `Antigravity会话 ${convId.slice(0, 8)}`),
     model,
-    workspaceCwd,
+    workspaceCwd: folders.size === 1 ? [...folders][0] : '',
+    ...(folders.size ? { workspaceFolders: [...folders] } : {}),
     createdAt: firstTime || stat.birthtime.toISOString(),
     updatedAt: lastTime || stat.mtime.toISOString(),
     parseHadBadLines,
@@ -2868,7 +2883,7 @@ const SINGLE_FILE_PARSERS: Record<
   Exclude<LocalAgentId, 'cursor' | 'zcode' | 'hermes' | 'codex'>,
   (filePath: string) => UpsertConversationInput | null
 > = {
-  antigravity: parseAntigravityTranscript,
+  antigravity: collectAntigravity,
   claude_code: parseClaudeCodeSession,
   gemini_cli: parseGeminiCliSession,
   opencode: parseOpenCodeSession,
@@ -3085,6 +3100,13 @@ function processOneAgentFile(
 
 function startSourceScan(store: MemoDockStore, item: AgentSyncItem, files: string[], roots: ResolvedCollectorRoots, rescan: boolean) {
   const scan = store.startSourceScan(item.agent, files, rescan);
+  if (item.agent === 'antigravity' && files.length) {
+    try {
+      scan.antigravityIndex(roots.antigravityBrainDirs);
+    } catch (err) {
+      item.errors.push('Antigravity index: ' + (err instanceof Error ? err.message : String(err)));
+    }
+  }
   if (item.agent === 'codex') {
     try {
       scan.codexIndex(roots.codexSessionsDirs, files);

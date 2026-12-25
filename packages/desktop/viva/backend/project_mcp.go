@@ -23,6 +23,8 @@ func (s *service) projectAccess(project string, grant bool) (M, error) {
 	if !contextProject(project) {
 		return nil, errContextProject
 	}
+	s.projectMu.Lock()
+	defer s.projectMu.Unlock()
 	key := StableID("project", project)
 	dir := filepath.Join(s.Dir, "project-access")
 	path := filepath.Join(dir, key)
@@ -42,12 +44,19 @@ func (s *service) projectAccess(project string, grant bool) (M, error) {
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
+	folders, err := loadProjectFolders(s.Store)
+	if err != nil {
+		return nil, err
+	}
+	if folders.root(project) != project {
+		return nil, errFolderConflict
+	}
 	value := make([]byte, 32)
 	if _, err = rand.Read(value); err != nil {
 		return nil, err
 	}
 	token := projectKeyPrefix + key + "." + hex.EncodeToString(value)
-	if err = writeAtomic(path, []byte(jsonText(M{"project": project, "digest": hash(s.token + "\n" + token)}))); err != nil {
+	if err = writeAtomic(path, []byte(jsonText(M{"project": project, "scope": folders.scope(project), "digest": hash(s.token + "\n" + token)}))); err != nil {
 		return nil, err
 	}
 	return M{"token": token, "path": ProjectMCPPath}, nil
@@ -63,9 +72,14 @@ func (s *service) projectPermission(token string) string {
 		return ""
 	}
 	b, e := os.ReadFile(filepath.Join(s.Dir, "project-access", fields[1]))
-	var grant struct{ Project, Digest string }
+	var grant struct{ Project, Digest, Scope string }
 	if e != nil || json.Unmarshal(b, &grant) != nil || !contextProject(grant.Project) || StableID("project", grant.Project) != fields[1] ||
 		subtle.ConstantTimeCompare([]byte(hash(s.token+"\n"+token)), []byte(grant.Digest)) != 1 {
+		return ""
+	}
+	// 旧密钥只对原目录集合有效，增加或移除成员后须重新授权。
+	folders, err := loadProjectFolders(s.Store)
+	if err != nil || folders.root(grant.Project) != grant.Project || folders.scope(grant.Project) != grant.Scope {
 		return ""
 	}
 	return grant.Project
@@ -77,6 +91,8 @@ func (s *service) projectHTTP(w http.ResponseWriter, r *http.Request) bool {
 	if !scoped && !strings.Contains(strings.ToLower(auth), projectKeyPrefix) && !strings.HasPrefix(strings.ToLower(r.Header.Get("X-MemoDock-Token")), projectKeyPrefix) {
 		return false
 	}
+	s.projectMu.RLock()
+	defer s.projectMu.RUnlock()
 	parts := strings.Fields(auth)
 	project := ""
 	if scoped && len(parts) == 2 && strings.EqualFold(parts[0], "Bearer") && len(r.Header.Values("Authorization")) == 1 && r.Header.Get("X-MemoDock-Token") == "" {

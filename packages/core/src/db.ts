@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { makeStableId } from './stable-id.js';
-import { readSourceReport, SourceScan, SOURCE_ARCHIVE_SQL } from './source-inventory.js';
+import { readSourceReport, saveWorkspaces, SourceScan, SOURCE_ARCHIVE_SQL } from './source-inventory.js';
 import { workBuddyPreview, workBuddyStaleTitle, workBuddyTitle, workBuddyWrapped } from './workbuddy.js';
 import { RELAY_SCHEMA } from './relay.js';
 import { buildFtsMatchQuery, extractHighlightSnippet, tokenizeForFts } from './tokenizer.js';
@@ -402,7 +402,7 @@ export class MemoDockStore {
         }
 
         // 先恢复父记录，缺少原对话或快照的引用交由外键过滤。
-        for (const table of ['manual_titles', 'relay_links', 'relay_marks', 'relay_progress', 'relay_items', 'relay_cursor', 'relay_proposals', 'project_options', 'project_hidden', 'personal_rules']) {
+        for (const table of ['manual_titles', 'relay_links', 'relay_marks', 'relay_progress', 'relay_items', 'relay_cursor', 'relay_proposals', 'project_folders', 'conversation_folders', 'project_options', 'project_hidden', 'personal_rules']) {
           if (!existingTables.has(table)) continue;
           const cols = targetDb.prepare(`PRAGMA table_info(${table})`).all().map((col) => String(col.name));
           const insert = targetDb.prepare(
@@ -1363,6 +1363,10 @@ export class MemoDockStore {
           input.sourceMtimeMs || 0
         );
 
+      if (input.platform === 'antigravity' && input.sourceKind === 'agent_collector' &&
+          'workspaceFolders' in input && Array.isArray(input.workspaceFolders)) {
+        saveWorkspaces(this.db, id, input.workspaceFolders);
+      }
       if (moveManualTitle) {
         this.db.prepare('INSERT OR IGNORE INTO manual_titles(conversation_id) VALUES(?)').run(id);
       }

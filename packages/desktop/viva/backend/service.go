@@ -42,6 +42,7 @@ type service struct {
 	notify     func(string, any)
 	changed    chan struct{}
 	handlers   sync.RWMutex
+	projectMu  sync.RWMutex
 	eventsMu   sync.Mutex
 	clients    map[chan string]bool
 	syncMu     sync.Mutex

@@ -163,6 +163,20 @@ const archiveSchema = `
     message_id TEXT NOT NULL, stamp TEXT NOT NULL, kind TEXT NOT NULL, summary TEXT NOT NULL, created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_relay_proposals ON relay_proposals(project);
+  -- 首次识别多目录时仅复查已有反重力会话的目录，保持旧缓存与其他来源的同步状态。
+  INSERT INTO source_scan_cache(source_path,mtime_ms,status,updated_at)
+    SELECT source_path,source_mtime_ms,'recheck',synced_at FROM conversations
+    WHERE NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='conversation_folders')
+      AND platform='antigravity' AND source_path<>''
+    ON CONFLICT(source_path) DO UPDATE SET status='recheck'
+      WHERE source_scan_cache.status IN ('synced','synced-media-v1');
+  CREATE TABLE IF NOT EXISTS conversation_folders (
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    folder TEXT NOT NULL, PRIMARY KEY(conversation_id,folder)
+  );
+  CREATE TABLE IF NOT EXISTS project_folders (
+    folder TEXT PRIMARY KEY, project TEXT NOT NULL CHECK(project<>folder)
+  );
   CREATE TABLE IF NOT EXISTS project_options (
     project TEXT PRIMARY KEY, automatic INTEGER NOT NULL DEFAULT 1,
     personal INTEGER NOT NULL DEFAULT 0
@@ -289,7 +303,7 @@ func (s *Store) salvage(path string) (int, int, error) {
 	defer src.Close()
 	counts := map[string]int{}
 	err = s.Transaction(func(tx *Store) error {
-		for _, table := range []string{"conversations", "manual_titles", "messages", "attachments", "relay_links", "relay_marks", "relay_progress", "relay_items", "relay_cursor", "relay_proposals", "project_options", "project_hidden", "personal_rules", "recall_contexts", "recall_deliveries"} {
+		for _, table := range []string{"conversations", "manual_titles", "messages", "attachments", "relay_links", "relay_marks", "relay_progress", "relay_items", "relay_cursor", "relay_proposals", "conversation_folders", "project_folders", "project_options", "project_hidden", "personal_rules", "recall_contexts", "recall_deliveries"} {
 			info, err := tx.Query("PRAGMA table_info(" + table + ")")
 			if err != nil {
 				return err

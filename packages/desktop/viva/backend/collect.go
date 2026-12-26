@@ -364,6 +364,7 @@ func (s *Store) syncSources(agent string, config M, rescan bool) (M, error) {
 		var groups map[string][]string
 		if id == "codex" {
 			if err := scan.codexIndex(roots[id], files); err != nil {
+				scan.archive = nil
 				problems = append(problems, "Codex index: "+err.Error())
 			}
 			groups = codexGroups(files)

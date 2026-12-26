@@ -66,6 +66,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -75,10 +76,11 @@ import (
 )
 
 type sqliteConn struct {
-	mu        sync.Mutex
-	db        *C.sqlite3
-	integrity string
-	temporary string
+	mu          sync.Mutex
+	db          *C.sqlite3
+	integrity   string
+	temporary   string
+	archiveLock *os.File
 }
 
 // 一个连接同一时刻只归一个操作使用，事务中的方法共享已持锁的连接。
@@ -171,17 +173,25 @@ func openSQLFlags(dir, path string, flags C.int) (*Store, error) {
 }
 
 func OpenSnapshot(dir string) (*Store, error) {
-	return OpenSourceDB(filepath.Join(dir, "memodock.db"))
+	return openReadSnapshot(filepath.Join(dir, "memodock.db"), true)
 }
 
 // 本应用的首屏快照只读取现有归档，不建库、不迁移。系统 SQLite 在 WAL 已干净
 // 关闭时需要为既有文件建立锁和空日志，因此只给本应用归档保留这项权限。
 func OpenStartupSnapshot(dir string) (*Store, error) {
-	return beginSnapshot(filepath.Join(dir, "memodock.db"), C.SQLITE_OPEN_READWRITE)
+	return beginSnapshot(filepath.Join(dir, "memodock.db"), C.SQLITE_OPEN_READWRITE, "")
 }
 
-func beginSnapshot(path string, flags C.int) (*Store, error) {
-	s, err := openSQLFlags(filepath.Dir(path), path, flags)
+func beginSnapshot(path string, flags C.int, options string) (*Store, error) {
+	dir := filepath.Dir(path)
+	if options != "" {
+		if strings.IndexByte(path, 0) >= 0 {
+			return nil, errors.New("无效数据库路径")
+		}
+		path = "file:" + url.PathEscape(path) + "?" + options
+		flags |= C.SQLITE_OPEN_URI
+	}
+	s, err := openSQLFlags(dir, path, flags)
 	if err != nil {
 		return nil, err
 	}
@@ -223,6 +233,9 @@ func needsPrivateWALSnapshot(path string) (bool, error) {
 		if !info.Mode().IsRegular() {
 			return false, errors.New("外部 WAL 辅助文件类型异常")
 		}
+		if suffix == "-shm" && (info.Size() == 0 || info.Size()%32768 != 0) {
+			return true, nil
+		}
 	}
 	return false, nil
 }
@@ -230,21 +243,61 @@ func needsPrivateWALSnapshot(path string) (bool, error) {
 // 外部库始终以严格只读模式打开。系统 SQLite 无法为冷关闭的 WAL 库打开只读
 // 连接时，仅复制没有日志且复制期间未变化的主文件，禁止在原始目录生成侧文件。
 func OpenSourceDB(path string) (*Store, error) {
+	return openReadSnapshot(path, false)
+}
+
+func openReadSnapshot(path string, archive bool) (*Store, error) {
 	private, err := needsPrivateWALSnapshot(path)
 	if err != nil {
 		return nil, err
 	}
 	if private {
-		return copySourceSnapshot(path, errors.New("外部 WAL 库无法安全创建只读快照"))
+		if archive {
+			if lock := lockColdArchive(path); lock != nil {
+				if !cleanSnapshotSource(path) {
+					lock.Close()
+					return nil, errors.New("归档存在未写回的日志，无法安全读取")
+				}
+				snapshot, err := beginSnapshot(path, C.SQLITE_OPEN_READONLY, "immutable=1")
+				if err != nil {
+					return nil, errors.Join(err, lock.Close())
+				}
+				snapshot.conn.archiveLock = lock
+				return snapshot, nil
+			}
+		}
+		return copySourceSnapshot(path, errors.New("外部 WAL 库无法安全创建只读快照"), io.Copy)
 	}
-	snapshot, err := beginSnapshot(path, C.SQLITE_OPEN_READONLY)
+	options := ""
+	if runtime.GOOS == "windows" {
+		options = "readonly_shm=1"
+	}
+	snapshot, err := beginSnapshot(path, C.SQLITE_OPEN_READONLY, options)
 	if sqliteCode(err) != int(C.SQLITE_CANTOPEN) {
 		return snapshot, err
 	}
-	return copySourceSnapshot(path, err)
+	return copySourceSnapshot(path, err, io.Copy)
 }
 
-func copySourceSnapshot(path string, err error) (*Store, error) {
+func cleanSnapshotSource(path string) bool {
+	for _, suffix := range []string{"-wal", "-journal"} {
+		info, problem := os.Lstat(path + suffix)
+		if errors.Is(problem, os.ErrNotExist) {
+			continue
+		}
+		if problem != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func copySourceSnapshot(path string, err error, copyData func(io.Writer, io.Reader) (int64, error)) (_ *Store, resultErr error) {
+	defer func() {
+		if errors.Is(resultErr, diskFull) || sqliteCode(resultErr) == int(C.SQLITE_FULL) {
+			resultErr = fmt.Errorf("创建只读快照的临时空间不足：%w", resultErr)
+		}
+	}()
 	source, e := os.Open(path)
 	if e != nil {
 		return nil, err
@@ -254,19 +307,7 @@ func copySourceSnapshot(path string, err error) (*Store, error) {
 	if e != nil || !initial.Mode().IsRegular() {
 		return nil, err
 	}
-	clean := func() bool {
-		for _, suffix := range []string{"-wal", "-journal"} {
-			info, problem := os.Lstat(path + suffix)
-			if errors.Is(problem, os.ErrNotExist) {
-				continue
-			}
-			if problem != nil || !info.Mode().IsRegular() || info.Size() != 0 {
-				return false
-			}
-		}
-		return true
-	}
-	if !clean() {
+	if !cleanSnapshotSource(path) {
 		return nil, err
 	}
 	dir, e := os.MkdirTemp("", "memodock-snapshot-*")
@@ -294,16 +335,16 @@ func copySourceSnapshot(path string, err error) (*Store, error) {
 		if e != nil {
 			return nil, e
 		}
-		n, e = io.Copy(f, source)
+		n, e = copyData(f, source)
 		if e = errors.Join(e, f.Close()); e != nil {
 			return nil, e
 		}
 	}
 	current, e := os.Stat(path)
-	if e != nil || !os.SameFile(initial, current) || !initial.ModTime().Equal(current.ModTime()) || initial.Size() != n || current.Size() != n || !clean() {
+	if e != nil || !os.SameFile(initial, current) || !initial.ModTime().Equal(current.ModTime()) || initial.Size() != n || current.Size() != n || !cleanSnapshotSource(path) {
 		return nil, errors.New("读取时源库已变化，请重试")
 	}
-	s, e := beginSnapshot(copyPath, C.SQLITE_OPEN_READWRITE)
+	s, e := beginSnapshot(copyPath, C.SQLITE_OPEN_READWRITE, "")
 	if e != nil {
 		return nil, e
 	}
@@ -330,6 +371,9 @@ func (s *Store) Close() error {
 		return err
 	}
 	c.db = nil
+	if c.archiveLock != nil {
+		return c.archiveLock.Close()
+	}
 	if c.temporary != "" {
 		return os.RemoveAll(c.temporary)
 	}

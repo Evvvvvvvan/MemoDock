@@ -228,7 +228,49 @@ func testPiZipOriginals(t *testing.T) {
 	}
 }
 
+func testTakeoutIdentity(t *testing.T) {
+	const ts = "2026-08-15T04:34:27.000Z"
+	prefix := strings.Repeat("a", 23)
+	entry := func(prompt, reply string) M {
+		return M{"header": "Gemini Apps", "title": "Prompted " + prompt, "time": ts, "safeHtmlItem": []M{{"html": "<p>" + reply + "</p>"}}}
+	}
+	west, east := prefix+"📁west", prefix+"📁east"
+	for _, suffix := range []string{"", "�"} {
+		s := newStoreFixture(t)
+		first, err := s.Upsert(M{"platform": "gemini", "externalId": "gemini-takeout-" + ts + "-" + prefix + suffix,
+			"messages": []M{collectMessage("u-7", "user", west, "", ts), collectMessage("a-7", "assistant", "ok", "", ts)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := str(first["id"])
+		saved, err := s.Conversation(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := func(inputs []M, created int) {
+			t.Helper()
+			result, err := s.Import("activity.json", "auto", []byte(jsonText(inputs)))
+			if err != nil || integer(result["imported"]) != created || integer(result["updated"]) != len(inputs)-created {
+				t.Fatalf("Takeout 重导数量不符 %v %v", result, err)
+			}
+		}
+		read([]M{entry(west, "ok"), entry(east, "another")}, 1)
+		read([]M{entry(east, "another"), entry(west, "ok")}, 0)
+		read([]M{entry("", "only alpha"), entry("", "only beta")}, 2)
+		current, err := s.Conversation(id)
+		if err != nil || len(maps(current["messages"])) != 2 {
+			t.Fatal(err)
+		}
+		for i, msg := range maps(current["messages"]) {
+			if memoryStamp(msg) != memoryStamp(maps(saved["messages"])[i]) {
+				t.Fatal("顺序变化影响了原始引用")
+			}
+		}
+	}
+}
+
 func TestImportZipRoundTrip(t *testing.T) {
+	t.Run("TakeoutIdentity", testTakeoutIdentity)
 	t.Run("SnapshotMemory", testSnapshotZipMemory)
 	t.Run("PiOriginals", testPiZipOriginals)
 	t.Run("WithoutID", testImportWithoutID)

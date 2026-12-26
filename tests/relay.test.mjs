@@ -32,6 +32,34 @@ function setup(t) {
   return { store, project, other, write, load, memory, propose };
 }
 
+test('Gemini活动重排保留已确认的决定，同一时间同前缀的不同提问不互相覆盖', (t) => {
+  const { store, load, memory } = setup(t);
+  const time = '2026-08-15T04:34:27.000Z';
+  const prefix = 'a'.repeat(23);
+  const west = prefix + '📁west';
+  const east = prefix + '📁east';
+  const entry = (prompt, text) => ({ header: 'Gemini Apps', title: 'Prompted ' + prompt, time, safeHtmlItem: [{ html: text }] });
+  const { id } = store.upsertConversation({
+    externalId: 'gemini-takeout-' + time + '-' + prefix, platform: 'gemini', title: 'west',
+    messages: [
+      { externalId: 'u-7', role: 'user', content: west, createdAt: time },
+      { externalId: 'a-7', role: 'assistant', content: 'west answer', createdAt: time },
+    ],
+  });
+  const read = rows => importBufferIntoStore(store, Buffer.from(JSON.stringify(rows)), 'activity.json');
+  load({ type: 'attach', conversationId: id });
+  for (const ref of load().entries) load({ type: 'mark', ref, kind: 'decision', summary: ref.content });
+  const rows = [entry(east, 'east answer'), entry(west, 'west answer')];
+  assert.equal(read(rows).imported, 1);
+  assert.equal(read(rows.reverse()).updated, 2);
+  assert.equal(memory().length, 2);
+  assert.equal(store.getConversation(id).messages[0].content, west);
+  assert.equal(read([entry(west, 'changed answer')]).updated, 1);
+  assert.equal(memory().length, 1);
+  assert.equal(read([entry('', 'only alpha'), entry('', 'only beta')]).imported, 2);
+  assert.equal(store.getStats().totalConversations, 4);
+});
+
 test('网页局部加载时已确认的原话仍可检索', (t) => {
   const { store, load, memory } = setup(t);
   const messages = ['问题一', '回答一', '问题二', '回答二'].map((content, i) => ({

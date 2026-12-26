@@ -754,14 +754,14 @@ function parseGeminiTakeout(data: unknown[]): UpsertConversationInput[] {
       const time = unixToIso(entry.time);
 
       const messages: MessageInput[] = [];
-      if (prompt) messages.push({ externalId: `u-${i}`, role: 'user', content: prompt, createdAt: time });
-      if (response) messages.push({ externalId: `a-${i}`, role: 'assistant', content: response, createdAt: time });
+      if (prompt) messages.push({ externalId: 'u-0', role: 'user', content: prompt, createdAt: time });
+      if (response) messages.push({ externalId: 'a-0', role: 'assistant', content: response, createdAt: time });
       if (messages.length === 0) continue;
 
       results.push({
-        externalId: time ? `gemini-takeout-${time}-${prompt.slice(0, 24)}` : importIdentity('gemini-takeout', '', entry).externalId,
+        externalId: importIdentity('gemini-takeout', '', time && prompt ? { time, prompt } : entry).externalId,
         platform: 'gemini',
-        title: prompt.slice(0, 80) || 'Gemini对话',
+        title: prompt.slice(0, 80).replace(/[\uD800-\uDBFF]$/, '') || 'Gemini对话',
         url: 'https://gemini.google.com/app',
         model: 'gemini',
         createdAt: time,
@@ -772,6 +772,36 @@ function parseGeminiTakeout(data: unknown[]): UpsertConversationInput[] {
   }
 
   return results;
+}
+
+// 旧活动键可能只包含问题前缀。核对原文后才能沿用本库会话和原消息编号。
+function matchGeminiTakeout(store: MemoDockStore, input: UpsertConversationInput): void {
+  const first = input.messages[0];
+  const prompt = first.role === 'user' ? first.content : '';
+  const time = input.createdAt;
+  const fallback = input.externalId;
+  let candidates = [fallback];
+  if (time) {
+    const raw = prompt.slice(0, 24);
+    const prefix = raw.replace(/[\uD800-\uDBFF]$/, '');
+    const base = `gemini-takeout-${time}-${prefix}`;
+    candidates = [base.trim()];
+    if (prompt && prompt === prefix) input.externalId = base;
+    if (raw !== prefix) candidates.push(base + '\uFFFD');
+  }
+  for (const candidate of candidates) {
+    const previous = store.getConversation(makeStableId('gemini', candidate))?.messages;
+    if (!previous?.length) continue;
+    if (previous[0].role !== first.role || previous[0].content !== first.content) {
+      if (input.externalId === candidate) input.externalId = fallback;
+      continue;
+    }
+    input.externalId = candidate;
+    for (const [index, message] of input.messages.entries()) {
+      if (previous[index]?.role === message.role) message.externalId = previous[index].externalId;
+    }
+    break;
+  }
 }
 
 function parseMemoDockBackup(
@@ -1001,6 +1031,7 @@ export function importBufferIntoStore(
 
   for (const conv of conversations) {
     try {
+      if (summary.detectedFormat === 'gemini') matchGeminiTakeout(store, conv);
       const res = store.upsertConversation({
         ...conv,
         sourceKind: 'import',

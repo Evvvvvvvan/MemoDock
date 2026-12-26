@@ -564,7 +564,7 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 		case "claude":
 			input, parseErr = assets.claude(c)
 		case "gemini":
-			input = importGemini(c, i)
+			input, parseErr = s.importGemini(c)
 		case "chatgpt":
 			input, parseErr = assets.chatGPTEntry(c, raw)
 		default:

@@ -3,7 +3,6 @@ package backend
 import (
 	"html"
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -106,9 +105,9 @@ func importGeminiText(raw string) string {
 func importGeminiEntry(c M) bool {
 	return strings.Contains(strings.ToLower(str(c["header"])), "gemini") || importPrompt.MatchString(str(c["title"])) || array(c["safeHtmlItem"]) != nil
 }
-func importGemini(c M, i int) M {
+func (s *Store) importGemini(c M) (M, error) {
 	if !importGeminiEntry(c) {
-		return nil
+		return nil, nil
 	}
 	prompt := strings.TrimSpace(importPrompt.ReplaceAllString(str(c["title"]), ""))
 	var parts []string
@@ -117,18 +116,57 @@ func importGemini(c M, i int) M {
 	}
 	response := importGeminiText(strings.Join(parts, "\n"))
 	ts := collectTime(c["time"])
-	index := strconv.Itoa(i)
 	var messages []M
 	if prompt != "" {
-		messages = append(messages, collectMessage("u-"+index, "user", prompt, "", ts))
+		messages = append(messages, collectMessage("u-0", "user", prompt, "", ts))
 	}
 	if response != "" {
-		messages = append(messages, collectMessage("a-"+index, "assistant", response, "", ts))
+		messages = append(messages, collectMessage("a-0", "assistant", response, "", ts))
 	}
-	id := "gemini-takeout-" + ts + "-" + importPrefix(prompt, 24)
-	if ts == "" {
-		id, _ = importIdentity("gemini-takeout", "", c)
+	if len(messages) == 0 {
+		return nil, nil
+	}
+	// 同一时间的长问题可能只有末尾不同。回答更新仍属于同一个完整问题。
+	key := c
+	if ts != "" && prompt != "" {
+		key = M{"time": ts, "prompt": prompt}
+	}
+	id, _ := importIdentity("gemini-takeout", "", key)
+	candidates := []string{id}
+	if ts != "" {
+		prefix := importPrefix(prompt, 24)
+		base := "gemini-takeout-" + ts + "-" + prefix
+		candidates = []string{strings.TrimSpace(base)}
+		if prompt != "" && prompt == prefix {
+			id = base
+		}
+		// 早期导出键截在代理对之间时，两个读取端分别舍弃了尾字符或写入了替代字符。
+		if prefix != prompt && importPrefix(prompt, 23) == prefix {
+			candidates = append(candidates, base+"\uFFFD")
+		}
+	}
+	for _, candidate := range candidates {
+		prior, err := s.Query("SELECT external_id,role,content FROM messages WHERE conversation_id=? ORDER BY seq LIMIT 2", StableID("gemini", candidate))
+		if err != nil {
+			return nil, err
+		}
+		if len(prior) == 0 {
+			continue
+		}
+		if prior[0]["role"] != messages[0]["role"] || prior[0]["content"] != messages[0]["content"] {
+			if id == candidate {
+				id, _ = importIdentity("gemini-takeout", "", key)
+			}
+			continue
+		}
+		id = candidate
+		for i, msg := range messages {
+			if i < len(prior) && prior[i]["role"] == msg["role"] {
+				msg["externalId"] = prior[i]["external_id"]
+			}
+		}
+		break
 	}
 	return M{"externalId": id, "platform": "gemini", "title": pickText(importPrefix(prompt, 80), "Gemini对话"),
-		"url": "https://gemini.google.com/app", "model": "gemini", "createdAt": ts, "updatedAt": ts, "messages": messages}
+		"url": "https://gemini.google.com/app", "model": "gemini", "createdAt": ts, "updatedAt": ts, "messages": messages}, nil
 }

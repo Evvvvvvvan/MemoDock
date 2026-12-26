@@ -422,6 +422,84 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
     }
   });
 
+  it('缺少会话编号时按内容去重，前一条跳过、顺序变化或分文件导入不会覆盖别的记录', () => {
+    const db = new MemoDockStore(path.join(tmpRoot, 'missing-id'));
+    try {
+      const row = (content) => ({ title: '同名', messages: [{ role: 'user', content }] });
+      const load = (...conversations) => importBufferIntoStore(db, Buffer.from(JSON.stringify({ conversations })), 'backup.json');
+      const first = row('第一段');
+      const second = row('第二段');
+      assert.equal(load(first, second).imported, 2);
+      const id = db.search({ q: '第一段' }).items[0].id;
+      db.updateConversation(id, { starred: true });
+      assert.equal(load(row('  '), second).skipped, 1);
+      assert.equal(db.getConversation(id).messages[0].content, '第一段');
+      assert.equal(load(second, { messages: first.messages, title: first.title }).updated, 2);
+      assert.equal(load(row('第三段')).imported, 1);
+      assert.equal(db.search({ starred: true }).items[0].preview, '第一段');
+      assert.equal(load({ ...row('编号零'), externalId: 0 }).imported, 1);
+      assert.equal(db.search({ q: '编号零' }).items[0].externalId, '0');
+    } finally {
+      db.close();
+    }
+  });
+
+  it('重复导入时缺件或空白记录不能覆盖原对话，同包的完整记录照常导入', () => {
+    const store = new MemoDockStore(path.join(tmpRoot, 'reimport-preserve'));
+    try {
+      const row = {
+        id: 'archive', title: '网页标题', current_node: 'q',
+        mapping: { q: { id: 'q', message: {
+          id: 'turn', author: { role: 'user' }, content: { parts: ['正文'] },
+          metadata: { attachments: [{ id: 'file-one', name: 'one.txt' }, { id: 'file-two', name: 'two.txt' }] },
+        } } },
+      };
+      const json = strToU8(JSON.stringify([row]));
+      const files = { 'conversations.json': json, 'file-one.txt': strToU8('one'), 'file-two.txt': strToU8('two') };
+      const load = (data, name) => importBufferIntoStore(store, Buffer.from(data), name);
+      assert.equal(load(zipSync(files), 'all.zip').imported, 1);
+      const id = store.getAllConversations()[0].id;
+      store.updateConversation(id, { title: '个人标题', tags: ['收藏夹'], starred: true });
+      const saved = store.getConversation(id);
+      for (const [data, name] of [
+        [json, 'conversations.json'],
+        [zipSync({ 'conversations.json': json, 'file-one.txt': files['file-one.txt'] }), 'part.zip'],
+      ]) {
+        const result = load(data, name);
+        assert.equal(result.updated, 0);
+        assert.equal(result.skipped, 1);
+        assert.match(result.errors[0], /完整ZIP/);
+        assert.deepEqual(store.getConversation(id), saved);
+      }
+
+      const good = { platform: 'chatgpt', externalId: 'other', messages: [{ role: 'user', content: '可导入' }] };
+      const empty = { ...good, externalId: 'archive', messages: [{ role: 'user', content: '  ' }] };
+      const read = (...conversations) => load(strToU8(JSON.stringify({ conversations })), 'backup.json');
+      const mixed = read(empty, good);
+      assert.deepEqual([mixed.imported, mixed.updated, mixed.skipped], [1, 0, 1]);
+      assert.deepEqual(store.getConversation(id), saved);
+
+      const meta = JSON.parse(strFromU8(unzipSync(exportConversationsZip([saved]))['backup.json'])).conversations[0];
+      delete meta.tags;
+      delete meta.starred;
+      meta.title = '导出标题';
+      meta.messages[0].content = '更新后的正文';
+      for (const file of meta.messages[0].attachments) file.localPath = 'ignore-this-path';
+      assert.equal(read(meta).updated, 1);
+      const updated = store.getConversation(id);
+      assert.deepEqual([updated.title, updated.tags, updated.starred], ['个人标题', ['收藏夹'], true]);
+      assert.equal(updated.messages[0].content, '更新后的正文');
+      assert.deepEqual(updated.messages[0].attachments.map((a) => fs.readFileSync(a.localPath, 'utf8')).sort(), ['one', 'two']);
+      meta.messages[0].attachments[0].sha256 = 'a'.repeat(64);
+      assert.equal(read(meta).skipped, 1);
+      assert.deepEqual(store.getConversation(id), updated);
+      assert.equal(load(zipSync(files), 'all.zip').updated, 1);
+      assert.equal(store.getConversation(id).title, '个人标题');
+    } finally {
+      store.close();
+    }
+  });
+
   it('备份ZIP缺件或原件与摘要不符时保留已有对话，完整备份可恢复本机损坏的文件', () => {
     const db = new MemoDockStore(path.join(tmpRoot, 'verified-archive'));
     try {

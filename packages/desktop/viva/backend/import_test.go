@@ -52,7 +52,84 @@ func TestCleanupDuringZipImport(t *testing.T) {
 	}
 }
 
+func testReimportPreservesOriginals(t *testing.T) {
+	s := newStoreFixture(t)
+	row := M{"externalId": "archive", "title": "网页标题", "platform": "chatgpt", "messages": []M{
+		{"externalId": "turn", "role": "user", "content": "正文", "attachments": []M{{"filename": "one.txt", "dataUrl": "data:text/plain,one"}}},
+	}}
+	result, err := s.Upsert(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := str(result["id"])
+	if _, err := s.Update(id, M{"title": "个人标题", "tags": []string{"收藏夹"}, "starred": true}); err != nil {
+		t.Fatal(err)
+	}
+	load := func(data string, added, updated, skipped int) {
+		t.Helper()
+		out, err := s.Import("conversations.json", "auto", []byte(data))
+		if err != nil || out["imported"] != added || out["updated"] != updated || out["skipped"] != skipped || len(texts(out["errors"])) != skipped {
+			t.Fatal(out, err)
+		}
+	}
+	check := func(content string) M {
+		t.Helper()
+		c, err := s.Conversation(id)
+		if err != nil || c["title"] != "个人标题" || !truth(c["starred"]) || strings.Join(texts(c["tags"]), ",") != "收藏夹" {
+			t.Fatal("重导后丢失本机编辑", err, c)
+		}
+		msgs := maps(c["messages"])
+		if len(msgs) != 1 || msgs[0]["content"] != content || len(maps(msgs[0]["attachments"])) != 1 {
+			t.Fatal("缺少原消息或附件", msgs)
+		}
+		file := maps(msgs[0]["attachments"])[0]
+		if raw, err := os.ReadFile(str(file["localPath"])); err != nil || string(raw) != "one" {
+			t.Fatal("原件无法读回", err)
+		}
+		return file
+	}
+	load(`[{"id":"archive","current_node":"q","mapping":{"q":{"message":{"id":"turn","author":{"role":"user"},"content":{"parts":["新内容"]},"metadata":{"attachments":[{"id":"file-one","name":"one.txt"}]}}}}}]`, 0, 0, 1)
+	check("正文")
+	load(`{"conversations":[{"platform":"chatgpt","externalId":"archive","messages":[{"content":"   "}]},{"platform":"chatgpt","externalId":"other","messages":[{"content":"可导入"}]}]}`, 1, 0, 1)
+	file := check("正文")
+	file["localPath"] = "ignore-this-path"
+	row["messages"] = []M{{"role": "user", "content": "更新后的正文", "attachments": []M{file}}}
+	load(jsonText(M{"conversations": []M{row}}), 0, 1, 0)
+	check("更新后的正文")
+	file["sha256"] = strings.Repeat("a", 64)
+	load(jsonText(M{"conversations": []M{row}}), 0, 0, 1)
+	check("更新后的正文")
+}
+
+func testImportWithoutID(t *testing.T) {
+	s := newStoreFixture(t)
+	load := func(data string, added, updated, skipped int) {
+		t.Helper()
+		out, err := s.Import("chats.json", "auto", []byte(data))
+		if err != nil || out["imported"] != added || out["updated"] != updated || out["skipped"] != skipped {
+			t.Fatal(out, err)
+		}
+	}
+	a := M{"title": "同名", "messages": []M{{"role": "user", "content": "第一段"}}}
+	b := M{"title": "同名", "messages": []M{{"role": "user", "content": "第二段"}}}
+	empty := M{"messages": []M{{"content": " "}}}
+	load(jsonText(M{"conversations": []M{a, b}}), 2, 0, 0)
+	load(jsonText(M{"conversations": []M{empty, b}}), 0, 1, 1)
+	load(jsonText(M{"conversations": []M{b, a}}), 0, 2, 0)
+	load(`{"conversations":[{"title":"同名","messages":[{"content":"第三段"}]}]}`, 1, 0, 0)
+	for _, q := range []string{"第一段", "第二段", "第三段"} {
+		if page, err := s.Search(M{"q": q}); err != nil || page["total"] != 1 {
+			t.Fatal("无编号会话被覆盖", q, err)
+		}
+	}
+	claude := `[{"uuid":"doc","chat_messages":[{"uuid":"q","sender":"human","text":"资料","attachments":[{"file_name":"notes.txt","extracted_content":"摘要"}]}]}]`
+	load(claude, 1, 0, 0)
+	load(claude, 0, 1, 0)
+}
+
 func TestImportZipRoundTrip(t *testing.T) {
+	t.Run("WithoutID", testImportWithoutID)
+	t.Run("PartialReimport", testReimportPreservesOriginals)
 	s := newStoreFixture(t)
 	var ids []string
 	for _, id := range []string{"one", "two"} {

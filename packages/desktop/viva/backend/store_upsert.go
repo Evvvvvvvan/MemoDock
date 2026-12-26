@@ -485,11 +485,43 @@ func (s *Store) Upsert(in M) (M, error) {
 			}
 		}
 		bySource := map[string]M{}
+		var originals map[string]M
+		if in["sourceKind"] == "import" && len(old) > 0 {
+			originals = map[string]M{}
+		}
 		for _, msg := range old {
 			for _, a := range maps(msg["attachments"]) {
-				if source := str(a["sourceUrl"]); source != "" && storeFileExists(str(a["localPath"])) {
-					bySource[source] = a
+				source := str(a["sourceUrl"])
+				if (source != "" || originals != nil) && storeFileExists(str(a["localPath"])) {
+					if source != "" {
+						bySource[source] = a
+					}
+					if originals != nil {
+						originals[str(a["sha256"])] = a
+					}
 				}
+			}
+		}
+		if len(originals) > 0 {
+			// 只按同一会话里已登记的摘要复用原件。原包一直缺少的文件不应阻止正常重复导入。
+			const missing = "导入文件缺少附件原件，已保留原对话。请导入包含原件的完整ZIP。"
+			incomplete := truth(in["missingImportFiles"])
+			for _, msg := range messages {
+				for _, file := range maps(msg["attachments"]) {
+					if digest, ok := file["backupDigest"].(string); ok {
+						if originals[digest] == nil {
+							return errors.New(missing)
+						}
+						file["saved"] = savedAttachment{originals[digest]}
+					} else if staged, ok := file["staged"].(stagedAttachment); ok && incomplete {
+						delete(originals, staged.digest)
+					} else if digest, ok := file["extractedDigest"].(string); ok && incomplete {
+						delete(originals, digest)
+					}
+				}
+			}
+			if incomplete && len(originals) > 0 {
+				return errors.New(missing)
 			}
 		}
 		var first, last M
@@ -514,6 +546,9 @@ func (s *Store) Upsert(in M) (M, error) {
 			if truth(saved["manual"]) || platform == "gemini" && (last == "" || last != saved["title"] || strings.TrimSpace(str(in["title"])) == "") {
 				title = str(saved["title"])
 			}
+		}
+		if in["sourceKind"] == "import" && truth(existing["manual"]) {
+			title = str(existing["title"])
 		}
 		if in["sourceKind"] == "agent_collector" && existing != nil &&
 			(truth(existing["manual"]) || in["preserveSourceTitle"] == true || existing["source_path"] != in["sourcePath"] && str(existing["source_path"]) != "") {

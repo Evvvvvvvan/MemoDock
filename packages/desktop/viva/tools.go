@@ -404,6 +404,11 @@ func importProblem(msg string) string {
 		return msg
 	}
 	// 标题、文件名中的标点和模板用词需要原样保留。
+	for _, reason := range []string{"导入文件缺少附件原件，已保留原对话。请导入包含原件的完整ZIP。", "对话没有有效正文或附件，已跳过。"} {
+		if title, ok := strings.CutSuffix(msg, ": "+reason); ok {
+			return title + ": " + tr(reason)
+		}
+	}
 	for _, label := range []string{"归档缺少附件", "附件内容与归档摘要不一致"} {
 		if title, file, ok := strings.Cut(msg, ": "+label); ok && file != "" {
 			return title + ": " + tr(label) + " · " + strings.TrimPrefix(strings.TrimPrefix(file, "："), " ")

@@ -125,6 +125,10 @@ func importGemini(c M, i int) M {
 	if response != "" {
 		messages = append(messages, collectMessage("a-"+index, "assistant", response, "", ts))
 	}
-	return M{"externalId": "gemini-takeout-" + pickText(ts, index) + "-" + importPrefix(prompt, 24), "platform": "gemini", "title": pickText(importPrefix(prompt, 80), "Gemini对话"),
+	id := "gemini-takeout-" + ts + "-" + importPrefix(prompt, 24)
+	if ts == "" {
+		id, _ = importIdentity("gemini-takeout", "", c)
+	}
+	return M{"externalId": id, "platform": "gemini", "title": pickText(importPrefix(prompt, 80), "Gemini对话"),
 		"url": "https://gemini.google.com/app", "model": "gemini", "createdAt": ts, "updatedAt": ts, "messages": messages}
 }

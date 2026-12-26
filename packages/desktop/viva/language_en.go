@@ -59,6 +59,8 @@ var englishText = map[string]string{
 	"单个附件超过 200 MiB": "An attachment exceeds 200 MiB",
 	"附件内容与归档摘要不一致": "Attachment checksum mismatch",
 	"归档缺少附件": "Missing attachment",
+	"导入文件缺少附件原件，已保留原对话。请导入包含原件的完整ZIP。": "Some attachment files are missing. The saved chat was kept. Import a complete ZIP with the original files.",
+	"对话没有有效正文或附件，已跳过。": "Skipped a chat with no message text or attachments.",
 	"ZIP 压缩包内未找到可识别的 JSON 数据文件": "No supported JSON file in the ZIP",
 	"ZIP 内对话 JSON 解压后合计超过 4 GiB，请分包导入": "Chat JSON exceeds 4 GiB uncompressed. Split the ZIP before importing",
 	"对话分片必须是 JSON 数组": "Each conversation part must contain a JSON array",

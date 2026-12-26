@@ -277,7 +277,20 @@ func importDataURL(name, mime string, data []byte) M {
 	return M{"filename": name, "mimeType": mime, "dataUrl": "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)}
 }
 
-func (assets *importAssets) backup(c M, i int) (M, error) {
+// 没有来源编号时按原始记录去重。jsonText会按键排序，分片顺序和跳过的记录不能改变归属。
+func importIdentity(kind, base string, c M, values ...any) (string, string) {
+	for _, value := range values {
+		if id := strings.TrimSpace(collectID(value)); id != "" {
+			if base == "" {
+				return id, ""
+			}
+			return id, base + id
+		}
+	}
+	return kind + "-" + StableID(kind, jsonText(c)), ""
+}
+
+func (assets *importAssets) backup(c M) (M, error) {
 	var messages []M
 	for j, m := range maps(c["messages"]) {
 		var files []M
@@ -295,6 +308,9 @@ func (assets *importAssets) backup(c M, i int) (M, error) {
 				}
 			} else if assets != nil && str(a["zipPath"]) != "" {
 				return nil, fmt.Errorf("归档缺少附件 %s", name)
+			} else if str(a["zipPath"]) != "" || str(a["localPath"]) != "" {
+				// JSON里的路径只能说明导出时有原件，不能在导入端按该路径读取。
+				file["backupDigest"] = strings.ToLower(str(a["sha256"]))
 			}
 			if src := str(a["sourceUrl"]); src != "" {
 				file["sourceUrl"] = src
@@ -305,7 +321,7 @@ func (assets *importAssets) backup(c M, i int) (M, error) {
 		if role != "assistant" && role != "system" {
 			role = "user"
 		}
-		if str(m["content"]) == "" && len(files) == 0 {
+		if strings.TrimSpace(str(m["content"])) == "" && len(files) == 0 {
 			continue
 		}
 		item := collectMessage(collectID(m["externalId"], j), role, str(m["content"]), str(m["thinking"]), str(m["createdAt"]))
@@ -314,10 +330,20 @@ func (assets *importAssets) backup(c M, i int) (M, error) {
 		}
 		messages = append(messages, item)
 	}
-	return M{"externalId": collectID(c["externalId"], c["id"], fmt.Sprintf("backup-%d", i)),
+	if len(messages) == 0 {
+		return nil, errors.New("对话没有有效正文或附件，已跳过。")
+	}
+	id, _ := importIdentity("backup", "", c, c["externalId"], c["id"])
+	input := M{"externalId": id,
 		"platform": pickText(c["platform"], "custom"), "title": pickText(c["title"], "导入对话"), "url": str(c["url"]), "model": str(c["model"]),
-		"workspaceCwd": str(c["workspaceCwd"]), "tags": texts(c["tags"]), "starred": truth(c["starred"]),
-		"createdAt": str(c["createdAt"]), "updatedAt": str(c["updatedAt"]), "messages": messages}, nil
+		"workspaceCwd": str(c["workspaceCwd"]), "createdAt": str(c["createdAt"]), "updatedAt": str(c["updatedAt"]), "messages": messages}
+	if _, ok := c["tags"].([]any); ok {
+		input["tags"] = texts(c["tags"])
+	}
+	if starred, ok := c["starred"].(bool); ok {
+		input["starred"] = starred
+	}
+	return input, nil
 }
 
 // 元数据与消息分开解码，保留每个 mapping 的原始节点顺序，并限制同时驻留的对话数量。
@@ -521,7 +547,6 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 		format = detected
 	}
 	summary["detectedFormat"] = format
-	count := 0
 	problems := []string{}
 	_, err = walk(func(i int, raw json.RawMessage) (entryErr error) {
 		if assets != nil {
@@ -535,21 +560,20 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 		var parseErr error
 		switch format {
 		case "memodock":
-			input, parseErr = assets.backup(c, count)
+			input, parseErr = assets.backup(c)
 		case "claude":
-			input, parseErr = assets.claude(c, count)
+			input, parseErr = assets.claude(c)
 		case "gemini":
 			input = importGemini(c, i)
 		case "chatgpt":
-			input, parseErr = assets.chatGPTEntry(c, raw, count)
+			input, parseErr = assets.chatGPTEntry(c, raw)
 		default:
-			input = importDeepSeek(c, raw, count, format == "generic")
+			input = importDeepSeek(c, raw, format == "generic")
 		}
 		if parseErr == nil && len(maps(input["messages"])) == 0 {
 			return nil
 		}
 		if parseErr == nil {
-			count++
 			input["sourceKind"] = "import"
 			input["forceReplace"] = true
 			var result M

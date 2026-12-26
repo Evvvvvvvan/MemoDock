@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"path"
 	"slices"
 	"strings"
@@ -150,9 +149,10 @@ func importChatTitle(messages []M, defaultTitle string) string {
 	}
 	return defaultTitle
 }
-func (assets *importAssets) chatGPTEntry(c M, raw []byte, i int) (M, error) {
+func (assets *importAssets) chatGPTEntry(c M, raw []byte) (M, error) {
 	var messages []M
 	model := ""
+	missingFiles := false
 	for _, n := range importNodes(c, raw, false) {
 		msg := obj(n["message"])
 		role := str(obj(msg["author"])["role"])
@@ -175,6 +175,7 @@ func (assets *importAssets) chatGPTEntry(c M, raw []byte, i int) (M, error) {
 			}
 			f := assets.chatGPT(str(part["asset_pointer"]))
 			if f == nil {
+				missingFiles = true
 				chunks = append(chunks, "[图片附件]")
 				continue
 			}
@@ -191,7 +192,11 @@ func (assets *importAssets) chatGPTEntry(c M, raw []byte, i int) (M, error) {
 		// 文档可能只在附件元数据中引用，和正文指向同一原件时只收录一次。
 		for _, a := range maps(obj(msg["metadata"])["attachments"]) {
 			f := assets.chatGPT(pickText(a["id"], a["file_id"], a["asset_pointer"]))
-			if f == nil || attached[f] {
+			if f == nil {
+				missingFiles = true
+				continue
+			}
+			if attached[f] {
 				continue
 			}
 			name := path.Base(strings.ReplaceAll(pickText(a["name"], a["filename"], f.Name), "\\", "/"))
@@ -215,11 +220,11 @@ func (assets *importAssets) chatGPTEntry(c M, raw []byte, i int) (M, error) {
 		}
 		messages = append(messages, m)
 	}
-	id := collectID(c["id"], c["conversation_id"], fmt.Sprintf("chatgpt-%d", i))
-	return M{"externalId": id, "platform": "chatgpt", "title": pickText(c["title"], importChatTitle(messages, "ChatGPT对话")), "url": "https://chatgpt.com/c/" + id,
+	id, link := importIdentity("chatgpt", "https://chatgpt.com/c/", c, c["id"], c["conversation_id"])
+	return M{"externalId": id, "platform": "chatgpt", "missingImportFiles": missingFiles, "title": pickText(c["title"], importChatTitle(messages, "ChatGPT对话")), "url": link,
 		"model": model, "createdAt": collectTime(c["create_time"]), "updatedAt": collectTime(c["update_time"]), "messages": messages}, nil
 }
-func importDeepSeek(c M, raw []byte, i int, generic bool) M {
+func importDeepSeek(c M, raw []byte, generic bool) M {
 	var messages []M
 	if obj(c["mapping"]) != nil {
 		for _, n := range importNodes(c, raw, true) {
@@ -256,18 +261,19 @@ func importDeepSeek(c M, raw []byte, i int, generic bool) M {
 			messages = append(messages, collectMessage(collectID(m["id"], len(messages)), role, text, strings.TrimSpace(pickText(m["reasoning_content"], m["thinking"])), collectTime(pickValue(m["created_at"], m["inserted_at"]))))
 		}
 	}
-	id := collectID(c["id"], c["chat_session_id"], fmt.Sprintf("deepseek-%d", i))
-	platform := "deepseek"
+	platform, model, fallback, base := "deepseek", "deepseek", "DeepSeek对话", "https://chat.deepseek.com/a/chat/s/"
 	if generic {
-		platform = "custom"
+		platform, model, fallback, base = "custom", "", "导入对话", ""
 	}
-	return M{"externalId": id, "platform": platform, "title": pickText(c["title"], importChatTitle(messages, "DeepSeek对话")),
-		"url": "https://chat.deepseek.com/a/chat/s/" + id, "model": pickText(c["model"], "deepseek"), "messages": messages,
+	id, link := importIdentity(platform, base, c, c["id"], c["chat_session_id"])
+	return M{"externalId": id, "platform": platform, "title": pickText(c["title"], importChatTitle(messages, fallback)),
+		"url": link, "model": pickText(c["model"], model), "messages": messages,
 		"createdAt": collectTime(pickValue(c["inserted_at"], c["created_at"])), "updatedAt": collectTime(pickValue(c["updated_at"], c["inserted_at"]))}
 }
 
-func (assets *importAssets) claude(c M, i int) (M, error) {
+func (assets *importAssets) claude(c M) (M, error) {
 	var messages []M
+	missingFiles := false
 	for j, m := range maps(c["chat_messages"]) {
 		role := strings.ToLower(pickText(m["sender"], m["role"]))
 		if role == "human" {
@@ -305,8 +311,14 @@ func (assets *importAssets) claude(c M, i int) (M, error) {
 					return nil, e
 				}
 				files = append(files, f)
-			} else if extracted := str(a["extracted_content"]); extracted != "" {
-				files = append(files, importDataURL(name, pickText(a["file_type"], "text/plain"), []byte(extracted)))
+			} else {
+				// 导出的文本摘录可以阅读，但不能取代已保存的原件。
+				missingFiles = true
+				if extracted := str(a["extracted_content"]); extracted != "" {
+					file := importDataURL(name, pickText(a["file_type"], "text/plain"), []byte(extracted))
+					file["extractedDigest"] = hash(extracted)
+					files = append(files, file)
+				}
 			}
 		}
 		if body == "" && len(files) == 0 {
@@ -318,7 +330,7 @@ func (assets *importAssets) claude(c M, i int) (M, error) {
 		}
 		messages = append(messages, item)
 	}
-	id := collectID(c["uuid"], c["id"], fmt.Sprintf("claude-%d", i))
-	return M{"externalId": id, "platform": "claude", "title": pickText(c["name"], c["title"], c["summary"], importChatTitle(messages, "Claude对话")),
-		"url": "https://claude.ai/chat/" + id, "model": str(c["model"]), "messages": messages, "createdAt": collectTime(c["created_at"]), "updatedAt": collectTime(pickValue(c["updated_at"], c["created_at"]))}, nil
+	id, link := importIdentity("claude", "https://claude.ai/chat/", c, c["uuid"], c["id"])
+	return M{"externalId": id, "platform": "claude", "missingImportFiles": missingFiles, "title": pickText(c["name"], c["title"], c["summary"], importChatTitle(messages, "Claude对话")),
+		"url": link, "model": str(c["model"]), "messages": messages, "createdAt": collectTime(c["created_at"]), "updatedAt": collectTime(pickValue(c["updated_at"], c["created_at"]))}, nil
 }

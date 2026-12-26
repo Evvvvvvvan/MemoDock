@@ -1114,14 +1114,36 @@ export class MemoDockStore {
       }
 
       const existingBySourceUrl = new Map<string, AttachmentRecord>();
+      const originals = input.sourceKind === 'import' && existingDetail?.attachmentCount
+        ? new Map<string, AttachmentRecord>() : undefined;
       if (existingDetail) {
         for (const m of existingDetail.messages) {
           for (const a of m.attachments) {
-            if (a.sourceUrl && a.localPath && fs.existsSync(a.localPath)) {
-              existingBySourceUrl.set(a.sourceUrl, a);
+            if ((a.sourceUrl || originals) && a.localPath && fs.existsSync(a.localPath)) {
+              if (a.sourceUrl) existingBySourceUrl.set(a.sourceUrl, a);
+              originals?.set(a.sha256, a);
             }
           }
         }
+      }
+      if (originals?.size) {
+        // 同一会话的已存原件可以按摘要复用。与新文件无法对应时，整段保留，避免部分覆盖。
+        const missing = '导入文件缺少附件原件，已保留原对话。请导入包含原件的完整ZIP。';
+        const incomplete = 'missingImportFiles' in input && input.missingImportFiles;
+        for (const msg of finalMessages) {
+          for (const file of msg.attachments || []) {
+            if ('backupDigest' in file) {
+              const original = originals.get(String(file.backupDigest));
+              if (!original) throw new Error(missing);
+              file._preserved = original;
+            } else if (incomplete && file.dataUrl) {
+              // 原始导出可能一直缺少某张图片。只要已存的原件都在本次包里，正文仍可更新。
+              const data = file.dataUrl.slice(file.dataUrl.indexOf(',') + 1);
+              originals.delete(crypto.createHash('sha256').update(data, 'base64').digest('hex'));
+            }
+          }
+        }
+        if (incomplete && originals.size) throw new Error(missing);
       }
 
       if (
@@ -1203,8 +1225,8 @@ export class MemoDockStore {
       this.db.prepare('DELETE FROM attachments WHERE conversation_id = ?').run(id);
       // 在同一事务中核对主键，避免其他进程抢先写入时产生重复索引。
       const replacing = Boolean(existing);
-      if (input.sourceKind === 'agent_collector' && existingDetail &&
-          ((existingDetail.sourcePath && existingDetail.sourcePath !== input.sourcePath) ||
+      if ((input.sourceKind === 'agent_collector' || input.sourceKind === 'import') && existingDetail &&
+          ((input.sourceKind === 'agent_collector' && existingDetail.sourcePath && existingDetail.sourcePath !== input.sourcePath) ||
             this.db.prepare('SELECT 1 FROM manual_titles WHERE conversation_id=?').get(id))) {
         title = existingDetail.title;
       }

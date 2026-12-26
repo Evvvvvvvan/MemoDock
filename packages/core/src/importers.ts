@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { MemoDockStore } from './db.js';
+import { makeStableId } from './stable-id.js';
 import {
   AttachmentInput,
   ImportFormatHint,
@@ -259,6 +260,26 @@ function findChatGptAssetInZip(
   return { key: hit.key, filename: hit.base, bytes: zipFiles[hit.key] };
 }
 
+// 仅缺少来源编号时需要按原记录去重。对象键与Go的jsonText按UTF-8排序，数组保留原顺序。
+function orderedImportJson(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(orderedImportJson).join(',') + ']';
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value).sort(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+    return '{' + entries.map(([k, v]) => JSON.stringify(k) + ':' + orderedImportJson(v)).join(',') + '}';
+  }
+  return JSON.stringify(value);
+}
+
+function importIdentity(kind: string, base: string, row: Record<string, unknown>, ...values: unknown[]) {
+  for (const value of values) {
+    if (typeof value !== 'string' && typeof value !== 'number') continue;
+    const externalId = String(value).trim();
+    if (externalId) return { externalId, url: base ? base + externalId : '' };
+  }
+  const data = orderedImportJson(row).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  return { externalId: kind + '-' + makeStableId(kind, data), url: '' };
+}
+
 function parseChatGptExport(
   data: unknown[],
   zipFiles?: Record<string, Uint8Array>
@@ -291,6 +312,7 @@ function parseChatGptExport(
 
     const messages: MessageInput[] = [];
     let model = '';
+    let missingImportFiles = false;
 
     for (const node of orderedNodes) {
       const msg = node.message as Record<string, unknown> | undefined;
@@ -330,6 +352,7 @@ function parseChatGptExport(
                 dataUrl: bytesToDataUrl(matchedAsset.bytes, mimeType),
               });
             } else {
+              missingImportFiles = true;
               textChunks.push('[图片附件]');
             }
           }
@@ -340,7 +363,11 @@ function parseChatGptExport(
         const pointer = item?.id || item?.file_id || item?.asset_pointer;
         if (typeof pointer !== 'string') continue;
         const file = findChatGptAssetInZip(pointer, zipFiles, zipIndex);
-        if (!file || attached.has(file.key)) continue;
+        if (!file) {
+          missingImportFiles = true;
+          continue;
+        }
+        if (attached.has(file.key)) continue;
         const filename = path.posix.basename(String(item.name || item.filename || file.filename).replace(/\\/g, '/'));
         const mimeType = item.mime_type || sniffMimeType(file.bytes, filename, 'application/octet-stream');
         attachments.push({ filename, mimeType, dataUrl: bytesToDataUrl(file.bytes, mimeType) });
@@ -364,13 +391,12 @@ function parseChatGptExport(
 
     if (messages.length === 0) continue;
 
-    const extId = String(conv.id || conv.conversation_id || `chatgpt-${results.length}`);
     const fallbackTitle = messages.find((m) => m.content)?.content.slice(0, 60) || 'ChatGPT对话';
     results.push({
-      externalId: extId,
+      ...importIdentity('chatgpt', 'https://chatgpt.com/c/', conv, conv.id, conv.conversation_id),
       platform: 'chatgpt',
+      ...(missingImportFiles ? { missingImportFiles } : {}),
       title: String(conv.title || fallbackTitle),
-      url: `https://chatgpt.com/c/${extId}`,
       model,
       createdAt: unixToIso(conv.create_time),
       updatedAt: unixToIso(conv.update_time),
@@ -510,7 +536,7 @@ function selectActiveDeepSeekNodes(
   return Object.values(mapping).sort((a, b) => getDeepSeekNodeTime(a) - getDeepSeekNodeTime(b));
 }
 
-function parseDeepSeekExport(data: unknown[]): UpsertConversationInput[] {
+function parseDeepSeekExport(data: unknown[], generic = false): UpsertConversationInput[] {
   const results: UpsertConversationInput[] = [];
 
   for (const item of data) {
@@ -573,13 +599,12 @@ function parseDeepSeekExport(data: unknown[]): UpsertConversationInput[] {
     }
 
     if (messages.length === 0) continue;
-    const extId = String(conv.id || conv.chat_session_id || `deepseek-${results.length}`);
+    const platform = generic ? 'custom' : 'deepseek';
     results.push({
-      externalId: extId,
-      platform: 'deepseek',
+      ...importIdentity(platform, generic ? '' : 'https://chat.deepseek.com/a/chat/s/', conv, conv.id, conv.chat_session_id),
+      platform,
       title: String(conv.title || messages[0].content.slice(0, 60)),
-      url: `https://chat.deepseek.com/a/chat/s/${extId}`,
-      model: String(conv.model || 'deepseek'),
+      model: String(conv.model || (generic ? '' : 'deepseek')),
       createdAt: unixToIso(conv.inserted_at || conv.created_at),
       updatedAt: unixToIso(conv.updated_at || conv.inserted_at),
       messages,
@@ -603,6 +628,7 @@ function parseClaudeExport(
     if (rawMsgs.length === 0) continue;
 
     const messages: MessageInput[] = [];
+    let missingImportFiles = false;
     for (let idx = 0; idx < rawMsgs.length; idx++) {
       const m = rawMsgs[idx];
       const sender = String(m.sender || m.role || '').toLowerCase();
@@ -661,7 +687,10 @@ function parseClaudeExport(
             mimeType,
             dataUrl: bytesToDataUrl(bytes, mimeType),
           });
-        } else if (extracted) {
+        } else {
+          // 文本摘录可供首次导入阅读，不能替代已保存的原件。
+          missingImportFiles = true;
+          if (!extracted) continue;
           const mimeType = String(att.file_type || 'text/plain');
           const bytes = Buffer.from(extracted, 'utf-8');
           attachments.push({
@@ -687,13 +716,12 @@ function parseClaudeExport(
     }
 
     if (messages.length === 0) continue;
-    const extId = String(conv.uuid || conv.id || `claude-${results.length}`);
     const fallbackTitle = messages.find((m) => m.content)?.content.slice(0, 60) || 'Claude对话';
     results.push({
-      externalId: extId,
+      ...importIdentity('claude', 'https://claude.ai/chat/', conv, conv.uuid, conv.id),
       platform: 'claude',
+      ...(missingImportFiles ? { missingImportFiles } : {}),
       title: String(conv.name || conv.title || conv.summary || fallbackTitle),
-      url: `https://claude.ai/chat/${extId}`,
       model: typeof conv.model === 'string' ? conv.model : '',
       createdAt: unixToIso(conv.created_at),
       updatedAt: unixToIso(conv.updated_at || conv.created_at),
@@ -731,7 +759,7 @@ function parseGeminiTakeout(data: unknown[]): UpsertConversationInput[] {
       if (messages.length === 0) continue;
 
       results.push({
-        externalId: `gemini-takeout-${time || i}-${prompt.slice(0, 24)}`,
+        externalId: time ? `gemini-takeout-${time}-${prompt.slice(0, 24)}` : importIdentity('gemini-takeout', '', entry).externalId,
         platform: 'gemini',
         title: prompt.slice(0, 80) || 'Gemini对话',
         url: 'https://gemini.google.com/app',
@@ -762,6 +790,7 @@ function parseMemoDockBackup(
 
     for (let idx = 0; idx < rawMsgs.length; idx++) {
       const m = rawMsgs[idx];
+      if (!m || typeof m !== 'object') continue;
       const content = typeof m.content === 'string' ? m.content : '';
       const rawAtts = Array.isArray(m.attachments) ? (m.attachments as Record<string, unknown>[]) : [];
       const attachments: AttachmentInput[] = [];
@@ -809,10 +838,12 @@ function parseMemoDockBackup(
           mimeType: mimeType || 'application/octet-stream',
           ...(dataUrl ? { dataUrl } : {}),
           ...(sourceUrl ? { sourceUrl } : {}),
+          // JSON只携带归档摘要，不把导出时的本机路径当作导入来源。
+          ...(!dataUrl && (a.zipPath || a.localPath) ? { backupDigest: String(a.sha256 || '').toLowerCase() } : {}),
         });
       }
 
-      if (!content && attachments.length === 0) continue;
+      if (!content.trim() && attachments.length === 0) continue;
 
       messages.push({
         externalId: String(m.externalId || idx),
@@ -824,16 +855,20 @@ function parseMemoDockBackup(
       });
     }
 
-    if (messages.length === 0) continue;
+    if (messages.length === 0) {
+      summary.skipped++;
+      summary.errors.push(`${c.title || '导入对话'}: 对话没有有效正文或附件，已跳过。`);
+      continue;
+    }
     results.push({
-      externalId: String(c.externalId || c.id || `backup-${results.length}`),
+      externalId: importIdentity('backup', '', c, c.externalId, c.id).externalId,
       platform: (typeof c.platform === 'string' ? c.platform : 'custom') as PlatformId,
       title: String(c.title || '导入对话'),
       url: typeof c.url === 'string' ? c.url : '',
       model: typeof c.model === 'string' ? c.model : '',
       workspaceCwd: typeof c.workspaceCwd === 'string' ? c.workspaceCwd : '',
-      tags: Array.isArray(c.tags) ? c.tags.map(String) : [],
-      starred: Boolean(c.starred),
+      tags: Array.isArray(c.tags) ? c.tags.map(String) : undefined,
+      starred: typeof c.starred === 'boolean' ? c.starred : undefined,
       createdAt: typeof c.createdAt === 'string' ? c.createdAt : undefined,
       updatedAt: typeof c.updatedAt === 'string' ? c.updatedAt : undefined,
       sourceKind: 'import',
@@ -951,7 +986,7 @@ export function importBufferIntoStore(
       conversations = parseChatGptExport(parsed, zipFiles);
     } else {
       summary.detectedFormat = 'generic';
-      conversations = parseDeepSeekExport(parsed).map((c) => ({ ...c, platform: 'custom' }));
+      conversations = parseDeepSeekExport(parsed, true);
     }
   } else if (parsed && typeof parsed === 'object') {
     const obj = parsed as Record<string, unknown>;

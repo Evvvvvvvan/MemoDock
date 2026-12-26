@@ -113,7 +113,11 @@ func (scan *sourceScan) record(path string, inputs []M) {
 	entries := sourceEntries{}
 	for _, input := range inputs {
 		id := StableID(scan.agent, strings.TrimSpace(str(input["externalId"])))
-		entries[id] = sourceEntry{state: pickText(input["sourceArchive"], "unknown")}
+		state := str(input["sourceArchive"])
+		if scan.agent == "codex" && scan.archive == nil {
+			state = scan.old[path][id].state
+		}
+		entries[id] = sourceEntry{state: pickText(state, "unknown")}
 	}
 	if len(entries) == 0 {
 		scan.skip(path, "empty")

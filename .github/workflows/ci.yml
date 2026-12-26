@@ -214,6 +214,8 @@ jobs:
           $test = Resolve-Path ./tests-bin/backend.test.exe
           Set-Location packages/desktop/viva/backend
           $cases = @(
+            'TestStoreColdWALStartupAndExternalRead', 'TestWindowsCodexIndexRecovery', 'TestWindowsSnapshotWAL',
+            'TestWindowsColdArchiveSnapshot', 'TestWindowsSnapshotDiskFull',
             'TestProjectContext', 'TestProjectPreferences', 'TestProjectExchange', 'TestProjectCLI', 'TestProjectPermission',
             'TestProjectProgress', 'TestProjectExtraction',
             'TestNativeMCPClients', 'TestNativeStdio', 'TestNativeSecurityAndPairing',

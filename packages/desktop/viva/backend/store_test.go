@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -328,7 +329,22 @@ func TestStoreColdWALStartupAndExternalRead(t *testing.T) {
 		t.Fatal("读取改变了外部库内容")
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
-		t.Fatal("读取在外部目录创建了文件")
+		t.Fatal("读取在外部目录创建了文件", entries, err)
+	}
+	if runtime.GOOS == "windows" {
+		if err := os.WriteFile(path+"-wal", []byte("pending"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if snapshot, err := OpenSourceDB(path); err == nil {
+			snapshot.Close()
+			t.Fatal("缺少共享索引时不应忽略非空 WAL")
+		}
+		if _, err := os.Stat(path + "-shm"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("不应为外部库创建共享索引", err)
+		}
+		if err := os.Remove(path + "-wal"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	view, err := OpenStartupSnapshot(dir)
 	if err != nil {

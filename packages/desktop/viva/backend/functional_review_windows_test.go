@@ -59,3 +59,53 @@ func TestWindowsReviewNode(t *testing.T) {
 		t.Fatal("Windows未执行全部新增用例")
 	}
 }
+
+// 独立进程只观察字节，在同一 Node 进程中直接对照 SQLite 的原始读写行为。
+func TestWindowsNodeSharedIndexControl(t *testing.T) {
+	const script = `
+import { DatabaseSync } from 'node:sqlite';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import assert from 'node:assert/strict';
+const dir = mkdtempSync(join(tmpdir(), 'md-wal-control-'));
+const file = join(dir, 'local.db');
+const writer = new DatabaseSync(file);
+const observe = () => execFileSync(process.execPath, ['-e',
+  "process.stdout.write(require('node:fs').readFileSync(process.argv[1]))", file + '-shm'], { windowsHide: true });
+try {
+  writer.exec('PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE items(k); PRAGMA wal_checkpoint(TRUNCATE)');
+  const changes = [];
+  for (let n = 1; n <= 3; n++) {
+    writer.prepare('INSERT INTO items VALUES(?)').run(n);
+    const before = observe();
+    const reader = new DatabaseSync(pathToFileURL(file).href + '?readonly_shm=1', { readOnly: true });
+    try {
+      reader.exec('PRAGMA query_only=ON; BEGIN');
+      assert.equal(reader.prepare('SELECT count(*) AS n FROM items').get().n, n);
+    } finally {
+      reader.close();
+    }
+    const after = observe();
+    const offsets = [];
+    for (let k = 0; k < Math.max(before.length, after.length); k++) {
+      if (before[k] !== after[k]) offsets.push(k);
+    }
+    changes.push(offsets.slice(0, 8));
+  }
+  console.log('WAL_CONTROL', process.platform, process.version, writer.prepare('select sqlite_version() AS v').get().v, JSON.stringify(changes));
+} finally {
+  writer.close();
+  rmSync(dir, { recursive: true, force: true });
+}
+`
+	cmd := exec.CommandContext(t.Context(), "node", "--no-warnings", "--input-type=module", "-e", script)
+	cmd.Dir = t.TempDir()
+	output, err := cmd.CombinedOutput()
+	t.Log(string(output))
+	if err != nil {
+		t.Fatal(err)
+	}
+}

@@ -2738,7 +2738,7 @@ function findFilesByAgent(roots: ResolvedCollectorRoots): Record<LocalAgentId, (
 function getEffectiveFileMtime(agent: LocalAgentId, filePath: string): number {
   let mtimeMs = fs.statSync(filePath).mtimeMs;
   if (agent === 'hermes' || agent === 'zcode' || agent === 'cursor') {
-    const wal = fs.statSync(filePath + '-wal', { throwIfNoEntry: false });
+    const wal = fs.statSync(fs.realpathSync(filePath) + '-wal', { throwIfNoEntry: false });
     if (wal?.isFile()) mtimeMs = Math.max(mtimeMs, wal.mtimeMs);
   }
   if (agent === 'antigravity') {

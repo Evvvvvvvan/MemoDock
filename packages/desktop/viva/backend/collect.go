@@ -226,7 +226,11 @@ func collectStat(agent, path string) (fs.FileInfo, float64, error) {
 	case "antigravity":
 		other = filepath.Join(filepath.Dir(path), "transcript_full.jsonl")
 	case "cursor", "zcode", "hermes":
-		other = path + "-wal"
+		source, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return nil, 0, err
+		}
+		other = source + "-wal"
 	}
 	if other != "" {
 		if info, e := os.Stat(other); e == nil && info.ModTime().After(modified) {

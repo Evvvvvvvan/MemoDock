@@ -55,7 +55,7 @@ func TestWindowsReviewNode(t *testing.T) {
 	if len(match) != 2 {
 		t.Fatal("未收到Node通过数量")
 	}
-	if passed, err := strconv.Atoi(string(match[1])); err != nil || passed < 26 {
+	if passed, err := strconv.Atoi(string(match[1])); err != nil || passed < 27 {
 		t.Fatal("Windows未执行全部新增用例")
 	}
 }

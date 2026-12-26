@@ -154,7 +154,58 @@ func testSourceSidecars(t *testing.T) {
 	}
 }
 
+func testLinkedSourceWAL(t *testing.T) {
+	home := t.TempDir()
+	setFixtureHome(t, home)
+	s := newStoreFixture(t)
+	link := hermesDatabase(home)
+	path := filepath.Join(filepath.Dir(link), "聊天原库 #%.db")
+	db := hermesFixture(t, path)
+	if err := os.Symlink(filepath.Base(path), link); err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{
+		"PRAGMA wal_autocheckpoint=0",
+		"INSERT INTO sessions(id,source,title,started_at) VALUES('a','cli','Linked',1)",
+		"INSERT INTO messages(session_id,role,content,timestamp) VALUES('a','user','初稿',2)",
+		"PRAGMA wal_checkpoint(TRUNCATE)",
+	} {
+		if err := db.Exec(sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(state, content string) string {
+		t.Helper()
+		report, err := s.Sync("hermes", s.Config())
+		if err != nil || integer(report["totalSynced"]) != 1 {
+			t.Fatal(report, err)
+		}
+		list, err := s.Search(M{"platform": "hermes"})
+		if err != nil || integer(list["total"]) != 1 {
+			t.Fatal(list, err)
+		}
+		row := maps(list["items"])[0]
+		id := str(row["id"])
+		conv, err := s.Conversation(id)
+		if err != nil || row["sourceArchive"] != state || len(maps(conv["messages"])) != 1 || maps(conv["messages"])[0]["content"] != content {
+			t.Fatal("链接来源的正文或归档状态没有同步", row, err)
+		}
+		return id
+	}
+	id := check("active", "初稿")
+	if err := db.Exec("UPDATE sessions SET archived=1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("UPDATE messages SET content='定稿'"); err != nil {
+		t.Fatal(err)
+	}
+	if check("archived", "定稿") != id {
+		t.Fatal("同一链接被识别成新会话")
+	}
+}
+
 func TestSourceArchive(t *testing.T) {
+	t.Run("LinkedWAL", testLinkedSourceWAL)
 	t.Run("ExternalWAL", testSourceSidecars)
 	t.Run("UnavailableIndex", testCodexIndexUnavailable)
 	home := t.TempDir()

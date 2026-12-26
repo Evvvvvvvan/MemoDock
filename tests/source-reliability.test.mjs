@@ -85,7 +85,23 @@ function sourceBytes(file) {
     const fs = require('node:fs');
     const { createHash } = require('node:crypto');
     for (const suffix of ['', '-wal', '-shm']) {
-      const bytes = fs.readFileSync(process.argv[1] + suffix);
+      const name = process.argv[1] + suffix;
+      let bytes;
+      try {
+        bytes = fs.readFileSync(name);
+      } catch (err) {
+        // Windows 写事务可能独占 120 到 127 的锁区，仍须比较全部读标记和索引内容。
+        if (process.platform !== 'win32' || suffix !== '-shm' || err.code !== 'EBUSY') throw err;
+        const fd = fs.openSync(name, 'r');
+        try {
+          bytes = Buffer.alloc(fs.fstatSync(fd).size);
+          if (fs.readSync(fd, bytes, 0, 120, 0) !== 120 ||
+              fs.readSync(fd, bytes, 128, bytes.length - 128, 128) !== bytes.length - 128) throw err;
+          console.log('locked');
+        } finally {
+          fs.closeSync(fd);
+        }
+      }
       console.log(suffix, bytes.length, createHash('sha256').update(bytes).digest('hex'));
     }
   `, file], { encoding: 'utf8', windowsHide: true });
@@ -165,6 +181,7 @@ it('同进程WAL写入时同步仅看已提交状态，保留原始索引和写�
     writer.exec('BEGIN IMMEDIATE; UPDATE threads SET archived=0');
     sync('archived');
     writer.exec('ROLLBACK');
+    assert.ok(!sourceBytes(index).includes('locked'));
     sync('archived', true);
     writer.exec('UPDATE threads SET archived=0');
     sync('active');
@@ -195,10 +212,50 @@ it('同进程WAL备份读取已提交内容，保留写入中的事务和原文�
       restored.close();
     }
     writer.exec('ROLLBACK');
+    const unlocked = sourceBytes(file);
+    assert.ok(!unlocked.includes('locked'));
+    assert.equal(target.restoreBackup(path.basename(file)).ok, true);
+    assert.equal(sourceBytes(file), unlocked);
     assert.ok(!fs.readdirSync(target.dataDir).some(name => name.startsWith('.restore-')));
   } finally {
     writer.close();
     target.close();
+  }
+});
+
+it('同进程WAL通过文件链接同步时跟随真实日志，保留原会话', () => {
+  const home = fixture();
+  const file = path.join(home, '聊天原库 #%.db');
+  const link = path.join(home, 'state.db');
+  const writer = new DatabaseSync(file);
+  const store = new MemoDockStore(path.join(home, 'archive'));
+  try {
+    fs.symlinkSync(path.basename(file), link, 'file');
+    writer.exec(`PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+      CREATE TABLE sessions(id TEXT PRIMARY KEY,started_at REAL,archived INTEGER);
+      CREATE TABLE messages(id INTEGER PRIMARY KEY,session_id TEXT,role TEXT,content TEXT,timestamp REAL);
+      INSERT INTO sessions VALUES('one',1,0);
+      INSERT INTO messages VALUES(1,'one','user','初稿',1);
+      PRAGMA wal_checkpoint(TRUNCATE)`);
+    const sync = (content, state) => {
+      const before = sourceBytes(file);
+      const result = syncLocalAgents(store, { roots: { hermesDbPath: link }, only: ['hermes'] });
+      assert.deepEqual(result.results.find(r => r.agent === 'hermes').errors, []);
+      const rows = store.search({ platform: 'hermes' }).items;
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].sourceArchive, state);
+      assert.equal(store.getConversation(rows[0].id).messages[0].content, content);
+      assert.equal(sourceBytes(file), before);
+      assert.equal(fs.existsSync(link + '-wal'), false);
+      assert.equal(fs.existsSync(link + '-shm'), false);
+      return rows[0].id;
+    };
+    const id = sync('初稿', 'active');
+    writer.exec("BEGIN; UPDATE sessions SET archived=1; UPDATE messages SET content='定稿'; COMMIT");
+    assert.equal(sync('定稿', 'archived'), id);
+  } finally {
+    writer.close();
+    store.close();
   }
 });
 

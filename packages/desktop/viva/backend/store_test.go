@@ -194,6 +194,37 @@ func TestStoreSearchRecoveryAndRestore(t *testing.T) {
 	}
 }
 
+func TestStoreRestoreChecksSearch(t *testing.T) {
+	for name, sql := range map[string]string{
+		"archive": "ALTER TABLE source_inventory RENAME COLUMN archive_state TO old_state",
+		"path":    "ALTER TABLE source_inventory RENAME COLUMN source_path TO old_path",
+		"fts":     "ALTER TABLE search_fts RENAME TO old_fts; CREATE TABLE search_fts(conversation_id TEXT); INSERT INTO search_fts SELECT id FROM conversations",
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStoreFixture(t)
+			if _, err := s.Upsert(M{"externalId": "a", "platform": "codex", "messages": []M{{"role": "user", "content": "保留搜索"}}}); err != nil {
+				t.Fatal(err)
+			}
+			backup, err := s.Backup()
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := str(backup["path"])
+			fixture := sessionFixtureDB(t, path, sql)
+			if err := fixture.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Restore(filepath.Base(path)); err == nil {
+				t.Fatal("不可用的索引通过了备份检查")
+			}
+			results, err := s.Search(M{"q": "保留搜索"})
+			if err != nil || integer(results["total"]) != 1 {
+				t.Fatal(results, err)
+			}
+		})
+	}
+}
+
 func TestStoreQuarantinesOnlyCorruption(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "memodock.db")

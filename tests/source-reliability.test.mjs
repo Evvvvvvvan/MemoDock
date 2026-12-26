@@ -28,6 +28,108 @@ function lines(...rows) {
   return rows.map((row) => JSON.stringify(row)).join('\n') + '\n';
 }
 
+it('外部WAL来源只读时不创建或改写日志和共享索引，也不返回过期状态', () => {
+  const home = fixture();
+  const dir = path.join(home, 'sessions');
+  const file = path.join(dir, 'entry.jsonl');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(file, lines(
+    { type: 'session_meta', payload: { id: 'external' } },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '外部来源' }] } },
+  ));
+  const seed = path.join(home, 'original.sqlite');
+  const writer = new DatabaseSync(seed);
+  writer.exec('PRAGMA page_size=1024; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE threads(id TEXT, archived INTEGER, rollout_path TEXT); CREATE TABLE notes(body BLOB)');
+  writer.prepare('INSERT INTO threads VALUES(?,0,?)').run('external', file);
+  writer.exec('PRAGMA wal_checkpoint(TRUNCATE); BEGIN; UPDATE threads SET archived=1; INSERT INTO notes VALUES(zeroblob(5242880)); COMMIT');
+  const main = fs.readFileSync(seed);
+  const wal = fs.readFileSync(seed + '-wal');
+  const shm = fs.readFileSync(seed + '-shm');
+  writer.close();
+  assert.ok(shm.length >= 65536);
+  const cold = fs.readFileSync(seed);
+  const store = new MemoDockStore(path.join(home, 'archive'));
+  const index = path.join(home, 'state_5.sqlite');
+  try {
+    for (const [name, files, required] of [
+      ['cold', [cold], true],
+      ['empty-wal', [cold, Buffer.alloc(0)], true],
+      ['missing', [main, wal], false],
+      ['empty', [main, wal, Buffer.alloc(0)], false],
+      ['short', [main, wal, shm.subarray(0, 128)], false],
+      ['truncated', [main, wal, shm.subarray(0, 32768)], false],
+      ['complete', [main, wal, shm], true],
+    ]) {
+      const names = ['', '-wal', '-shm'].map(suffix => index + suffix);
+      files.forEach((bytes, i) => fs.writeFileSync(names[i], bytes));
+      const before = fs.readdirSync(home).sort();
+      const result = syncLocalAgents(store, { only: ['codex'], roots: { codexSessionsDir: dir }, rescan: true });
+      const errors = result.results.find(item => item.agent === 'codex').errors;
+      if (required) assert.deepEqual(errors, [], name);
+      assert.equal(store.search({ platform: 'codex' }).items[0].sourceArchive, 'archived', name);
+      assert.deepEqual(fs.readdirSync(home).sort(), before, name);
+      files.forEach((bytes, i) => {
+        assert.ok(fs.readFileSync(names[i]).equals(bytes), name);
+        fs.renameSync(names[i], names[i] + '.' + name);
+      });
+    }
+  } finally {
+    store.close();
+  }
+});
+
+it('Codex索引不可读时只保留同一日志同一会话的已知状态，恢复后校准', () => {
+  const home = fixture();
+  const dir = path.join(home, 'sessions');
+  fs.mkdirSync(dir);
+  const file = path.join(dir, 'first.jsonl');
+  const write = (name, id) => fs.writeFileSync(name, lines(
+    { type: 'session_meta', payload: { id } },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '样本' }] } },
+  ));
+  write(file, 'first');
+  const index = path.join(home, 'state_5.sqlite');
+  const create = (archived) => {
+    const db = new DatabaseSync(index);
+    try {
+      db.exec('CREATE TABLE threads(id TEXT, archived INTEGER, rollout_path TEXT)');
+      if (archived) db.prepare('INSERT INTO threads VALUES(?,1,?)').run('first', file);
+    } finally {
+      db.close();
+    }
+  };
+  const store = new MemoDockStore(path.join(home, 'archive'));
+  const check = (rescan, warnings, expected) => {
+    const result = syncLocalAgents(store, { only: ['codex'], roots: { codexSessionsDir: dir }, rescan });
+    const item = result.results.find(row => row.agent === 'codex');
+    assert.equal(item.errors.length, warnings);
+    if (warnings) assert.match(item.errors[0], /Codex index/);
+    const rows = store.search({ platform: 'codex' }).items;
+    for (const [id, state] of Object.entries(expected)) {
+      assert.equal(rows.find(row => row.externalId === id)?.sourceArchive, state, id);
+    }
+  };
+  try {
+    create(true);
+    check(false, 0, { first: 'archived' });
+    fs.renameSync(index, index + '.prior');
+    fs.mkdirSync(index);
+    check(false, 1, { first: 'archived' });
+    fs.renameSync(index, index + '.directory');
+    fs.writeFileSync(index, 'index being rebuilt');
+    check(false, 1, { first: 'archived' });
+    write(path.join(dir, 'second.jsonl'), 'second');
+    check(true, 1, { first: 'archived', second: 'unknown' });
+    write(file, 'replacement');
+    check(true, 1, { replacement: 'unknown' });
+    fs.renameSync(index, index + '.unreadable');
+    create(false);
+    check(false, 0, { replacement: 'active', second: 'active' });
+  } finally {
+    store.close();
+  }
+});
+
 for (const mode of ['定时全量', '单来源']) {
   it(`关闭服务等待${mode}同步完成归档和健康记录，拒绝新任务`, async (t) => {
     t.mock.timers.enable({ apis: ['setInterval'] });

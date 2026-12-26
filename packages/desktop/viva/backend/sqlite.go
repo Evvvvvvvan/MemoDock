@@ -66,6 +66,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -170,7 +171,12 @@ func openSQLFlags(dir, path string, flags C.int) (*Store, error) {
 }
 
 func OpenSnapshot(dir string) (*Store, error) {
-	return OpenSourceDB(filepath.Join(dir, "memodock.db"))
+	path := filepath.Join(dir, "memodock.db")
+	s, err := beginSnapshot(path, C.SQLITE_OPEN_READONLY)
+	if sqliteCode(err) == int(C.SQLITE_CANTOPEN) {
+		return coldSnapshot(path)
+	}
+	return s, err
 }
 
 // 本应用的首屏快照只读取现有归档，不建库、不迁移。系统 SQLite 在 WAL 已干净
@@ -180,7 +186,12 @@ func OpenStartupSnapshot(dir string) (*Store, error) {
 }
 
 func beginSnapshot(path string, flags C.int) (*Store, error) {
-	s, err := openSQLFlags(filepath.Dir(path), path, flags)
+	dir := filepath.Dir(path)
+	if flags&C.SQLITE_OPEN_URI != 0 {
+		// 只读连接仍可能写入共享索引，外部来源必须同时限制共享内存的打开方式。
+		path = "file:" + url.PathEscape(path) + "?readonly_shm=1"
+	}
+	s, err := openSQLFlags(dir, path, flags)
 	if err != nil {
 		return nil, err
 	}
@@ -195,18 +206,61 @@ func beginSnapshot(path string, flags C.int) (*Store, error) {
 // 外部库始终以严格只读模式打开。系统 SQLite 无法为冷关闭的 WAL 库打开只读
 // 连接时，仅复制没有日志且复制期间未变化的主文件，禁止在原始目录生成侧文件。
 func OpenSourceDB(path string) (*Store, error) {
-	s, err := beginSnapshot(path, C.SQLITE_OPEN_READONLY)
-	if sqliteCode(err) != int(C.SQLITE_CANTOPEN) {
-		return s, err
+	path, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, err
 	}
+	wal, err := os.Lstat(path + "-wal")
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if wal != nil && !wal.Mode().IsRegular() {
+		return nil, errors.New("来源日志不是普通文件")
+	}
+	if wal != nil {
+		shm, e := os.Lstat(path + "-shm")
+		if e != nil && !errors.Is(e, os.ErrNotExist) {
+			return nil, e
+		}
+		if shm != nil && shm.Mode().IsRegular() && shm.Size() > 0 {
+			return beginSnapshot(path, C.SQLITE_OPEN_READONLY|C.SQLITE_OPEN_URI)
+		}
+		if wal.Size() > 0 {
+			return nil, errors.New("来源有未写回的日志，无法读取共享索引，请稍后重试")
+		}
+	}
+
+	// SQLite 打开干净关闭的 WAL 库时也可能在原目录创建空日志。
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	var header [20]byte
+	_, err = io.ReadFull(file, header[:])
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		err = nil
+	}
+	if err = errors.Join(err, file.Close()); err != nil {
+		return nil, err
+	}
+	if string(header[:16]) == "SQLite format 3\x00" && (header[18] == 2 || header[19] == 2) {
+		return coldSnapshot(path)
+	}
+	return beginSnapshot(path, C.SQLITE_OPEN_READONLY|C.SQLITE_OPEN_URI)
+}
+
+func coldSnapshot(path string) (*Store, error) {
 	source, e := os.Open(path)
 	if e != nil {
-		return nil, err
+		return nil, e
 	}
 	defer source.Close()
 	initial, e := source.Stat()
-	if e != nil || !initial.Mode().IsRegular() {
-		return nil, err
+	if e != nil {
+		return nil, e
+	}
+	if !initial.Mode().IsRegular() {
+		return nil, errors.New("来源数据库不是普通文件")
 	}
 	clean := func() bool {
 		for _, suffix := range []string{"-wal", "-journal"} {
@@ -221,7 +275,7 @@ func OpenSourceDB(path string) (*Store, error) {
 		return true
 	}
 	if !clean() {
-		return nil, err
+		return nil, errors.New("读取时源库已变化，请重试")
 	}
 	dir, e := os.MkdirTemp("", "memodock-snapshot-*")
 	if e != nil {
@@ -257,7 +311,7 @@ func OpenSourceDB(path string) (*Store, error) {
 	if e != nil || !os.SameFile(initial, current) || !initial.ModTime().Equal(current.ModTime()) || initial.Size() != n || current.Size() != n || !clean() {
 		return nil, errors.New("读取时源库已变化，请重试")
 	}
-	s, e = beginSnapshot(copyPath, C.SQLITE_OPEN_READWRITE)
+	s, e := beginSnapshot(copyPath, C.SQLITE_OPEN_READWRITE)
 	if e != nil {
 		return nil, e
 	}

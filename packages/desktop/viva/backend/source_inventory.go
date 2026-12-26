@@ -113,7 +113,12 @@ func (scan *sourceScan) record(path string, inputs []M) {
 	entries := sourceEntries{}
 	for _, input := range inputs {
 		id := StableID(scan.agent, strings.TrimSpace(str(input["externalId"])))
-		entries[id] = sourceEntry{state: pickText(input["sourceArchive"], "unknown")}
+		state := str(input["sourceArchive"])
+		// 索引不可用时，只有日志路径和会话号都没变才能沿用旧状态。
+		if scan.agent == "codex" && scan.archive[path] == "" {
+			state = scan.old[path][id].state
+		}
+		entries[id] = sourceEntry{state: pickText(state, "unknown")}
 	}
 	if len(entries) == 0 {
 		scan.skip(path, "empty")
@@ -129,6 +134,13 @@ func (scan *sourceScan) needsRead(path string) bool {
 // 只信任扫描根目录中实际枚举到的日志，绝不按外部索引里的任意路径打开文件。
 // 客户端可能只压缩了原文件而未更新索引，也可能只切换了标记，没有移动日志。
 func (scan *sourceScan) codexIndex(roots, files []string) (err error) {
+	defer func() {
+		if err != nil {
+			// 目录只在索引不存在时提供默认值。已存在的索引读取失败不能覆盖上次的归档判断。
+			clear(scan.archive)
+			delete(scan.next, "")
+		}
+	}()
 	scan.archive = map[string]string{}
 	byName := map[string]bool{}
 	for _, file := range files {
@@ -146,8 +158,18 @@ func (scan *sourceScan) codexIndex(roots, files []string) (err error) {
 			break
 		}
 	}
-	if dbPath == "" || !collectRegular(dbPath) {
+	if dbPath == "" {
 		return nil
+	}
+	info, err := os.Stat(dbPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("来源索引不是普通文件")
 	}
 	db, err := OpenSourceDB(dbPath)
 	if err != nil {

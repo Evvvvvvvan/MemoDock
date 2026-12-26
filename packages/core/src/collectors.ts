@@ -6,7 +6,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import zlib from 'node:zlib';
 import { MemoDockStore } from './db.js';
-import { archiveMetadata, type CollectedChat, type SourceScan } from './source-inventory.js';
+import { archiveMetadata, openSourceDatabase, type CollectedChat, type SourceScan } from './source-inventory.js';
 import { makeStableId } from './stable-id.js';
 import { workBuddyTitle, workBuddyWrapped } from './workbuddy.js';
 import {
@@ -1383,11 +1383,10 @@ export function parseCursorDb(filePath: string): UpsertConversationInput[] {
     results.push(conv);
   };
 
-  let db: DatabaseSync | null = null;
+  const stat = fs.statSync(filePath);
+  const workspaceCwd = readCursorWorkspaceCwd(filePath);
+  const { db, close } = openSourceDatabase(filePath);
   try {
-    const stat = fs.statSync(filePath);
-    const workspaceCwd = readCursorWorkspaceCwd(filePath);
-    db = new DatabaseSync(filePath, { readOnly: true });
     db.exec('PRAGMA busy_timeout = 3000;');
     db.exec('PRAGMA query_only = ON;');
     db.exec('PRAGMA trusted_schema = OFF;');
@@ -1546,7 +1545,7 @@ export function parseCursorDb(filePath: string): UpsertConversationInput[] {
     }
   } finally {
     try {
-      db?.close();
+      close();
     } catch {
       // ignore
     }
@@ -2174,7 +2173,7 @@ function parseMaybeJsonContent(raw: unknown): { content: string; thinking: strin
 }
 
 function parseHermesDb(filePath: string, sourceMtimeMs: number): CollectedChat[] {
-  const db = new DatabaseSync(filePath, { readOnly: true });
+  const { db, close } = openSourceDatabase(filePath);
   try {
     db.exec('PRAGMA busy_timeout=3000; PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; BEGIN');
     const columns = (table: string) => new Set(db.prepare('SELECT name FROM pragma_table_info(?)').all(table).map(r => r.name));
@@ -2239,7 +2238,7 @@ function parseHermesDb(filePath: string, sourceMtimeMs: number): CollectedChat[]
     }
     return result;
   } finally {
-    db.close();
+    close();
   }
 }
 
@@ -2318,10 +2317,9 @@ function readZCodeParts(
 export function parseZCodeDb(filePath: string): CollectedChat[] {
   const results: CollectedChat[] = [];
   const stat = fs.statSync(filePath);
-  let db: DatabaseSync | null = null;
+  const { db, close } = openSourceDatabase(filePath);
 
   try {
-    db = new DatabaseSync(filePath, { readOnly: true });
     db.exec('PRAGMA busy_timeout = 3000;');
     db.exec('PRAGMA query_only = ON;');
     db.exec('PRAGMA trusted_schema = OFF;');
@@ -2455,7 +2453,7 @@ export function parseZCodeDb(filePath: string): CollectedChat[] {
     }
   } finally {
     try {
-      db?.close();
+      close();
     } catch {
       // ignore
     }

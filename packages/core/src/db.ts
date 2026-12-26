@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { makeStableId } from './stable-id.js';
-import { readSourceReport, saveWorkspaces, SourceScan, SOURCE_ARCHIVE_SQL } from './source-inventory.js';
+import { openSourceDatabase, readSourceReport, saveWorkspaces, SourceScan, SOURCE_ARCHIVE_SQL } from './source-inventory.js';
 import { workBuddyPreview, workBuddyStaleTitle, workBuddyTitle, workBuddyWrapped } from './workbuddy.js';
 import { RELAY_SCHEMA } from './relay.js';
 import { buildFtsMatchQuery, extractHighlightSnippet, tokenizeForFts } from './tokenizer.js';
@@ -239,6 +239,41 @@ function mergeAgentHistory(previous: MessageRecord[], incoming: MessageInput[]):
   return merged;
 }
 
+const ARCHIVE_COLUMNS = {
+  conversations: [
+    'id',
+    'external_id',
+    'platform',
+    'title',
+    'url',
+    'model',
+    'workspace_cwd',
+    'tags_json',
+    'starred',
+    'message_count',
+    'attachment_count',
+    'preview',
+    'created_at',
+    'updated_at',
+    'synced_at',
+    'source_path',
+    'source_mtime_ms',
+  ],
+  messages: ['id', 'conversation_id', 'seq', 'external_id', 'role', 'content', 'thinking', 'created_at'],
+  attachments: [
+    'id',
+    'conversation_id',
+    'message_id',
+    'sha256',
+    'filename',
+    'mime_type',
+    'size_bytes',
+    'local_path',
+    'source_url',
+    'created_at',
+  ],
+};
+
 export class MemoDockStore {
   public readonly dataDir: string;
   public readonly dbPath: string;
@@ -362,38 +397,7 @@ export class MemoDockStore {
         existingTables.add('attachments');
       }
 
-      const convCols = [
-        'id',
-        'external_id',
-        'platform',
-        'title',
-        'url',
-        'model',
-        'workspace_cwd',
-        'tags_json',
-        'starred',
-        'message_count',
-        'attachment_count',
-        'preview',
-        'created_at',
-        'updated_at',
-        'synced_at',
-        'source_path',
-        'source_mtime_ms',
-      ];
-      const msgCols = ['id', 'conversation_id', 'seq', 'external_id', 'role', 'content', 'thinking', 'created_at'];
-      const attCols = [
-        'id',
-        'conversation_id',
-        'message_id',
-        'sha256',
-        'filename',
-        'mime_type',
-        'size_bytes',
-        'local_path',
-        'source_url',
-        'created_at',
-      ];
+      const { conversations: convCols, messages: msgCols, attachments: attCols } = ARCHIVE_COLUMNS;
 
       targetDb.exec('PRAGMA foreign_keys = OFF;');
       targetDb.exec('BEGIN');
@@ -2424,15 +2428,67 @@ export class MemoDockStore {
       throw new Error('备份文件无效或为空');
     }
 
-    let verifyDb: DatabaseSync | null = null;
+    const stagingDir = fs.mkdtempSync(path.join(this.dataDir, '.restore-'));
     try {
-      verifyDb = new DatabaseSync(realCandidate, { readOnly: true });
-      verifyDb.exec('PRAGMA query_only = ON;');
-      verifyDb.exec('PRAGMA trusted_schema = OFF;');
-      const check = verifyDb.prepare('PRAGMA quick_check(1)').get() as { quick_check?: string } | undefined;
+      const stagingPath = this.stageBackup(realCandidate, stagingDir);
+      const preRestore = this.createVacuumBackupWithPrefix('pre-restore');
+      this.db.close();
+      try {
+        // 最后一个连接关闭后 SQLite 会清理日志。仍有读者时不能拆散它正在读取的文件。
+        for (const suffix of ['-wal', '-shm', '-journal']) {
+          if (!fs.existsSync(this.dbPath + suffix)) {
+            // ignore
+            continue;
+          }
+          throw new Error('当前归档仍在使用，请稍后重试');
+        }
+        fs.renameSync(stagingPath, this.dbPath);
+        this.db = this.openConfiguredDb();
+        this.integrityStatus = 'ok';
+      } catch (err) {
+        try {
+          this.db = this.openConfiguredDb();
+        } catch {
+          // ignore secondary recovery error
+        }
+        throw err;
+      }
+      return {
+        ok: true,
+        restoredFrom: trimmed,
+        preRestoreBackup: preRestore.path,
+        stats: this.getStats(),
+      };
+    } finally {
+      try {
+        fs.rmSync(stagingDir, { recursive: true });
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+        // ignore
+      }
+    }
+  }
+
+  private stageBackup(realCandidate: string, stagingDir: string): string {
+    const stagingPath = path.join(stagingDir, 'memodock.db');
+    const source = openSourceDatabase(realCandidate);
+    try {
+      // SQLite 读取最近提交的完整视图，直接复制主文件会漏掉尚未写回的 WAL。
+      source.db.exec('PRAGMA trusted_schema = OFF;');
+      const check = source.db.prepare('PRAGMA quick_check(1)').get();
       if (check?.quick_check !== 'ok') {
         throw new Error(`备份库完整性校验失败：${check?.quick_check || 'unknown'}`);
       }
+      source.db.prepare('VACUUM INTO ?').run(stagingPath);
+    } finally {
+      source.close();
+    }
+
+    let verifyDb: DatabaseSync | null = null;
+    try {
+      verifyDb = new DatabaseSync(stagingPath, { readOnly: true });
+      verifyDb.exec('PRAGMA query_only = ON;');
+      verifyDb.exec('PRAGMA trusted_schema = OFF;');
       const tables = new Set(
         (
           verifyDb
@@ -2440,10 +2496,11 @@ export class MemoDockStore {
             .all() as { name: string }[]
         ).map((r) => r.name)
       );
-      for (const reqTable of ['conversations', 'messages', 'attachments']) {
+      for (const [reqTable, columns] of Object.entries(ARCHIVE_COLUMNS)) {
         if (!tables.has(reqTable)) {
           throw new Error(`备份库缺少必要数据表：${reqTable}`);
         }
+        verifyDb.prepare(`SELECT ${columns.join(', ')} FROM ${reqTable} LIMIT 0`).get();
       }
     } finally {
       try {
@@ -2453,54 +2510,20 @@ export class MemoDockStore {
       }
     }
 
-    const preRestore = this.createVacuumBackupWithPrefix('pre-restore');
-    const stagingPath = path.join(
-      this.dataDir,
-      `.restore-${process.pid}-${Date.now()}-${crypto.randomBytes(2).toString('hex')}.db`
-    );
-    fs.copyFileSync(realCandidate, stagingPath);
-
+    // 迁移与索引重建只在暂存库完成，失败时当前连接和搜索结果继续可用。
+    const staged = new MemoDockStore(stagingDir);
     try {
-      this.db.close();
-      for (const suffix of ['-wal', '-shm']) {
-        const sidecar = `${this.dbPath}${suffix}`;
-        if (fs.existsSync(sidecar)) {
-          try {
-            fs.unlinkSync(sidecar);
-          } catch {
-            // ignore
-          }
-        }
+      staged.db.prepare('SELECT agent,source_path,conversation_id,archive_state,reason FROM source_inventory LIMIT 0').get();
+      staged.db.prepare("SELECT conversation_id,title_tokens,body_tokens,attachment_tokens FROM search_fts WHERE search_fts MATCH 'memodock' LIMIT 0").get();
+      const report = staged.diagnose();
+      if (report.quickCheck !== 'ok' || report.integrityStatus !== 'ok') {
+        throw new Error(`备份库完整性校验失败：${report.quickCheck}`);
       }
-      fs.renameSync(stagingPath, this.dbPath);
-      this.db = this.openWithSelfHeal();
-      this.initSchema(this.db);
-      if (!this.diagnose().ftsConsistent) {
-        this.rebuildSearchIndex();
-      }
-    } catch (err) {
-      if (fs.existsSync(stagingPath)) {
-        try {
-          fs.unlinkSync(stagingPath);
-        } catch {
-          // ignore
-        }
-      }
-      try {
-        this.db = this.openWithSelfHeal();
-        this.initSchema(this.db);
-      } catch {
-        // ignore secondary recovery error
-      }
-      throw err;
+      if (!report.ftsConsistent) staged.rebuildSearchIndex();
+    } finally {
+      staged.close();
     }
-
-    return {
-      ok: true,
-      restoredFrom: trimmed,
-      preRestoreBackup: preRestore.path,
-      stats: this.getStats(),
-    };
+    return stagingPath;
   }
 
   public getStats(): StatsSummary {

@@ -1063,6 +1063,116 @@ describe('MemoDockStore Core Suite', () => {
     }
   });
 
+  it('备份恢复保留WAL中已提交的会话，原文件与恢复前副本都可复核', () => {
+    const source = new MemoDockStore(path.join(tmpRoot, 'backup-source'));
+    const target = new MemoDockStore(path.join(tmpRoot, 'backup-target'));
+    const write = (db, id) => db.upsertConversation({
+      platform: 'codex', externalId: id, title: id, messages: [{ role: 'user', content: id }],
+    });
+    try {
+      write(source, 'first');
+      const checkpoint = new DatabaseSync(source.dbPath);
+      try {
+        checkpoint.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+      } finally {
+        checkpoint.close();
+      }
+      write(source, 'newest');
+      write(target, 'existing');
+      const filename = '备份 #1%.db';
+      const files = ['', '-wal', '-shm'].map(suffix => {
+        const file = path.join(target.backupsDir, filename + suffix);
+        const bytes = fs.readFileSync(source.dbPath + suffix);
+        assert.ok(bytes.length > 0);
+        fs.writeFileSync(file, bytes);
+        return { file, bytes };
+      });
+      const result = target.restoreBackup(filename);
+      assert.equal(result.stats.totalConversations, 2);
+      assert.equal(target.search({ q: 'newest' }).items[0].title, 'newest');
+      assert.equal(target.diagnose().ok, true);
+      for (const { file, bytes } of files) assert.ok(fs.readFileSync(file).equals(bytes));
+      target.restoreBackup(path.basename(result.preRestoreBackup));
+      assert.equal(target.search({}).items[0].title, 'existing');
+      assert.equal(target.getStats().totalConversations, 1);
+      assert.ok(!fs.readdirSync(target.dataDir).some(name => name.startsWith('.restore-')));
+    } finally {
+      target.close();
+      source.close();
+    }
+  });
+
+  it('备份恢复拒绝缺字段的文件后，当前库仍可检索和追加', () => {
+    const target = new MemoDockStore(path.join(tmpRoot, 'backup-incomplete'));
+    try {
+      const backup = target.createSnapshotBackup();
+      const incoming = new DatabaseSync(backup.path);
+      try {
+        incoming.exec('ALTER TABLE conversations RENAME COLUMN preview TO old_preview');
+      } finally {
+        incoming.close();
+      }
+      const add = id => target.upsertConversation({
+        platform: 'codex', externalId: id, title: id, messages: [{ role: 'user', content: id }],
+      });
+      add('retained');
+      assert.throws(() => target.restoreBackup(path.basename(backup.path)));
+      assert.equal(target.search({ q: 'retained' }).items[0].title, 'retained');
+      const invalid = new DatabaseSync(path.join(target.backupsDir, 'invalid.db'));
+      try {
+        invalid.exec('CREATE TABLE conversations(id TEXT); CREATE TABLE messages(id TEXT); CREATE TABLE attachments(id TEXT)');
+      } finally {
+        invalid.close();
+      }
+      assert.throws(() => target.restoreBackup('invalid.db'));
+      for (const sql of [
+        'ALTER TABLE source_inventory RENAME COLUMN archive_state TO old_state',
+        'ALTER TABLE source_inventory RENAME COLUMN source_path TO old_path',
+        'ALTER TABLE search_fts RENAME TO old_fts; CREATE TABLE search_fts(conversation_id TEXT); INSERT INTO search_fts SELECT id FROM conversations',
+      ]) {
+        const copy = target.createSnapshotBackup();
+        const broken = new DatabaseSync(copy.path);
+        try {
+          broken.exec(sql);
+        } finally {
+          broken.close();
+        }
+        assert.throws(() => target.restoreBackup(path.basename(copy.path)));
+        assert.equal(target.search({ q: 'retained' }).total, 1);
+      }
+      add('later');
+      assert.equal(target.getStats().totalConversations, 2);
+      assert.equal(target.diagnose().ok, true);
+      assert.ok(!target.listBackups().some(entry => entry.kind === 'pre-restore'));
+      assert.ok(!fs.readdirSync(target.dataDir).some(name => name.startsWith('.restore-')));
+    } finally {
+      target.close();
+    }
+  });
+
+  it('备份恢复遇到其他连接占用时保留原库，释放后可重试', () => {
+    const target = new MemoDockStore(path.join(tmpRoot, 'backup-reader'));
+    try {
+      const backup = path.basename(target.createSnapshotBackup().path);
+      target.upsertConversation({
+        platform: 'codex', externalId: 'later', title: 'later', messages: [{ role: 'user', content: 'later' }],
+      });
+      const reader = new MemoDockStore(target.dataDir, { readOnlySnapshot: true });
+      try {
+        assert.equal(reader.search({}).total, 1);
+        assert.throws(() => target.restoreBackup(backup));
+        assert.equal(reader.search({}).total, 1);
+        assert.equal(target.search({}).total, 1);
+      } finally {
+        reader.close();
+      }
+      assert.equal(target.restoreBackup(backup).stats.totalConversations, 0);
+      assert.equal(target.diagnose().ok, true);
+    } finally {
+      target.close();
+    }
+  });
+
   it('prevents SQLITE_BUSY from triggering false self-heal, completes backup/restore round-trip, and salvages rows from partially corrupted DB', () => {
     // 1. Hot snapshot backup, listBackups, and full restoreBackup closed loop
     const beforeCount = store.getStats().totalConversations;

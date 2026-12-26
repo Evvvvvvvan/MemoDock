@@ -1,6 +1,7 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { makeStableId } from './stable-id.js';
 import type { LocalAgentId, SourceArchive, SourceReport, UpsertConversationInput } from './types.js';
@@ -11,6 +12,64 @@ type Entry = { id: string; state: SourceArchive; reason: string };
 export const SOURCE_ARCHIVE_SQL = `COALESCE((SELECT MIN(i.archive_state) FROM source_inventory i
   WHERE i.agent=c.platform AND i.conversation_id=c.id AND i.reason='' AND i.archive_state IN ('active','archived')
   HAVING MIN(i.archive_state)=MAX(i.archive_state)),'unknown')`;
+
+// 以只读方式打开数据库仍可能生成空日志或修改共享索引。只有冷关闭的 WAL 库需要私有副本。
+export function openSourceDatabase(file: string) {
+  const original = fs.realpathSync(file);
+  const wal = fs.lstatSync(original + '-wal', { throwIfNoEntry: false });
+  if (wal && !wal.isFile()) throw new Error('来源日志不是普通文件');
+  const index = wal && fs.lstatSync(original + '-shm', { throwIfNoEntry: false });
+  let cold = false;
+  if (!index?.isFile() || !index.size) {
+    if (wal?.size) throw new Error('来源有未写回的日志，无法读取共享索引，请稍后重试');
+    const header = Buffer.alloc(20);
+    const fd = fs.openSync(original, 'r');
+    try {
+      fs.readSync(fd, header);
+    } finally {
+      fs.closeSync(fd);
+    }
+    cold = header.toString('latin1', 0, 16) === 'SQLite format 3\0' && (header[18] === 2 || header[19] === 2);
+  }
+
+  let temporary: string | undefined;
+  const cleanup = () => {
+    if (temporary) fs.rmSync(temporary, { recursive: true, force: true });
+  };
+  try {
+    let target = original;
+    if (cold) {
+      const clean = () => ['-wal', '-journal'].every(suffix => {
+        const info = fs.lstatSync(original + suffix, { throwIfNoEntry: false });
+        return !info || (info.isFile() && !info.size);
+      });
+      const before = fs.statSync(original, { bigint: true });
+      if (!clean()) throw new Error('读取时源库已变化，请重试');
+      temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'memodock-snapshot-'));
+      target = path.join(temporary, 'snapshot.db');
+      fs.copyFileSync(original, target, fs.constants.COPYFILE_FICLONE);
+      const after = fs.statSync(original, { bigint: true });
+      if (before.dev !== after.dev || before.ino !== after.ino || before.size !== after.size
+          || before.mtimeNs !== after.mtimeNs || !clean()) {
+        throw new Error('读取时源库已变化，请重试');
+      }
+    }
+    const db = new DatabaseSync(pathToFileURL(target).href + (cold ? '?immutable=1' : '?readonly_shm=1'), { readOnly: true });
+    return {
+      db,
+      close() {
+        try {
+          db.close();
+        } finally {
+          cleanup();
+        }
+      },
+    };
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
+}
 
 export function archiveMetadata(row: Record<string, unknown> | null): SourceArchive {
   if (!row) return 'unknown';
@@ -127,7 +186,10 @@ export class SourceScan {
           this.workspaces.set(key, [...input.workspaceFolders].sort());
         }
       }
-      entries.set(id, { id, state: input.sourceArchive ?? 'unknown', reason: '' });
+      const state = this.agent === 'codex' && !this.states.has(file)
+        ? this.previous.get(file)?.find(row => row.id === id)?.state
+        : input.sourceArchive;
+      entries.set(id, { id, state: state ?? 'unknown', reason: '' });
     }
     this.current.set(file, [...entries.values()]);
   }
@@ -143,8 +205,21 @@ export class SourceScan {
     }
     if (!roots.length || !['sessions', 'archived_sessions'].includes(path.basename(roots[0]))) return;
     const index = path.join(path.dirname(roots[0]), 'state_5.sqlite');
-    if (!fs.statSync(index, { throwIfNoEntry: false })?.isFile()) return;
-    const db = new DatabaseSync(index, { readOnly: true });
+    try {
+      this.readCodexIndex(index, names);
+    } catch (err) {
+      // 目录默认值和读到一半的结果都不应覆盖旧状态，交给同一路径下的原会话核对。
+      this.states.clear();
+      this.current.delete('');
+      throw err;
+    }
+  }
+
+  private readCodexIndex(index: string, names: Set<string>): void {
+    const info = fs.statSync(index, { throwIfNoEntry: false });
+    if (!info) return;
+    if (!info.isFile()) throw new Error('来源索引不是普通文件');
+    const { db, close } = openSourceDatabase(index);
     try {
       db.exec('PRAGMA busy_timeout=3000; PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; BEGIN');
       const cols = new Set(db.prepare("SELECT name FROM pragma_table_info('threads')").all().map(row => row.name));
@@ -162,7 +237,7 @@ export class SourceScan {
       }
       if (missing.length) this.current.set('', missing);
     } finally {
-      db.close();
+      close();
     }
   }
 
@@ -172,7 +247,7 @@ export class SourceScan {
       const dir = path.dirname(root);
       const index = path.join(dir, 'conversation_summaries.db');
       if (!fs.existsSync(index)) continue;
-      const db = new DatabaseSync(index, { readOnly: true });
+      const { db, close } = openSourceDatabase(index);
       try {
         db.exec('PRAGMA busy_timeout=3000; PRAGMA query_only=ON; PRAGMA trusted_schema=OFF');
         const query = db.prepare('SELECT conversation_id,workspace_uris FROM conversation_summaries WHERE app_data_dir=?');
@@ -202,7 +277,7 @@ export class SourceScan {
           }
         }
       } finally {
-        db.close();
+        close();
       }
     }
   }

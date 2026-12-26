@@ -196,22 +196,42 @@ function insertIntoContentEditable(el: HTMLElement, text: string): boolean {
   const existing = (el.textContent || '').replace(/\u200b/g, '').trim();
   const toInsert = existing.length > 0 ? `\n\n${text}` : text;
   const before = editorText(el);
-  const inserted = () => editorText(el) !== before && editorText(el).replace(/\r\n?/g, '\n').trimEnd().endsWith(text.replace(/\r\n?/g, '\n').trimEnd());
+  const original = Array.from(el.childNodes, node => node.cloneNode(true));
+  const normalize = (value: string) => value.replace(/\r\n?/g, '\n').replace(/\u200b/g, '').trimEnd();
+  const prefix = normalize(before);
+  const draft = normalize(text).trimStart();
+  const changed = () => !el.isConnected || editorText(el) !== before;
+  const inserted = () => {
+    if (!el.isConnected) return false;
+    const current = normalize(editorText(el));
+    if (current === prefix) return false;
+    const retained = current.startsWith(prefix);
+    const appended = current.slice(prefix.length).trimStart();
+    if (retained && appended === draft) return true;
+
+    // 只处理能明确归因于本次插入的截断或覆盖，保留编辑器自行恢复的其他草稿。
+    if (current.trimStart() === draft || (retained && appended && draft.startsWith(appended))) {
+      el.replaceChildren(...original);
+      moveCaretToEnd(el);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    return false;
+  };
 
   // Strategy 1: execCommand('insertText') — native integration with ProseMirror / Quill / ChatGPT
   try {
     const ok = document.execCommand('insertText', false, toInsert);
-    if (ok && inserted()) {
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      return true;
+    if (ok && changed()) {
+      if (el.isConnected) el.dispatchEvent(new Event('input', { bubbles: true }));
+      return inserted();
     }
   } catch {
     // try next strategy
   }
 
-  if (editorText(el) !== before) return inserted();
+  if (changed()) return inserted();
 
-  if (pasteText(el, toInsert) || editorText(el) !== before) return inserted();
+  if (pasteText(el, toInsert) || changed()) return inserted();
 
   // Strategy 3: structured paragraph DOM insertion + InputEvent
   try {

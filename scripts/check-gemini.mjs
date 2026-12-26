@@ -57,6 +57,31 @@ async function checkDrafts(gemini, content, channel) {
   input.addEventListener('input', () => { input.value = input.value.slice(0, 36); }, { once: true });
   if (insert() || input.value !== 'original') return 'truncated';
   if (!insert() || input.value !== 'original\n\n' + draft) return 'append';
+  input.remove();
+
+  // 富文本编辑器可能在输入事件中裁剪正文、覆盖原草稿或重建整个输入框。
+  const rich = document.createElement('div');
+  rich.contentEditable = 'true';
+  rich.style.cssText = 'height:80px;width:480px;white-space:pre-wrap';
+  const before = '<p>My <strong>original</strong> note</p>';
+  document.body.append(rich);
+  for (const action of ['trim', 'replace', 'restore', 'normal', 'detach']) {
+    rich.innerHTML = before;
+    const filter = () => {
+      if (action === 'trim' && rich.innerText.length > 32) rich.textContent = rich.innerText.slice(0, 32);
+      if (action === 'replace' && rich.textContent !== 'My original note') rich.textContent = draft;
+      if (action === 'restore') rich.textContent = 'Another draft';
+      if (action === 'detach' && rich.textContent.includes(draft)) rich.remove();
+    };
+    rich.addEventListener('input', filter);
+    const ok = insert();
+    rich.removeEventListener('input', filter);
+    if (ok !== (action === 'normal')) return 'rich-' + action;
+    if (['trim', 'replace'].includes(action) && rich.innerHTML !== before) return 'lost-draft';
+    if (action === 'normal' && (!rich.querySelector('strong') || !rich.innerText.includes(draft))) return 'format';
+    if (action === 'restore' && rich.textContent !== 'Another draft') return 'overwritten';
+  }
+  rich.remove();
   return 'verified';
 }
 

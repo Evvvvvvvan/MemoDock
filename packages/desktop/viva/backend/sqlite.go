@@ -71,6 +71,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 )
 
@@ -79,6 +80,7 @@ type sqliteConn struct {
 	db        *C.sqlite3
 	integrity string
 	temporary string
+	source    *sourceAccess
 }
 
 // 一个连接同一时刻只归一个操作使用，事务中的方法共享已持锁的连接。
@@ -120,13 +122,78 @@ func openSQLite(dir, path string, readonly bool) (*Store, error) {
 	return openSQLFlags(dir, path, flags)
 }
 
+const sqliteBusyMillis = 8000
+
+type sourceAccess struct {
+	file   os.FileInfo
+	write  bool
+	closed chan struct{}
+}
+
+var sourceAccessMu sync.Mutex
+var sourceFiles = make(map[*sourceAccess]struct{})
+
+func (a *sourceAccess) release() {
+	sourceAccessMu.Lock()
+	delete(sourceFiles, a)
+	close(a.closed)
+	sourceAccessMu.Unlock()
+}
+
+// 同一进程内的 SQLite 连接会共用文件的首个 WAL 映射。外部库只读扫描和会话导入
+// 不能共用这份映射，按文件身份排队，其他文件和并行读取仍可继续。
+func openClientDatabase(path string, info os.FileInfo, write bool) (*Store, error) {
+	access := &sourceAccess{file: info, write: write, closed: make(chan struct{})}
+	var wait []<-chan struct{}
+	sourceAccessMu.Lock()
+	for current := range sourceFiles {
+		if (write || current.write) && os.SameFile(info, current.file) {
+			wait = append(wait, current.closed)
+		}
+	}
+	sourceFiles[access] = struct{}{}
+	sourceAccessMu.Unlock()
+	if len(wait) > 0 {
+		timeout := time.After(sqliteBusyMillis * time.Millisecond)
+		for _, closed := range wait {
+			select {
+			case <-closed:
+			case <-timeout:
+				access.release()
+				return nil, &sqliteError{int(C.SQLITE_BUSY), "会话库正在使用，请稍后重试"}
+			}
+		}
+		// 等待期间客户端可能替换了数据库，写入前必须保持原来的文件身份。
+		if now, err := os.Lstat(path); err != nil || !os.SameFile(info, now) {
+			access.release()
+			if err != nil {
+				return nil, err
+			}
+			return nil, errors.New("会话库已变化，请重试")
+		}
+	}
+	var db *Store
+	var err error
+	if write {
+		db, err = openSQLFlags(filepath.Dir(path), path, C.SQLITE_OPEN_READWRITE)
+	} else {
+		db, err = openSourceSnapshot(path)
+	}
+	if err != nil || db.conn.temporary != "" {
+		access.release()
+	} else {
+		db.conn.source = access
+	}
+	return db, err
+}
+
 // 只允许向已存在的客户端会话库追加，不能在错误路径建空库或执行本应用的迁移。
 func sessionDatabase(path string) (*Store, error) {
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, errSessionLayout
 	}
-	db, err := openSQLFlags(filepath.Dir(path), path, C.SQLITE_OPEN_READWRITE)
+	db, err := openClientDatabase(path, info, true)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +229,7 @@ func openSQLFlags(dir, path string, flags C.int) (*Store, error) {
 	rc := C.sqlite3_open_v2(name, &handle, flags, nil)
 	s.conn.db = handle
 	if rc == C.SQLITE_OK {
-		rc = C.sqlite3_busy_timeout(handle, 8000)
+		rc = C.sqlite3_busy_timeout(handle, sqliteBusyMillis)
 	}
 	if err := s.sqlError(rc); err != nil {
 		return nil, errors.Join(err, s.Close())
@@ -210,6 +277,14 @@ func OpenSourceDB(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	return openClientDatabase(path, info, false)
+}
+
+func openSourceSnapshot(path string) (*Store, error) {
 	wal, err := os.Lstat(path + "-wal")
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
@@ -338,6 +413,10 @@ func (s *Store) Close() error {
 		return err
 	}
 	c.db = nil
+	if c.source != nil {
+		c.source.release()
+		c.source = nil
+	}
 	if c.temporary != "" {
 		return os.RemoveAll(c.temporary)
 	}

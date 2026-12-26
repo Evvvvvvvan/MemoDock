@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func testCodexIndexUnavailable(t *testing.T) {
@@ -204,7 +205,76 @@ func testLinkedSourceWAL(t *testing.T) {
 	}
 }
 
+func testSourceImportOverlap(t *testing.T) {
+	s, opts, home := nativeFixture(t)
+	opts["target"] = "hermes"
+	path := hermesDatabase(home)
+	hermesFixture(t, path)
+	alias := filepath.Join(filepath.Dir(path), "alias.db")
+	if err := os.Symlink(filepath.Base(path), alias); err != nil {
+		t.Fatal(err)
+	}
+	afterClose := func(held *Store, run func() error) {
+		t.Helper()
+		done := make(chan error, 1)
+		go func() { done <- run() }()
+		select {
+		case err := <-done:
+			t.Fatal("同库读写在另一连接关闭前提前结束", err)
+		case <-time.After(50 * time.Millisecond):
+		}
+		if err := held.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	reader, err := OpenSourceDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	parallel, err := OpenSourceDB(alias)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = parallel.Close(); err != nil {
+		t.Fatal(err)
+	}
+	afterClose(reader, func() error {
+		entry, err := s.importSession(t.Context(), opts)
+		if err == nil && integer(entry["count"]) != 5 {
+			return fmt.Errorf("导入条数错误 %v", entry["count"])
+		}
+		return err
+	})
+
+	writer, err := sessionDatabase(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	if err = writer.Exec("UPDATE sessions SET archived=1"); err != nil {
+		t.Fatal(err)
+	}
+	// 提交后写连接仍持有可写映射，经别名读取也必须等它释放。
+	afterClose(writer, func() error {
+		view, err := OpenSourceDB(alias)
+		if err != nil {
+			return err
+		}
+		defer view.Close()
+		row, err := view.One("SELECT archived FROM sessions")
+		if err == nil && integer(row["archived"]) != 1 {
+			return fmt.Errorf("未读到已提交的归档状态")
+		}
+		return err
+	})
+}
+
 func TestSourceArchive(t *testing.T) {
+	t.Run("ImportOverlap", testSourceImportOverlap)
 	t.Run("LinkedWAL", testLinkedSourceWAL)
 	t.Run("ExternalWAL", testSourceSidecars)
 	t.Run("UnavailableIndex", testCodexIndexUnavailable)

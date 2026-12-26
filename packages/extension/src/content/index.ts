@@ -135,10 +135,10 @@ class MemoDockContentSync {
 
     // Check if explicit/current conversation ID changed on SPA route switch
     const nextConvId = this.safeGetConversationId();
-    if (nextConvId !== this.lastConvId) {
+    if (adapterChanged || nextConvId !== this.lastConvId) {
       this.lastConvId = nextConvId;
       this.lastContentHash = '';
-      if (this.adapter.platform === 'gemini') this.lastTitle = '';
+      this.lastTitle = '';
       this.lastSyncState = this.isCurrentPlatformPaused() ? 'paused' : 'idle';
       this.lastMessageCount = 0;
       this.lastSyncedAt = undefined;
@@ -354,17 +354,18 @@ class MemoDockContentSync {
     firstUserFingerprint: string;
   } | null> {
     if (!this.adapter) return null;
-    const geminiPath = this.adapter.platform === 'gemini' ? window.location.pathname : '';
-    const messages = await this.adapter.extractMessages(document);
+    const adapter = this.adapter;
+    const href = window.location.href;
+    const urlObj = new URL(href);
+    const explicitId = adapter.getExplicitConversationId(urlObj, document);
+    const messages = await adapter.extractMessages(document);
     // 提取附件期间可能已经切换会话，避免把上一页的正文和新标题一起保存。
-    if (geminiPath && window.location.pathname !== geminiPath) {
-      if (this.isAutoSyncActive()) this.scheduleSync(DEBOUNCE_QUIET_MS);
+    if (this.adapter !== adapter || window.location.href !== href || this.safeGetExplicitConversationId() !== explicitId) {
+      if (this.adapter && this.isAutoSyncActive()) this.scheduleSync(DEBOUNCE_QUIET_MS);
       return null;
     }
     if (!messages || messages.length === 0) return null;
 
-    const urlObj = new URL(window.location.href);
-    const explicitId = this.adapter.getExplicitConversationId(urlObj, document);
     const hasExplicitId = Boolean(explicitId);
     const firstUserFingerprint = computeFirstUserFingerprint(messages);
 
@@ -508,8 +509,17 @@ class MemoDockContentSync {
         payload,
       } as BackgroundRequest)) as SyncResponse | undefined;
 
-      if (payload.platform === 'gemini' && this.lastConvId !== payload.externalId) {
-        if (this.isAutoSyncActive()) this.scheduleSync(DEBOUNCE_QUIET_MS);
+      // 临时编号的成功记录仍用于正式编号迁移，但旧请求的结果不能改写新会话的状态。
+      if (resp?.ok && !hasExplicitId && this.adapter?.platform === payload.platform) {
+        this.lastFallbackSync = {
+          platform: payload.platform,
+          externalId: payload.externalId,
+          firstUserFingerprint,
+          syncedAtMs: Date.now(),
+        };
+      }
+      if (this.adapter?.platform !== payload.platform || this.lastConvId !== payload.externalId || window.location.href !== payload.url) {
+        if (this.adapter && this.isAutoSyncActive()) this.scheduleSync(DEBOUNCE_QUIET_MS);
         return;
       }
 
@@ -519,17 +529,10 @@ class MemoDockContentSync {
         this.lastPendingCount = resp.pendingCount || 0;
         this.lastSyncState = resp.status === 'synced' ? 'synced' : 'cached';
 
-        if (!hasExplicitId) {
-          this.lastFallbackSync = {
-            platform: payload.platform,
-            externalId: payload.externalId,
-            firstUserFingerprint,
-            syncedAtMs: Date.now(),
-          };
-        } else if (
+        if (hasExplicitId && (
           payload.previousExternalId ||
           (this.lastFallbackSync && this.lastFallbackSync.firstUserFingerprint !== firstUserFingerprint)
-        ) {
+        )) {
           this.lastFallbackSync = null;
         }
 

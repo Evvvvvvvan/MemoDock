@@ -33,6 +33,47 @@ func projectView(t *testing.T, r *Memory, dir, cursor string) ProjectContext {
 	return v
 }
 
+func TestProjectEvidenceAfterRedaction(t *testing.T) {
+	s := newStoreFixture(t)
+	mem := NewMemory(s)
+	dir := t.TempDir()
+	body := []M{
+		{"role": "user", "content": "Atlas 旧方案", "createdAt": "2026-01-01T00:00:00Z"},
+		{"role": "assistant", "content": "Atlas 新方案 RÉSUMÉ", "createdAt": "2026-01-02T00:00:00Z"},
+		{"role": "user", "content": "Atlas password=private"},
+		{"role": "user", "content": "公开摘要", "thinking": "Atlas"},
+	}
+	for range 26 {
+		body = append(body, M{"role": "assistant", "content": "```text\nAtlas\n```"})
+	}
+	id := projectDialog(t, s, dir, "main", body...)
+	projectDialog(t, s, t.TempDir(), "other", M{"role": "user", "content": "Atlas RÉSUMÉ 外部项目"})
+	for _, tc := range []struct {
+		q     string
+		limit int
+		want  []int
+	}{
+		{"atlas", 1, []int{1}},
+		{"Atlas", 5, []int{1, 0}},
+		{"résumé", 5, []int{1}},
+	} {
+		got, err := mem.projectTool(t.Context(), dir, "search_project_evidence", M{"query": tc.q, "limit": float64(tc.limit)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := maps(obj(got)["items"])
+		if len(rows) != len(tc.want) {
+			t.Errorf("%s limit=%d 得到 %v", tc.q, tc.limit, rows)
+			continue
+		}
+		for i, seq := range tc.want {
+			if rows[i]["conversationId"] != id || integer(rows[i]["seq"]) != seq || rows[i]["excerpt"] != body[seq]["content"] {
+				t.Errorf("%s 第%d条来源或原文不符 %v", tc.q, i, rows[i])
+			}
+		}
+	}
+}
+
 func TestProjectContext(t *testing.T) {
 	s := newStoreFixture(t)
 	r := NewMemory(s)
@@ -306,6 +347,45 @@ func TestProjectPermission(t *testing.T) {
 		t.Fatal(err)
 	}
 	call(ProjectMCPPath, next, "tools/list", nil, 401)
+}
+
+func TestProjectConfirmedFiltersBeforeLimit(t *testing.T) {
+	s := newStoreFixture(t)
+	mem := NewMemory(s)
+	dir := t.TempDir()
+	projectDialog(t, s, dir, "notes", M{"role": "user", "content": "项目采用离线模式"}, M{"role": "user", "content": "备注"}, M{"role": "user", "content": "本地链接"})
+	board, err := mem.Relay(t.Context(), M{"type": "read", "project": dir}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const summary = "项目采用离线模式"
+	for _, entry := range maps(board["entries"]) {
+		seq := integer(entry["seq"])
+		kind := []string{"fact", "note", "fact"}[seq]
+		value := []string{summary, summary, "本地路径 /tmp/sample/files"}[seq]
+		_, err = mem.Relay(t.Context(), M{"type": "mark", "project": dir, "ref": entry, "kind": kind, "summary": value}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 同文备注和不能外发的记录都比事实新。
+	if err := s.Exec("UPDATE relay_marks SET changed_at='2000-01-01' WHERE kind='fact' AND summary=?", summary); err != nil {
+		t.Fatal(err)
+	}
+	for _, limit := range []float64{1, 5} {
+		result, err := mem.projectTool(t.Context(), dir, "read_project_memory", M{"limit": limit})
+		rows := maps(obj(result)["memories"])
+		if err != nil || len(rows) != 1 || rows[0]["kind"] != "fact" || rows[0]["summary"] != summary {
+			t.Errorf("limit=%v 有效事实不应被同文备注挤掉 %v %v", limit, rows, err)
+		}
+	}
+	if items := projectView(t, mem, dir, "").Items; len(items) != 1 || items[0].Summary != summary || items[0].Level != "confirmed" {
+		t.Fatal("开场遗漏已确认事实")
+	}
+	export, err := mem.ExportContext(t.Context(), dir)
+	if err != nil || len(export.Items) != 1 || export.Items[0].Summary != summary || export.Items[0].Kind != "fact" {
+		t.Fatal("导出应只包含已确认的事实", err)
+	}
 }
 
 func TestProjectProgress(t *testing.T) {

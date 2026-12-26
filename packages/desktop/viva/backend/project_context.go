@@ -133,16 +133,13 @@ func (r *Memory) projectContext(ctx context.Context, project, cursor string, des
 			}
 		}
 		// 使用同一读事务校验项目、原文版本与已被替代的标记。
-		active, err := scope.confirmed(ctx, tx, "", len(scope.marks)+1, nil)
+		active, err := scope.confirmed(ctx, tx, "", len(scope.marks)+1, nil, true)
 		if err != nil {
 			return err
 		}
 		var all []ContextItem
 		for _, m := range active {
 			text := str(m["summary"])
-			if blockedText(text) || str(m["kind"]) == "note" {
-				continue
-			}
 			cid, seq := str(m["conversationId"]), integer(m["seq"])
 			row, e := tx.One(memoryOriginal+"WHERE c.id=? AND m.seq=?", cid, seq)
 			if e != nil {

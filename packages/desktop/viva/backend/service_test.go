@@ -82,6 +82,29 @@ func TestNativeSecurityAndPairing(t *testing.T) {
 	call("GET", "/api/stats", auth, nil, 200)
 	call("POST", "/mcp", cli, M{}, 401)
 }
+func TestContinuePromptSelection(t *testing.T) {
+	s := newService(t.Context(), newStoreFixture(t), "/app/MemoDock")
+	id := projectDialog(t, s.Store, t.TempDir(), "draft", M{"role": "user", "content": "第一段"}, M{"role": "assistant", "content": "第二段"})
+	for _, tc := range []struct {
+		query         string
+		first, second bool
+	}{
+		{"", true, true}, {"?seqs=", false, false}, {"?seqs=bad,-1", false, false}, {"?seqs=1,", false, true},
+	} {
+		r := httptest.NewRequest("GET", "http://127.0.0.1:43127/api/conversations/"+id+"/continue-prompt"+tc.query, nil)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		var out M
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+			t.Fatal("读取续聊稿失败", w.Code)
+		}
+		prompt := str(out["prompt"])
+		if strings.Contains(prompt, "第一段") != tc.first || strings.Contains(prompt, "第二段") != tc.second {
+			t.Errorf("续聊范围超出选择 %q", tc.query)
+		}
+	}
+}
+
 func TestDocumentReaderAndStartup(t *testing.T) {
 	dir := t.TempDir()
 	if firstPage(dir, 32) != nil {

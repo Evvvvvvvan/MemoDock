@@ -13,6 +13,45 @@ import (
 	"testing"
 )
 
+func TestCleanupDuringZipImport(t *testing.T) {
+	s := newStoreFixture(t)
+	var data bytes.Buffer
+	w := zip.NewWriter(&data)
+	for path, value := range map[string]string{"backup.json": "{}", "attachments/demo.txt": "sample"} {
+		entry, err := w.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(entry, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	assets, _, err := importZip(bytes.NewReader(data.Bytes()), int64(data.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assets.dir, assets.ctx = s.Dir, t.Context()
+	file, err := assets.importAsset(assets.exact["attachments/demo.txt"], "demo.txt", "text/plain", "", hash("sample"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	id := projectDialog(t, s, t.TempDir(), "archive", M{"role": "user", "content": "附件", "attachments": []M{file}})
+	row, err := s.Conversation(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := str(maps(maps(row["messages"])[0]["attachments"])[0]["localPath"])
+	if got, err := os.ReadFile(name); err != nil || string(got) != "sample" {
+		t.Fatal("清理未登记原件导致导入后附件不可读", err)
+	}
+}
+
 func TestImportZipRoundTrip(t *testing.T) {
 	s := newStoreFixture(t)
 	var ids []string
@@ -75,6 +114,17 @@ func TestImportZipRoundTrip(t *testing.T) {
 		}
 		if e = target.ExportZIP(context.Background(), nil, &bytes.Buffer{}); e == nil {
 			t.Fatal("未报告损坏附件")
+		}
+		summary, e := target.Import("archive.zip", "auto", archive.Bytes())
+		if e != nil || summary["updated"] != want || len(texts(summary["errors"])) != 0 {
+			t.Fatal("无法从有效备份恢复", e, summary)
+		}
+		file, e = os.ReadFile(str(files[0]["localPath"]))
+		if e != nil || string(file) != "中文附件" {
+			t.Fatal("重新导入后仍复用了损坏的原件", e)
+		}
+		if e = target.ExportZIP(t.Context(), nil, &bytes.Buffer{}); e != nil {
+			t.Fatal("恢复后无法再次导出", e)
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())

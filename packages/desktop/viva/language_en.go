@@ -58,6 +58,7 @@ var englishText = map[string]string{
 	"JSON 解析失败": "Could not read JSON",
 	"单个附件超过 200 MiB": "An attachment exceeds 200 MiB",
 	"附件内容与归档摘要不一致": "Attachment checksum mismatch",
+	"归档缺少附件": "Missing attachment",
 	"ZIP 压缩包内未找到可识别的 JSON 数据文件": "No supported JSON file in the ZIP",
 	"ZIP 内对话 JSON 解压后合计超过 4 GiB，请分包导入": "Chat JSON exceeds 4 GiB uncompressed. Split the ZIP before importing",
 	"对话分片必须是 JSON 数组": "Each conversation part must contain a JSON array",

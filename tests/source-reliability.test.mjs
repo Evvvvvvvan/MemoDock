@@ -100,6 +100,14 @@ it('反重力按全部工作区归属，索引单独变化和旧缓存也能识�
   update([other, project]);
   sync('', [project, other]);
   sync('', [project, other]);
+  for (const invalid of ['null', '{}', JSON.stringify([pathToFileURL(other).href, 'https://example.invalid/project'])]) {
+    update([project]);
+    sync(project, []);
+    index.prepare('UPDATE conversation_summaries SET workspace_uris=?').run(invalid);
+    sync('', []);
+  }
+  update([other]);
+  sync(other, []);
 });
 
 it('只从系统工作区元数据补齐旧归档，保留既有标题和手动归属', (t) => {

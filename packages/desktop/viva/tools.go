@@ -403,6 +403,12 @@ func importProblem(msg string) string {
 	if !useEnglish.Load() {
 		return msg
 	}
+	// 标题、文件名中的标点和模板用词需要原样保留。
+	for _, label := range []string{"归档缺少附件", "附件内容与归档摘要不一致"} {
+		if title, file, ok := strings.Cut(msg, ": "+label); ok && file != "" {
+			return title + ": " + tr(label) + " · " + strings.TrimPrefix(strings.TrimPrefix(file, "："), " ")
+		}
+	}
 	for _, label := range []string{
 		"ZIP 解压失败", "JSON 解析失败", "单个附件超过 200 MiB", "附件内容与归档摘要不一致",
 		"ZIP 压缩包内未找到可识别的 JSON 数据文件", "ZIP 内对话 JSON 解压后合计超过 4 GiB，请分包导入",

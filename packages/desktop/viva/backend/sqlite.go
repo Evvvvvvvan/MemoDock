@@ -469,7 +469,16 @@ func (s *Store) Changes(sql string, args ...any) (int, error) {
 
 func (s *Store) rows(sql string, args []any, first bool) ([]M, error) {
 	rows := []M{}
-	err := s.withConn(func(tx *Store) error {
+	err := s.eachRow(sql, args, func(row M) (bool, error) {
+		rows = append(rows, row)
+		return first, nil
+	})
+	return rows, err
+}
+
+// 逐条消费结果，调用方在收集到足够的有效记录后可提前停止。
+func (s *Store) eachRow(sql string, args []any, visit func(M) (stop bool, err error)) error {
+	return s.withConn(func(tx *Store) error {
 		st, err := tx.prepare(sql, args)
 		if err != nil {
 			return err
@@ -505,13 +514,11 @@ func (s *Store) rows(sql string, args []any, first bool) ([]M, error) {
 					row[name] = nil
 				}
 			}
-			rows = append(rows, row)
-			if first {
-				return nil
+			if stop, err := visit(row); stop || err != nil {
+				return err
 			}
 		}
 	})
-	return rows, err
 }
 
 func (s *Store) Query(sql string, args ...any) ([]M, error) { return s.rows(sql, args, false) }

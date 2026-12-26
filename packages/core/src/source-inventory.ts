@@ -182,7 +182,10 @@ export class SourceScan {
           const key = path.join(root, id);
           try {
             const uris = JSON.parse(String(row.workspace_uris));
-            if (!Array.isArray(uris)) continue;
+            if (!Array.isArray(uris)) {
+              this.workspaces.set(key, []);
+              continue;
+            }
             const folders = new Set<string>();
             for (const raw of uris) {
               const uri = new URL(raw);

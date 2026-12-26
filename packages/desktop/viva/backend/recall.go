@@ -180,13 +180,10 @@ func recallCandidates(ctx context.Context, tx *Store, opts M, queries []string, 
 	}
 	scores := map[string]float64{}
 	find := func(term string, n int, weight float64) error {
-		match := BuildFtsMatchQuery(term)
-		if match == "" {
-			return nil
-		}
-		params := append([]any{match}, args...)
-		rows, err := tx.Query(`SELECT c.id,bm25(search_fts,0.0,10.0,2.0,4.0) AS rank FROM search_fts f
-   JOIN conversations c ON c.id=f.conversation_id WHERE search_fts MATCH ?`+where+" ORDER BY rank,c.updated_at DESC,c.id LIMIT ?", append(params, n)...)
+		search := archiveQuery{from: "conversations c"}
+		rank := search.search(term)
+		params := append(search.args, args...)
+		rows, err := tx.Query("SELECT c.id"+search.clause()+where+" ORDER BY "+rank+"c.updated_at DESC,c.id LIMIT ?", append(params, n)...)
 		if err != nil {
 			return err
 		}
@@ -207,7 +204,8 @@ func recallCandidates(ctx context.Context, tx *Store, opts M, queries []string, 
 		if err := find(q, limit, weight); err != nil {
 			return nil, err
 		}
-		if parts := strings.Fields(q); len(scores) < 15 && len(parts) > 1 {
+		_, literals := splitSearch(q)
+		if parts := strings.Fields(q); len(scores) < 15 && len(parts) > 1 && len(literals) == 0 {
 			for _, part := range parts[:min(6, len(parts))] {
 				if err := find(part, 25, .45*weight); err != nil {
 					return nil, err
@@ -224,8 +222,21 @@ type recallTerms struct {
 	length int
 }
 
-func recallFreq(text string) recallTerms {
+func recallQueryTerms(q string) []string {
+	words, literals := splitSearch(indexLower(q))
+	return memoryUnique(append(strings.Fields(TokenizeForFts(words)), literals...))
+}
+
+func recallFreq(text string, literals []string) recallTerms {
 	tokens := strings.Fields(TokenizeForFts(text))
+	if len(literals) > 0 {
+		lower := indexLower(text)
+		for _, term := range literals {
+			if strings.Contains(lower, term) {
+				tokens = append(tokens, term)
+			}
+		}
+	}
 	freq := map[string]int{}
 	for _, t := range tokens {
 		freq[t]++
@@ -250,7 +261,7 @@ type recallRegion struct {
 	score float64
 }
 
-func buildRecall(conv M, thinking bool, names []string) *recallConversation {
+func buildRecall(conv M, thinking bool, names, literals []string) *recallConversation {
 	c := &recallConversation{id: str(conv["id"]), title: str(conv["title"]), updated: str(conv["updatedAt"]), platform: str(conv["platform"]), tags: texts(conv["tags"])}
 	for _, msg := range maps(conv["messages"]) {
 		body, thought := strings.TrimSpace(str(msg["content"])), ""
@@ -291,9 +302,9 @@ func buildRecall(conv M, thinking bool, names []string) *recallConversation {
 		span := fmt.Sprintf("%d-%d", u.start, u.end)
 		prefix := c.id + "|" + u.role + "|" + span + "|"
 		u.id = c.id + ":" + span + ":" + recallHash(prefix+storeClip(u.body, 257), memoryLen(prefix)+256)
-		u.content = recallFreq(u.body)
+		u.content = recallFreq(u.body, literals)
 		if u.thinking != "" {
-			u.thought = recallFreq(u.thinking)
+			u.thought = recallFreq(u.thinking, literals)
 		}
 		u.tokens = EstimateTokens(u.body) + min(240, EstimateTokens(u.thinking))
 	}
@@ -301,11 +312,12 @@ func buildRecall(conv M, thinking bool, names []string) *recallConversation {
 }
 
 type recallRank struct {
-	total int
-	avg   float64
-	df    map[string]int
-	main  []string
-	alts  [][]string
+	literals []string
+	total    int
+	avg      float64
+	df       map[string]int
+	main     []string
+	alts     [][]string
 }
 
 func (a *recallRank) bm25(terms []string, d recallTerms, avg float64) float64 {
@@ -323,7 +335,7 @@ func (a *recallRank) bm25(terms []string, d recallTerms, avg float64) float64 {
 }
 
 func (a *recallRank) regions(c *recallConversation, idx, soft, hard int, browse bool, delivered map[string]bool) []recallRegion {
-	title := recallFreq(c.title + " " + strings.Join(c.tags, " "))
+	title := recallFreq(c.title+" "+strings.Join(c.tags, " "), a.literals)
 	avg := float64(max(title.length, 6))
 	alt := 0.
 	for _, terms := range a.alts {

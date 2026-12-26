@@ -40,32 +40,31 @@ func mergeStorePair(old, next M, web bool) M {
 		item["createdAt"] = storeFirst(str(next["createdAt"]), str(old["createdAt"]))
 	}
 	previous, files := maps(old["attachments"]), maps(next["attachments"])
-	if len(files) == 0 {
-		kept := make([]M, 0, len(previous))
-		for _, file := range previous {
-			kept = append(kept, M{"filename": file["filename"], "mimeType": file["mimeType"], "sourceUrl": file["sourceUrl"], "saved": savedAttachment{file}})
-		}
-		item["attachments"] = kept
-	} else if web && len(previous) > 0 {
-		merged := make([]M, 0, len(files))
-		for i, f := range files {
-			var matched M
-			if source := str(f["sourceUrl"]); source != "" {
-				for _, prev := range previous {
-					if prev["sourceUrl"] == source {
-						matched = prev
-						break
-					}
+	if len(previous) > 0 && (web || len(files) == 0) {
+		// 网页可能分批加载或重排附件。只复用同一来源的原件，没有来源时才核对文件名。
+		merged := make([]M, 0, len(files)+len(previous))
+		used := make([]bool, len(previous))
+		for _, f := range files {
+			source := str(f["sourceUrl"])
+			for i, prev := range previous {
+				if used[i] || str(prev["sourceUrl"]) != source {
+					continue
 				}
-			}
-			if matched == nil && i < len(previous) {
-				matched = previous[i]
-			}
-			if matched != nil {
+				// 无链接且有两份文件内容时由入库摘要判重，不能仅凭同名淘汰另一份。
+				if source == "" && (prev["filename"] != f["filename"] || truth(f["dataUrl"]) && truth(prev["localPath"])) {
+					continue
+				}
+				used[i] = true
 				f = gomaps.Clone(f)
-				f["saved"] = savedAttachment{matched}
+				f["saved"] = savedAttachment{prev}
+				break
 			}
 			merged = append(merged, f)
+		}
+		for i, file := range previous {
+			if !used[i] {
+				merged = append(merged, M{"filename": file["filename"], "mimeType": file["mimeType"], "sourceUrl": file["sourceUrl"], "saved": savedAttachment{file}})
+			}
 		}
 		item["attachments"] = merged
 	}
@@ -303,7 +302,15 @@ func (s *Store) persistAttachment(id, msg, created string, a M, reuse map[string
 	source := str(a["sourceUrl"])
 	path, digest, savedID := "", "", ""
 	size := 0
-	if raw := str(a["dataUrl"]); strings.HasPrefix(raw, "data:") {
+	if file, ok := a["staged"].(stagedAttachment); ok {
+		path, digest, size = file.dest, file.digest, file.size
+		// 同名缓存可能已损坏。仅在原件通过备份摘要校验后用完整的临时文件原子替换。
+		if file.verified || !storeFileExists(path) {
+			if err := os.Rename(file.temp, path); err != nil {
+				return nil, err
+			}
+		}
+	} else if raw := str(a["dataUrl"]); strings.HasPrefix(raw, "data:") {
 		header, payload, ok := strings.Cut(raw[5:], ",")
 		if ok {
 			typ, encoded := strings.CutSuffix(header, ";base64")
@@ -442,6 +449,12 @@ func (s *Store) Upsert(in M) (M, error) {
 					}
 				}
 			case "web_dom":
+				if len(messages) == 0 {
+					if existing == nil {
+						result["id"] = oldID
+					}
+					return nil
+				}
 				messages = mergeStoreWeb(old, messages)
 			}
 		}
@@ -488,7 +501,7 @@ func (s *Store) Upsert(in M) (M, error) {
 		updated := storeFirst(str(in["updatedAt"]), str(last["createdAt"]), created)
 		title := storeClip(strings.TrimSpace(storeFirst(str(in["title"]), "未命名对话")), 200)
 		moveManualTitle := false
-		if platform == "gemini" && in["sourceKind"] == "web_dom" && (existing != nil || prior != nil) {
+		if in["sourceKind"] == "web_dom" && (existing != nil || prior != nil) {
 			// 临时会话并入正式编号时优先保留手动标题。旧库缺少改名记录，只有网页旧名吻合才允许覆盖。
 			saved, err := tx.One(`SELECT c.id,c.title,m.conversation_id IS NOT NULL AS manual
 				FROM conversations c LEFT JOIN manual_titles m ON m.conversation_id=c.id
@@ -498,7 +511,7 @@ func (s *Store) Upsert(in M) (M, error) {
 			}
 			moveManualTitle = truth(saved["manual"]) && saved["id"] != id
 			last := strings.TrimSpace(str(in["previousWebTitle"]))
-			if truth(saved["manual"]) || last == "" || last != saved["title"] || strings.TrimSpace(str(in["title"])) == "" {
+			if truth(saved["manual"]) || platform == "gemini" && (last == "" || last != saved["title"] || strings.TrimSpace(str(in["title"])) == "") {
 				title = str(saved["title"])
 			}
 		}
@@ -554,6 +567,7 @@ func (s *Store) Upsert(in M) (M, error) {
 		}
 		parts := make([]string, 0, len(messages)*2)
 		names := make([]string, 0, count)
+		seenFiles := make(map[string]bool, count)
 		var shifted map[int]M
 		for i, msg := range messages {
 			ex := str(msg["externalId"])
@@ -584,11 +598,22 @@ func (s *Store) Upsert(in M) (M, error) {
 				if err != nil {
 					return err
 				}
+				// 同一消息里的同名同内容原件可能来自不同下载链接，保留本轮较新的链接。
+				fileID := str(rec["id"])
+				if seenFiles[fileID] {
+					continue
+				}
+				seenFiles[fileID] = true
 				if err := tx.Exec(`INSERT INTO attachments (id,conversation_id,message_id,sha256,filename,mime_type,size_bytes,local_path,source_url,created_at)
 					VALUES(?,?,?,?,?,?,?,?,?,?)`, rec["id"], id, msgID, rec["sha256"], rec["filename"], rec["mimeType"], rec["sizeBytes"], rec["localPath"], rec["sourceUrl"], at); err != nil {
 					return err
 				}
 				names = append(names, str(rec["filename"]))
+			}
+		}
+		if len(names) != count {
+			if err := tx.Exec("UPDATE conversations SET attachment_count=? WHERE id=?", len(names), id); err != nil {
+				return err
 			}
 		}
 		if len(shifted) > 0 {

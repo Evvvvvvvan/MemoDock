@@ -73,14 +73,14 @@ func TestDesktopListWindow(t *testing.T) {
 func TestSearchLiteral(t *testing.T) {
 	s := newStoreFixture(t)
 	main, err := s.Upsert(M{"externalId": "one", "platform": "codex", "title": "计划🏖", "tags": []string{"💡"}, "messages": []M{
-		{"role": "user", "content": "C++ 进度 70% 🚀 🎯", "thinking": "テスト_"},
+		{"role": "user", "content": "C++ 进度 70% 🚀 🎯 CAFÉ *?[", "thinking": "テスト_ ДоК"},
 		{"role": "assistant", "content": "文件", "attachments": []M{{"filename": "📎.txt"}}},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Upsert(M{"externalId": "two", "platform": "codex", "title": "其他", "messages": []M{
-		{"role": "user", "content": "Codex 🚀"}, {"role": "assistant", "content": "🎯"},
+		{"role": "user", "content": "Codex 🚀 cafeteria"}, {"role": "assistant", "content": "🎯"},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -91,6 +91,7 @@ func TestSearchLiteral(t *testing.T) {
 		{"🏖", "title", nil}, {"💡", "none", nil}, {"%", "content", []int{0}}, {"_", "content", []int{0}},
 		{"🚀 🎯", "content", []int{0}}, {"テスト", "content", []int{0}}, {"📎", "attachment", []int{1}},
 		{"c++", "content", []int{0}},
+		{"café", "content", []int{0}}, {"док", "content", []int{0}}, {"*?[", "content", []int{0}},
 	} {
 		result, err := s.Search(M{"q": tc.q})
 		items := maps(result["items"])
@@ -106,6 +107,22 @@ func TestSearchLiteral(t *testing.T) {
 		result, err := s.Search(M{"q": q})
 		if err != nil || result["total"] != total {
 			t.Fatalf("%q 期望%d条，得到%v %v", q, total, result, err)
+		}
+	}
+}
+
+func TestSearchMixedLiterals(t *testing.T) {
+	s := newStoreFixture(t)
+	for _, text := range []string{"C++ 编译 🎯 café hello👋", "C# 编译 50% cafeteria hello", "C++ 说明"} {
+		if _, err := s.Upsert(M{"externalId": text, "platform": "codex", "title": "方案", "messages": []M{{"role": "user", "content": text}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, q := range []string{"C++ 编译", "编译 🎯", "CAFÉ 编译", "hello👋", "C++ 🎯"} {
+		result, err := s.Search(M{"q": q})
+		items := maps(result["items"])
+		if err != nil || len(items) != 1 || items[0]["externalId"] != "C++ 编译 🎯 café hello👋" {
+			t.Errorf("%q 组合检索范围错误 %v %v", q, result["total"], err)
 		}
 	}
 }

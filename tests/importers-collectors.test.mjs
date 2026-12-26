@@ -422,6 +422,40 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
     }
   });
 
+  it('备份ZIP缺件或原件与摘要不符时保留已有对话，完整备份可恢复本机损坏的文件', () => {
+    const db = new MemoDockStore(path.join(tmpRoot, 'verified-archive'));
+    try {
+      const { id } = db.upsertConversation({
+        platform: 'custom', externalId: 'archive', title: '原始内容',
+        messages: [{ role: 'user', content: '原文', attachments: [{ filename: 'sample.txt', dataUrl: 'data:text/plain,original' }] }],
+      });
+      const original = Buffer.from(exportConversationsZip(db.getAllConversations()));
+      const unpacked = unzipSync(original);
+      const key = Object.keys(unpacked).find((name) => name.startsWith('attachments/'));
+      assert.ok(key);
+      db.updateConversation(id, { title: '导入前' });
+      for (const replacement of [null, strToU8('modified')]) {
+        const files = { ...unpacked };
+        if (replacement) files[key] = replacement;
+        else delete files[key];
+        const result = importBufferIntoStore(db, Buffer.from(zipSync(files)), 'archive.zip');
+        assert.equal(result.updated, 0);
+        assert.equal(result.skipped, 1);
+        assert.match(result.errors[0], /sample\.txt/);
+        assert.equal(db.getConversation(id).title, '导入前');
+      }
+      const local = db.getConversation(id).messages[0].attachments[0].localPath;
+      fs.writeFileSync(local, 'modified');
+      const restored = importBufferIntoStore(db, original, 'archive.zip');
+      assert.equal(restored.updated, 1);
+      assert.deepEqual(restored.errors, []);
+      assert.equal(fs.readFileSync(local, 'utf8'), 'original');
+      assert.deepEqual(unzipSync(exportConversationsZip(db.getAllConversations()))[key], unpacked[key]);
+    } finally {
+      db.close();
+    }
+  });
+
   it('completes 100% byte-identical lossless MemoDock ZIP export & re-import round-trip including binary attachments', () => {
     const srcStore = new MemoDockStore(path.join(tmpRoot, 'roundtrip-src'));
     const dstStore = new MemoDockStore(path.join(tmpRoot, 'roundtrip-dst'));

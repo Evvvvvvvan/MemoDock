@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { MemoDockStore } from './db.js';
 import { tokenizeForFts } from './tokenizer.js';
+import { splitSearch } from './memory-search.js';
 import {
   ConversationDetail,
   MessageRole,
@@ -76,11 +77,16 @@ interface CandidateRegion {
   unitIds: string[];
 }
 
-function buildTermFreq(text: string): { tf: Map<string, number>; len: number } {
+function buildTermFreq(text: string, literals: string[]): { tf: Map<string, number>; len: number } {
   const tf = new Map<string, number>();
   const tokenized = tokenizeForFts(text);
-  if (!tokenized) return { tf, len: 0 };
-  const parts = tokenized.split(' ');
+  const parts = tokenized ? tokenized.split(' ') : [];
+  if (literals.length) {
+    const lower = text.toLowerCase();
+    for (const term of literals) {
+      if (lower.includes(term)) parts.push(term);
+    }
+  }
   let len = 0;
   for (const tok of parts) {
     if (!tok) continue;
@@ -91,9 +97,8 @@ function buildTermFreq(text: string): { tf: Map<string, number>; len: number } {
 }
 
 function tokenizeQueryTerms(query: string): string[] {
-  const tokenized = tokenizeForFts(query);
-  if (!tokenized) return [];
-  return Array.from(new Set(tokenized.split(' ').filter(Boolean)));
+  const { words, literals } = splitSearch(query.toLowerCase());
+  return Array.from(new Set([...tokenizeForFts(words).split(' ').filter(Boolean), ...literals]));
 }
 
 function extractRawKeywords(queries: string[]): string[] {
@@ -119,7 +124,8 @@ function extractRawKeywords(queries: string[]): string[] {
 function buildSemanticUnits(
   conv: ConversationDetail,
   includeThinking: boolean,
-  filenameTerms: string[]
+  filenameTerms: string[],
+  literals: string[]
 ): SemanticUnit[] {
   const units: SemanticUnit[] = [];
   for (const msg of conv.messages) {
@@ -166,11 +172,11 @@ function buildSemanticUnits(
   for (const u of units) {
     const fp = fnv1aFingerprint(`${conv.id}|${u.role}|${u.seqStart}-${u.seqEnd}|${u.content.slice(0, 256)}`);
     u.unitId = `${conv.id}:${u.seqStart}-${u.seqEnd}:${fp}`;
-    const cFreq = buildTermFreq(u.content);
+    const cFreq = buildTermFreq(u.content, literals);
     u.contentTokens = cFreq.tf;
     u.contentLength = cFreq.len;
     if (includeThinking && u.thinking) {
-      const tFreq = buildTermFreq(u.thinking);
+      const tFreq = buildTermFreq(u.thinking, literals);
       u.thinkingTokens = tFreq.tf;
       u.thinkingLength = tFreq.len;
     }
@@ -350,12 +356,14 @@ export function prepareRecall(store: MemoDockStore, request: RecallRequest) {
   const hasNextBatch = pendingIds.length > candidateIds.length;
   const selected = performance.now();
 
-  const filenameTerms = allQueries.flatMap((q) => q.toLowerCase().split(/\s+/)).filter(Boolean);
+  const parts = allQueries.map((q) => splitSearch(q.toLowerCase()));
+  const literals = parts.flatMap((q) => q.literals);
+  const filenameTerms = parts.flatMap((q) => [...q.words.split(/\s+/).filter(Boolean), ...q.literals]);
   const candidates: Array<{ conv: ConversationDetail; units: SemanticUnit[] }> = [];
   for (const id of candidateIds) {
     const conv = store.getConversation(id);
     if (!conv || conv.messages.length === 0) continue;
-    const units = buildSemanticUnits(conv, includeThinking, filenameTerms);
+    const units = buildSemanticUnits(conv, includeThinking, filenameTerms, literals);
     if (units.length === 0) continue;
     candidates.push({ conv, units });
   }
@@ -425,7 +433,7 @@ export function prepareRecall(store: MemoDockStore, request: RecallRequest) {
 
   for (let cIdx = 0; cIdx < candidates.length; cIdx++) {
     const { conv, units } = candidates[cIdx];
-    const titleFreq = buildTermFreq(`${conv.title} ${conv.tags.join(' ')}`);
+    const titleFreq = buildTermFreq(`${conv.title} ${conv.tags.join(' ')}`, literals);
     const titleScore =
       bm25Score(mainTerms, titleFreq.tf, titleFreq.len, Math.max(titleFreq.len, 6), df, totalUnitDocs) * 0.35 +
       (altTermSets.length > 0

@@ -3,6 +3,7 @@ package backend
 import (
 	"slices"
 	"strings"
+	"unicode"
 )
 
 var storeEscape = strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_")
@@ -10,16 +11,76 @@ var storeEscape = strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_")
 func storeLike(value string) string { return "%" + storeEscape.Replace(value) + "%" }
 
 // 无可索引词时按整段原文查找，避免把符号当成通配符或空查询。
-const literalMessage = `(m.content LIKE ? ESCAPE '\' OR m.thinking LIKE ? ESCAPE '\' OR EXISTS (
-	SELECT 1 FROM attachments a WHERE a.message_id=m.id AND a.filename LIKE ? ESCAPE '\'))`
+const literalMessage = `(m.content GLOB ? OR m.thinking GLOB ? OR EXISTS (
+	SELECT 1 FROM attachments a WHERE a.message_id=m.id AND a.filename GLOB ?))`
+
+const literalConversation = `(c.title GLOB ? OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(c.tags_json) THEN c.tags_json END) WHERE value GLOB ?)
+			OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND ` + literalMessage + `))`
+
+func needsCasePattern(q string) bool {
+	return strings.IndexFunc(q, func(r rune) bool {
+		return r > unicode.MaxASCII && unicode.ToUpper(r) != unicode.ToLower(r)
+	}) >= 0
+}
+
+func literalFilter(clause, q string) (string, string) {
+	if needsCasePattern(q) {
+		return clause, literalPattern(q)
+	}
+	return strings.ReplaceAll(clause, "GLOB ?", `LIKE ? ESCAPE '\'`), storeLike(q)
+}
+
+// SQLite的lower仅转换ASCII。字符组同时匹配大小写，输入里的通配符只按原字符处理。
+func literalPattern(q string) string {
+	var pattern strings.Builder
+	pattern.WriteByte('*')
+	for _, r := range q {
+		lower, upper := unicode.ToLower(r), unicode.ToUpper(r)
+		switch {
+		case r == '*' || r == '?' || r == '[':
+			pattern.WriteString("[" + string(r) + "]")
+		case lower != upper:
+			pattern.WriteString("[" + string(lower) + string(upper) + "]")
+		default:
+			pattern.WriteRune(r)
+		}
+	}
+	pattern.WriteByte('*')
+	return pattern.String()
+}
 
 func useLiteralSearch(q string) bool {
 	// 单独搜索 C++、C# 等名称时，去掉运算符会误命中所有以 C 开头的单词。
-	if strings.ContainsAny(q, "+#") && len(strings.Fields(q)) == 1 {
+	if len(strings.Fields(q)) == 1 {
+		// 分词器不收录的字母不能从单词中间丢掉。
+		if strings.ContainsAny(q, "+#") || strings.IndexFunc(q, func(r rune) bool {
+			return r > unicode.MaxASCII && !indexHan(r) && (unicode.IsLetter(r) || unicode.IsMark(r) || unicode.Is(unicode.So, r))
+		}) >= 0 {
+			return true
+		}
+	}
+	// 索引跳过超过64个字符的标识符，SQLite的unicode61也不会为单独的下划线建词。
+	lower := indexLower(q)
+	if len(lower) > 64 && strings.Trim(lower, "abcdefghijklmnopqrstuvwxyz0123456789_") == "" {
 		return true
 	}
-	// 标识符可以带下划线，但SQLite的unicode61不会为单独的下划线建词。
-	return !indexParts.MatchString(strings.ReplaceAll(indexLower(q), "_", ""))
+	return q != "" && !indexParts.MatchString(strings.ReplaceAll(lower, "_", ""))
+}
+
+// 组合搜索保留每个原文条件，普通词继续用全文索引。纯符号短语按完整输入匹配。
+func splitSearch(text string) (string, []string) {
+	if useLiteralSearch(text) {
+		return "", []string{text}
+	}
+	var words, literals []string
+	for _, word := range strings.Fields(text) {
+		if useLiteralSearch(word) {
+			literals = append(literals, word)
+		} else {
+			words = append(words, word)
+		}
+	}
+	return strings.Join(words, " "), storeUnique(literals)
 }
 
 type archiveQuery struct {
@@ -31,6 +92,20 @@ type archiveQuery struct {
 func (q *archiveQuery) add(condition string, args ...any) {
 	q.where = append(q.where, condition)
 	q.args = append(q.args, args...)
+}
+
+func (q *archiveQuery) search(text string) string {
+	words, literals := splitSearch(text)
+	for _, term := range literals {
+		clause, pattern := literalFilter(literalConversation, term)
+		q.add(clause, pattern, pattern, pattern, pattern, pattern)
+	}
+	if words == "" {
+		return ""
+	}
+	q.from = "search_fts f JOIN conversations c ON c.id=f.conversation_id"
+	q.add("search_fts MATCH ?", BuildFtsMatchQuery(words))
+	return "bm25(search_fts, 0.0, 10.0, 2.0, 4.0) ASC, "
 }
 
 func (q *archiveQuery) dates(params M) {
@@ -104,16 +179,8 @@ func (s *Store) queryConversations(params M, desktop bool) (M, error) {
 	projection, order := conversationColumns, "c.updated_at DESC,c.rowid ASC"
 	raw := strings.TrimSpace(str(params["q"]))
 	var groups [][]string
-	if raw != "" && useLiteralSearch(raw) {
-		like := storeLike(raw)
-		q.add(`(c.title LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(c.tags_json) THEN c.tags_json END) WHERE value LIKE ? ESCAPE '\')
-			OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND `+literalMessage+`))`,
-			like, like, like, like, like)
-		groups = [][]string{{indexLower(raw)}}
-	} else if raw != "" {
-		q.from = "search_fts f JOIN conversations c ON c.id=f.conversation_id"
-		q.add("search_fts MATCH ?", BuildFtsMatchQuery(raw))
-		order = "bm25(search_fts, 0.0, 10.0, 2.0, 4.0) ASC, " + order
+	if raw != "" {
+		order = q.search(raw) + order
 		groups = snippetGroups(raw)
 	}
 	if platform := str(params["platform"]); platform != "" && platform != "all" {
@@ -184,7 +251,7 @@ func indexTerms(text string) ([]string, []string) {
 	var parts []string
 	for _, word := range terms {
 		tokens := indexParts.FindAllString(word, -1)
-		if len(tokens) == 0 {
+		if len(tokens) == 0 || useLiteralSearch(word) {
 			parts = append(parts, word)
 		} else {
 			parts = append(parts, tokens...)
@@ -204,6 +271,9 @@ func containsIndex(text string, needles []string, all bool) bool {
 
 // 单词查询只取一次。组合查询先找完整短语和同条消息中的全部词，最后一组允许任一分词命中。
 func snippetGroups(q string) [][]string {
+	if useLiteralSearch(q) {
+		return [][]string{{indexLower(q)}}
+	}
 	terms, parts := indexTerms(q)
 	needles := storeUnique(append(slices.Clone(terms), parts...))
 	if len(needles) == 1 {
@@ -234,11 +304,19 @@ func (s *Store) bestSnippet(item M, q string, groups [][]string) error {
 		}
 		msgArgs := []any{item["id"]}
 		fileArgs := []any{item["id"]}
+		match := `(instr(lower(content),?) OR instr(lower(thinking),?))`
+		fileMatch := `instr(lower(filename),?)`
+		glob := needsCasePattern(q)
+		if glob {
+			match, fileMatch = "(content GLOB ? OR thinking GLOB ?)", "filename GLOB ?"
+		}
 		for _, needle := range needles {
+			if glob {
+				needle = literalPattern(needle)
+			}
 			msgArgs = append(msgArgs, needle, needle)
 			fileArgs = append(fileArgs, needle)
 		}
-		match := `(instr(lower(content),?) OR instr(lower(thinking),?))`
 		hit, err := s.One("SELECT content,thinking FROM messages WHERE conversation_id=? AND ("+
 			strings.Repeat(match+join, len(needles)-1)+match+") ORDER BY seq LIMIT 1", msgArgs...)
 		if err != nil {
@@ -255,9 +333,8 @@ func (s *Store) bestSnippet(item M, q string, groups [][]string) error {
 			}
 		}
 		if integer(item["attachmentCount"]) > 0 {
-			match = `instr(lower(filename),?)`
 			hit, err = s.One("SELECT filename FROM attachments WHERE conversation_id=? AND ("+
-				strings.Repeat(match+join, len(needles)-1)+match+") LIMIT 1", fileArgs...)
+				strings.Repeat(fileMatch+join, len(needles)-1)+fileMatch+") LIMIT 1", fileArgs...)
 			if err != nil {
 				return err
 			}
@@ -286,8 +363,8 @@ func (s *Store) Matches(id, q string) ([]int, error) {
 		return []int{}, nil
 	}
 	if useLiteralSearch(q) {
-		like := storeLike(q)
-		rows, err := s.Query("SELECT seq FROM messages m WHERE conversation_id=? AND "+literalMessage+" ORDER BY seq", id, like, like, like)
+		clause, pattern := literalFilter(literalMessage, q)
+		rows, err := s.Query("SELECT seq FROM messages m WHERE conversation_id=? AND "+clause+" ORDER BY seq", id, pattern, pattern, pattern)
 		if err != nil {
 			return nil, err
 		}

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { MemoDockStore } from './db.js';
@@ -747,13 +748,15 @@ function parseGeminiTakeout(data: unknown[]): UpsertConversationInput[] {
 
 function parseMemoDockBackup(
   obj: Record<string, unknown>,
+  summary: ImportSummary,
   zipFiles?: Record<string, Uint8Array>
 ): UpsertConversationInput[] {
   const list = Array.isArray(obj.conversations) ? (obj.conversations as Record<string, unknown>[]) : [];
   const results: UpsertConversationInput[] = [];
   const zipKeys = zipFiles ? Object.keys(zipFiles) : [];
 
-  for (const c of list) {
+  conversation: for (const c of list) {
+    if (!c || typeof c !== 'object') continue;
     const rawMsgs = Array.isArray(c.messages) ? (c.messages as Record<string, unknown>[]) : [];
     const messages: MessageInput[] = [];
 
@@ -783,6 +786,17 @@ function parseMemoDockBackup(
             if (hitKey) {
               matched = { key: hitKey, bytes: zipFiles[hitKey] };
             }
+          }
+          const expected = typeof a.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(a.sha256) ? a.sha256.toLowerCase() : '';
+          if (matched && expected && createHash('sha256').update(matched.bytes).digest('hex') !== expected) {
+            summary.skipped++;
+            summary.errors.push(`${c.title || '导入对话'}：附件内容与归档摘要不一致：${filename}`);
+            continue conversation;
+          }
+          if (!matched && a.zipPath) {
+            summary.skipped++;
+            summary.errors.push(`${c.title || '导入对话'}：归档缺少附件 ${filename}`);
+            continue conversation;
           }
           if (matched) {
             mimeType = mimeType || sniffMimeType(matched.bytes, filename);
@@ -904,7 +918,7 @@ export function importBufferIntoStore(
       (parsed as Record<string, unknown>).format === 'memodock-backup')
   ) {
     summary.detectedFormat = 'memodock';
-    conversations = parseMemoDockBackup(parsed as Record<string, unknown>, zipFiles);
+    conversations = parseMemoDockBackup(parsed as Record<string, unknown>, summary, zipFiles);
   } else if (Array.isArray(parsed)) {
     const samples = parsed
       .slice(0, 5)
@@ -943,7 +957,7 @@ export function importBufferIntoStore(
     const obj = parsed as Record<string, unknown>;
     if (Array.isArray(obj.conversations)) {
       summary.detectedFormat = 'memodock';
-      conversations = parseMemoDockBackup(obj, zipFiles);
+      conversations = parseMemoDockBackup(obj, summary, zipFiles);
     } else {
       summary.errors.push('不支持的JSON根结构，请确认导出文件来源');
       return summary;

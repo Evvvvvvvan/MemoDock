@@ -344,6 +344,83 @@ func TestStoreColdWALStartupAndExternalRead(t *testing.T) {
 	}
 }
 
+func TestWebSyncKeepsLocalEditsAndFiles(t *testing.T) {
+	s := newStoreFixture(t)
+	file := func(name string, local bool) M {
+		f := M{"filename": name + ".txt", "sourceUrl": "https://files.invalid/" + name}
+		if local {
+			f["dataUrl"] = "data:text/plain," + name
+		}
+		return f
+	}
+	sync := func(id, prev, title, text string, files ...M) M {
+		t.Helper()
+		result, err := s.Upsert(M{"platform": "chatgpt", "sourceKind": "web_dom", "externalId": id, "previousExternalId": prev,
+			"title": title, "messages": []M{{"role": "user", "content": text, "attachments": files}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.Conversation(str(result["id"]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	draft := sync("draft", "", "初稿", "讨论", file("red", true), file("blue", true))
+	if _, err := s.Update(str(draft["id"]), M{"title": "自定标题", "starred": true, "tags": []string{"重要"}}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(row M) {
+		t.Helper()
+		if row["title"] != "自定标题" || !truth(row["starred"]) || !slices.Equal(texts(row["tags"]), []string{"重要"}) {
+			t.Errorf("本机编辑未保留 %v", row["title"])
+		}
+		messages := maps(row["messages"])
+		if len(messages) != 1 || messages[0]["content"] != "讨论" {
+			t.Errorf("原文未保留 %v", len(messages))
+			return
+		}
+		contents := map[string]string{}
+		for _, f := range maps(messages[0]["attachments"]) {
+			var data []byte
+			if path := str(f["localPath"]); path != "" {
+				var err error
+				if data, err = os.ReadFile(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			contents[str(f["filename"])] = string(data)
+		}
+		if integer(row["attachmentCount"]) != 3 || !reflect.DeepEqual(contents, map[string]string{"red.txt": "red", "blue.txt": "blue", "green.txt": ""}) {
+			t.Errorf("附件错误 %v", contents)
+		}
+	}
+	check(sync("final", "draft", "网页标题", "讨论", file("green", false), file("red", false)))
+	check(sync("final", "", "又一标题", "讨论", file("blue", false)))
+	check(sync("final", "", "空白", "  "))
+	// 同一原件同时出现两次或下载地址轮换时，都只能计数一次。
+	sync("repeat", "", "照片", "讨论", file("red", true))
+	fresh := file("red", true)
+	fresh["sourceUrl"] = "https://files.invalid/red?v=2"
+	sameName := file("blue", true)
+	sameName["filename"] = "red.txt"
+	row := sync("repeat", "", "照片", "讨论", fresh, fresh, sameName)
+	if integer(row["attachmentCount"]) != 2 || len(maps(maps(row["messages"])[0]["attachments"])) != 2 {
+		t.Fatal("相同原件应去重，同名不同内容应同时保留")
+	}
+	delete(fresh, "sourceUrl")
+	delete(sameName, "sourceUrl")
+	sync("local", "", "照片", "讨论", fresh, sameName)
+	row = sync("local", "", "照片", "讨论", sameName)
+	if integer(row["attachmentCount"]) != 2 {
+		t.Fatal("只有第二份同名附件加载时不应丢失第一份")
+	}
+	sync("auto", "", "初稿", "原文")
+	if got := sync("auto", "", "新标题", "原文"); got["title"] != "新标题" {
+		t.Fatal("未手动改名时应更新网页标题")
+	}
+}
+
 func TestGeminiWebTitles(t *testing.T) {
 	s := newStoreFixture(t)
 	sync := func(external, previousID, previousTitle, title, want string) string {

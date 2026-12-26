@@ -33,6 +33,7 @@ import {
   searchLocalSnapshots,
   setLocalSnapshotStar,
   toggleLocalSnapshotStar,
+  updatePendingSyncStar,
   updateSettings,
   upsertLocalSnapshot,
 } from './storage';
@@ -52,6 +53,19 @@ interface ProbedDesktopPort {
   port: number;
   version: string;
   pairingRequired: boolean;
+}
+
+// 同一会话的重试和新消息按提交顺序执行。不同会话可并行请求，只在更新共享缓存时排队。
+const syncJobs = new Map<string, Promise<unknown>>();
+
+function inSyncOrder<T>(keys: string[], action: () => Promise<T>): Promise<T> {
+  const job = Promise.allSettled(keys.map((key) => syncJobs.get(key))).then(action);
+  for (const key of keys) syncJobs.set(key, job);
+  return job.finally(() => {
+    for (const key of keys) {
+      if (syncJobs.get(key) === job) syncJobs.delete(key);
+    }
+  });
 }
 
 let isDraining = false;
@@ -746,9 +760,22 @@ async function handleSyncConversation(rawPayload: UpsertConversationInput): Prom
     };
   }
 
+  const keys = [makeConversationKey(rawPayload.platform, rawPayload.externalId)];
+  if (rawPayload.previousExternalId) {
+    keys.push(makeConversationKey(rawPayload.platform, rawPayload.previousExternalId));
+  }
+  return inSyncOrder(keys, () => syncConversation(rawPayload, keys));
+}
+
+async function syncConversation(rawPayload: UpsertConversationInput, keys: string[]): Promise<SyncResponse> {
+  const queue = await getPendingQueue();
+  const pending = keys.map((key) => queue[key]).find(Boolean);
+  const previous = pending && 'payload' in pending ? pending.payload : pending;
   const normalizedPayload: UpsertConversationInput = {
     ...rawPayload,
     sourceKind: rawPayload.sourceKind || 'web_dom',
+    starred: rawPayload.starred ?? previous?.starred,
+    previousExternalId: rawPayload.previousExternalId || (pending && 'payload' in pending ? pending.payload.previousExternalId : undefined),
   };
 
   // Hydrate cross-origin CDN images in Service Worker (with cookies) before persisting
@@ -762,14 +789,7 @@ async function handleSyncConversation(rawPayload: UpsertConversationInput): Prom
     payload.previousWebTitle = saved?.pendingSync ? saved.previousWebTitle : saved?.remoteId ? saved.title : undefined;
   }
 
-  // Clean up any superseded fallback pending key immediately
-  if (payload.previousExternalId && payload.previousExternalId !== payload.externalId) {
-    const oldKey = makeConversationKey(payload.platform, payload.previousExternalId);
-    await removePendingSync(oldKey);
-  }
-
   const settings = await getSettings();
-  const key = makeConversationKey(payload.platform, payload.externalId);
   let targetPort = settings.port;
   let posted = await postUpsertToDesktop(payload, targetPort, settings.authToken);
 
@@ -783,8 +803,7 @@ async function handleSyncConversation(rawPayload: UpsertConversationInput): Prom
   }
 
   if (posted.ok) {
-    await upsertLocalSnapshot(payload, { pendingSync: false, remoteId: posted.id });
-    const remaining = await removePendingSync(key);
+    const remaining = await saveSynced(payload, posted.id);
     await updateBadgeForPendingCount(remaining);
 
     // Desktop is confirmed online -> quietly flush any previously cached conversations
@@ -804,8 +823,11 @@ async function handleSyncConversation(rawPayload: UpsertConversationInput): Prom
   }
 
   // Desktop unreachable or requires pairing -> store local searchable snapshot & queue for self-healing retry
-  await upsertLocalSnapshot(payload, { pendingSync: true });
-  const pendingCount = await enqueuePendingSync(payload, posted.error);
+  const pendingCount = await inSyncOrder(['cache'], async () => {
+    const count = await enqueuePendingSync(payload, posted.error);
+    await upsertLocalSnapshot(payload, { pendingSync: true });
+    return count;
+  });
   await updateBadgeForPendingCount(pendingCount);
 
   return {
@@ -818,6 +840,18 @@ async function handleSyncConversation(rawPayload: UpsertConversationInput): Prom
     syncedAt: new Date().toISOString(),
     error: posted.error,
   };
+}
+
+function saveSynced(payload: UpsertConversationInput, remoteId: string): Promise<number> {
+  return inSyncOrder(['cache'], async () => {
+    await upsertLocalSnapshot(payload, { pendingSync: false, remoteId });
+    // Clean up any superseded fallback pending key immediately
+    if (payload.previousExternalId && payload.previousExternalId !== payload.externalId) {
+      const oldKey = makeConversationKey(payload.platform, payload.previousExternalId);
+      await removePendingSync(oldKey);
+    }
+    return removePendingSync(makeConversationKey(payload.platform, payload.externalId));
+  });
 }
 
 async function flushPendingQueue(portOverride?: number): Promise<{
@@ -851,16 +885,35 @@ async function flushPendingQueue(portOverride?: number): Promise<{
     let flushed = 0;
     let authRequired = false;
     for (const key of keys) {
-      const item = queue[key];
-      if (!item) continue;
-      const hydrated = await hydratePayloadImages({
-        ...item.payload,
-        sourceKind: item.payload.sourceKind || 'web_dom',
+      const res = await inSyncOrder([key], async () => {
+        // 等待期间该条可能已经更新或送达，不能把旧快照覆盖回桌面端。
+        const item = (await getPendingQueue())[key];
+        if (!item) return;
+        if (!('payload' in item)) {
+          const headers = buildDesktopHeaders(settings.authToken);
+          let response: Response;
+          try {
+            response = await sendStar(alive.port, headers, item.remoteId, item.starred);
+          } catch {
+            return { ok: false, authRequired: false };
+          }
+          // 桌面端已删除的会话不应由星标重试重新创建，也不能阻塞其他会话。
+          if (response.ok || response.status === 404) {
+            await inSyncOrder(['cache'], () => removePendingSync(key));
+            return response.ok ? { ok: true } : undefined;
+          }
+          return { ok: false, authRequired: response.status === 401 };
+        }
+        const hydrated = await hydratePayloadImages({
+          ...item.payload,
+          sourceKind: item.payload.sourceKind || 'web_dom',
+        });
+        const result = await postUpsertToDesktop(hydrated, alive.port, settings.authToken);
+        if (result.ok) await saveSynced(hydrated, result.id);
+        return result;
       });
-      const res = await postUpsertToDesktop(hydrated, alive.port, settings.authToken);
+      if (!res) continue;
       if (res.ok) {
-        await upsertLocalSnapshot(hydrated, { pendingSync: false, remoteId: res.id });
-        await removePendingSync(key);
         flushed++;
       } else {
         if (res.authRequired) {
@@ -1123,25 +1176,38 @@ async function handleGetConversationDetail(
   };
 }
 
+function sendStar(port: number, headers: Record<string, string>, id: string, starred?: boolean) {
+  const url = `${apiBase(port)}/api/conversations/${encodeURIComponent(id)}`;
+  if (starred === undefined) return fetchWithTimeout(url + '/star', { method: 'POST', headers }, 4500);
+  return fetchWithTimeout(url, {
+    method: 'PATCH',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ starred }),
+  }, 4500);
+}
+
 async function handleToggleConversationStar(
   id: string,
-  isLocalOnly?: boolean
+  isLocalOnly?: boolean,
+  key?: string
 ): Promise<ToggleStarResponse> {
   let authRequired = false;
   if (!isLocalOnly) {
+    const item = key ? (await getPendingQueue())[key] : undefined;
+    const desired = item && !('payload' in item) ? !item.starred : undefined;
     const remote = await tryFetchOnDesktop<boolean>(async (port, headers) => {
-      const resp = await fetchWithTimeout(
-        `${apiBase(port)}/api/conversations/${encodeURIComponent(id)}/star`,
-        { method: 'POST', headers },
-        4500
-      );
+      const resp = await sendStar(port, headers, id, desired);
       if (resp.status === 401) return { ok: false, unauthorized: true };
       if (!resp.ok) return { ok: false };
-      const data = (await resp.json()) as { starred?: boolean };
-      return typeof data.starred === 'boolean' ? { ok: true, data: data.starred } : { ok: false };
+      const data = (await resp.json()) as { starred?: boolean; conversation?: { starred?: boolean } };
+      const starred = data.starred ?? data.conversation?.starred;
+      return typeof starred === 'boolean' ? { ok: true, data: starred } : { ok: false };
     });
     if (remote.status === 'ok') {
-      await setLocalSnapshotStar(id, remote.data);
+      await inSyncOrder(['cache'], async () => {
+        const stored = await setLocalSnapshotStar(id, remote.data);
+        if (stored) await updatePendingSyncStar(stored.id, remote.data);
+      });
       return { ok: true, online: true, starred: remote.data };
     }
     if (remote.status === 'unauthorized') {
@@ -1149,8 +1215,9 @@ async function handleToggleConversationStar(
     }
   }
 
-  const localRes = await toggleLocalSnapshotStar(id);
+  const localRes = await inSyncOrder(['cache'], () => toggleLocalSnapshotStar(id));
   if (localRes.ok) {
+    await updateBadgeForPendingCount(Object.keys(await getPendingQueue()).length);
     return { ok: true, online: false, authRequired, starred: localRes.starred };
   }
   return {
@@ -1491,8 +1558,10 @@ chrome.runtime.onMessage.addListener(
         case 'GET_CONVERSATION_DETAIL':
           return handleGetConversationDetail(message.id, message.isLocalOnly);
 
-        case 'TOGGLE_CONVERSATION_STAR':
-          return handleToggleConversationStar(message.id, message.isLocalOnly);
+        case 'TOGGLE_CONVERSATION_STAR': {
+          const snap = await findLocalSnapshotById(message.id);
+          return inSyncOrder([snap?.id || message.id], () => handleToggleConversationStar(message.id, message.isLocalOnly, snap?.id));
+        }
 
         case 'GET_CONTINUATION_PROMPT':
           return handleGetContinuationPrompt(message.id, message.isLocalOnly);

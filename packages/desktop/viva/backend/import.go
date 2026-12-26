@@ -35,6 +35,7 @@ func importPrefix(text string, units int) string {
 type importAssets struct {
 	ctx     context.Context
 	dir     string
+	staged  []string
 	entries []*zip.File
 	exact   map[string]*zip.File
 	names   map[string]*zip.File
@@ -212,6 +213,24 @@ func importMime(data []byte, name, fallback string) string {
 	return pickText(fallback, "application/octet-stream")
 }
 
+// 原件先留在数据目录，等到会话写事务内再放入附件目录，避免被并发清理当成孤立文件。
+type stagedAttachment struct {
+	temp, dest, digest string
+	size               int
+	verified           bool
+}
+
+func (assets *importAssets) discardStaged() error {
+	var err error
+	for _, path := range assets.staged {
+		if e := os.Remove(path); e != nil && !os.IsNotExist(e) {
+			err = errors.Join(err, e)
+		}
+	}
+	assets.staged = nil
+	return err
+}
+
 func (assets *importAssets) importAsset(file *zip.File, name, mime, fallback, hashExpected string) (M, error) {
 	// 仅解压实际被消息引用的附件，永远不把 ZIP 内给出的路径作为本机路径打开。
 	const limit = 200 << 20
@@ -232,11 +251,11 @@ func (assets *importAssets) importAsset(file *zip.File, name, mime, fallback, ha
 		mime = importMime(header, name, fallback)
 	}
 	// 边解压边核对摘要，避免同一条消息的多个附件及其Base64副本同时驻留内存。
-	tmp, err := os.CreateTemp(filepath.Join(assets.dir, "attachments"), ".memodock-*")
+	tmp, err := os.CreateTemp(assets.dir, ".memodock-import-*")
 	if err != nil {
 		return nil, err
 	}
-	defer os.Remove(tmp.Name())
+	assets.staged = append(assets.staged, tmp.Name())
 	sum := sha256.New()
 	n, err := io.Copy(zipContextWriter{assets.ctx, io.MultiWriter(tmp, sum)}, io.LimitReader(reader, limit+1))
 	if err = errors.Join(err, tmp.Close()); err != nil {
@@ -246,18 +265,12 @@ func (assets *importAssets) importAsset(file *zip.File, name, mime, fallback, ha
 		return nil, errors.New("单个附件超过 200 MiB")
 	}
 	digest := hex.EncodeToString(sum.Sum(nil))
-	if zipDigest.MatchString(hashExpected) && !strings.EqualFold(digest, hashExpected) {
-		return nil, errors.New("附件内容与归档摘要不一致")
+	verified := zipDigest.MatchString(hashExpected)
+	if verified && !strings.EqualFold(digest, hashExpected) {
+		return nil, fmt.Errorf("附件内容与归档摘要不一致：%s", name)
 	}
 	name, dest := attachmentTarget(assets.dir, name, mime, digest)
-	if !storeFileExists(dest) {
-		if err := os.Rename(tmp.Name(), dest); err != nil {
-			return nil, err
-		}
-	}
-	return M{"filename": name, "mimeType": mime, "saved": savedAttachment{M{
-		"localPath": dest, "sha256": digest, "sizeBytes": n, "mimeType": mime,
-	}}}, nil
+	return M{"filename": name, "mimeType": mime, "staged": stagedAttachment{tmp.Name(), dest, digest, int(n), verified}}, nil
 }
 
 func importDataURL(name, mime string, data []byte) M {
@@ -510,7 +523,10 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 	summary["detectedFormat"] = format
 	count := 0
 	problems := []string{}
-	_, err = walk(func(i int, raw json.RawMessage) error {
+	_, err = walk(func(i int, raw json.RawMessage) (entryErr error) {
+		if assets != nil {
+			defer func() { entryErr = errors.Join(entryErr, assets.discardStaged()) }()
+		}
 		var c M
 		if json.Unmarshal(raw, &c) != nil || c == nil {
 			return nil

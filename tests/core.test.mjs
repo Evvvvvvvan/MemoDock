@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it } from 'node:test';
+import { Worker } from 'node:worker_threads';
 import {
   buildContinuationPrompt,
   estimateTokens,
@@ -88,6 +90,111 @@ describe('MemoDockStore Core Suite', () => {
     assert.equal(detail.messageCount, 4);
     assert.equal(detail.messages.length, 4);
     assert.equal(detail.messages[3].seq, 3);
+  });
+
+  it('recalls literal names, symbols and long identifiers without unrelated C records', () => {
+    const db = new MemoDockStore(path.join(tmpRoot, 'recall-literal'));
+    try {
+      const longId = 'z'.repeat(72);
+      const ids = new Map();
+      for (const content of ['C', 'C++', 'C#', '🎯', longId, 'RÉSUMÉ', 'ray summary', 'ДоК']) {
+        const row = db.upsertConversation({
+          platform: 'codex', externalId: content, title: '笔记', messages: [{ role: 'user', content }],
+        });
+        ids.set(content, row.id);
+      }
+      ids.set('résumé', ids.get('RÉSUMÉ'));
+      ids.set('док', ids.get('ДоК'));
+      for (const q of ['C++', 'C#', '🎯', longId, 'résumé', 'док']) {
+        assert.deepEqual(db.search({ q }).items.map((row) => row.id), [ids.get(q)], q);
+        assert.deepEqual(runRecall(db, { query: q }).regions.map((r) => r.conversationId), [ids.get(q)], q);
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+  it('摘要优先展示完整短语、同一条消息中的全部词或完整附件名', () => {
+    const db = new MemoDockStore(path.join(tmpRoot, 'snippet'));
+    try {
+      db.upsertConversation({
+        platform: 'codex', externalId: 'atlas', title: '离线地图',
+        messages: [
+          { role: 'user', content: 'Atlas的步骤见txt文件' },
+          { role: 'assistant', content: 'Atlas支持断网后重连和离线地图' },
+          { role: 'user', content: 'Atlas 重连回归', attachments: [{ filename: 'route-test.txt' }] },
+          { role: 'assistant', content: 'C 编译' },
+          { role: 'user', content: '试了 C++ 编译结果' },
+        ],
+      });
+      for (const [q, text] of [
+        ['Atlas 重连', 'Atlas 重连回归'], ['atlas 离线', '断网后重连和离线地图'],
+        ['route-test.txt', '附件命中：route-test.txt'], ['步骤 回归', '步骤见txt文件'], ['C++ 编译', 'C++ 编译结果'],
+      ]) {
+        assert.ok(db.search({ q }).items[0].snippet.includes(text), q);
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+  it('组合搜索保留语言名称、重音和符号条件', () => {
+    const db = new MemoDockStore(path.join(tmpRoot, 'mixed-symbols'));
+    try {
+      const expected = 'C++ 编译 🎯 café hello👋';
+      for (const content of [expected, 'C# 编译 50% cafeteria hello', 'C++ 说明']) {
+        db.upsertConversation({ externalId: content, platform: 'codex', title: '方案', messages: [{ role: 'user', content }] });
+      }
+      for (const q of ['C++ 编译', '编译 🎯', 'CAFÉ 编译', 'hello👋', 'C++ 🎯']) {
+        assert.deepEqual(db.search({ q }).items.map((row) => row.externalId), [expected], q);
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+  it('keeps symbol searches literal across results, snippets and message positions', () => {
+    const db = new MemoDockStore(path.join(tmpRoot, 'literal'));
+    try {
+      const main = db.upsertConversation({
+        externalId: 'literal',
+        platform: 'codex',
+        title: '计划🏖',
+        tags: ['💡'],
+        messages: [
+          { role: 'user', content: 'Codex 🚀' },
+          { role: 'assistant', content: 'C++ 70% 🚀 🎯 CAFÉ *?[', thinking: 'テスト_ ДоК' },
+          { role: 'user', content: '文件', attachments: [{ filename: '📎.txt' }] },
+        ],
+      });
+      const other = db.upsertConversation({
+        externalId: 'other',
+        platform: 'claude',
+        title: 'C#',
+        messages: [{ role: 'user', content: 'Codex 🚀 cafeteria' }, { role: 'assistant', content: '🎯' }],
+      });
+      for (const [q, field, seqs] of [
+        ['🏖', 'title', []], ['💡', 'none', []], ['%', 'content', [1]], ['_', 'content', [1]],
+        ['🚀 🎯', 'content', [1]], ['テスト', 'content', [1]], ['📎', 'attachment', [2]],
+        ['c++', 'content', [1]],
+        ['café', 'content', [1]], ['док', 'content', [1]], ['*?[', 'content', [1]],
+      ]) {
+        const { total, items } = db.search({ q });
+        assert.equal(total, 1, q);
+        assert.equal(items[0].id, main.id, q);
+        assert.equal(items[0].matchedField, field, q);
+        if (field !== 'none') assert.ok(items[0].snippet.toLowerCase().includes(q), q);
+        assert.deepEqual(db.findMatchingMessages(main.id, q), seqs, q);
+      }
+      assert.deepEqual(db.search({ q: 'C#' }).items.map((row) => row.id), [other.id]);
+      assert.deepEqual(db.findMatchingMessages(other.id, 'C++'), []);
+      assert.equal(db.search({ q: '[]' }).total, 0);
+      assert.equal(db.search({ q: '🚀', platform: 'claude' }).total, 1);
+      assert.equal(db.search({ q: '🚀', limit: 1, offset: 1 }).items.length, 1);
+      assert.equal(db.search({ q: '  ' }).total, 2);
+    } finally {
+      db.close();
+    }
   });
 
   it('supports Chinese single-char, multi-word, and mixed CJK/English FTS5 search with BM25 ranking, snippets & findMatchingMessages', () => {
@@ -268,6 +375,57 @@ describe('MemoDockStore Core Suite', () => {
     assert.equal(store.search({ q: '批量归档' }).total, 0);
   });
 
+  it('重同步等待其他连接提交后读取最新星标和标签', async () => {
+    const db = new MemoDockStore(path.join(tmpRoot, 'edit-lock'));
+    const input = {
+      platform: 'chatgpt', sourceKind: 'web_dom', externalId: 'live', title: '原题',
+      messages: [{ role: 'user', content: '原文' }],
+    };
+    const { id } = db.upsertConversation(input);
+    const writer = new Worker(`
+      const { parentPort, workerData } = require('node:worker_threads');
+      const { DatabaseSync } = require('node:sqlite');
+      const db = new DatabaseSync(workerData.path);
+      db.exec('BEGIN IMMEDIATE');
+      db.prepare('UPDATE conversations SET starred=1,tags_json=? WHERE id=?').run(JSON.stringify(['保留']), workerData.id);
+      parentPort.postMessage('writing');
+      setTimeout(() => {
+        db.exec('COMMIT');
+        db.close();
+      }, 150);
+    `, { eval: true, workerData: { path: db.dbPath, id } });
+    try {
+      await once(writer, 'message');
+      db.upsertConversation({ ...input, title: '网页新题' });
+      const saved = db.getConversation(id);
+      assert.equal(saved.title, '网页新题');
+      assert.equal(saved.starred, true);
+      assert.deepEqual(saved.tags, ['保留']);
+    } finally {
+      await writer.terminate();
+      db.close();
+    }
+  });
+
+  it('孤立附件清理等待正在写入的原件，写入回滚后仍可清理', () => {
+    const dir = path.join(tmpRoot, 'attachment-lock');
+    const db = new MemoDockStore(dir, { busyTimeoutMs: 60 });
+    const writer = new DatabaseSync(db.dbPath);
+    const file = path.join(db.attachmentsDir, 'pending.txt');
+    try {
+      writer.exec('BEGIN IMMEDIATE');
+      fs.writeFileSync(file, 'pending');
+      assert.throws(() => db.cleanupOrphanAttachments(), /busy|locked/i);
+      assert.equal(fs.readFileSync(file, 'utf8'), 'pending');
+      writer.exec('ROLLBACK');
+      assert.equal(db.cleanupOrphanAttachments().removedFiles, 1);
+      assert.equal(fs.existsSync(file), false);
+    } finally {
+      writer.close();
+      db.close();
+    }
+  });
+
   it('persists DataURL attachments with SHA-256 dedup, safe extensions, paginated+kind queryAttachments, diagnose, and orphan cleanup', () => {
     const expectedBuf = Buffer.from(SAMPLE_PNG_BASE64, 'base64');
     const expectedSha = crypto.createHash('sha256').update(expectedBuf).digest('hex');
@@ -416,6 +574,51 @@ describe('MemoDockStore Core Suite', () => {
     assert.ok(fs.existsSync(att1.localPath));
 
     assert.equal(store.diagnose().orphanAttachmentCount, 0);
+  });
+
+  it('网页同步保留本机改名和未加载的附件，不能按顺序借用其他文件的原件', () => {
+    const file = (name, local = false) => ({
+      filename: name + '.txt',
+      sourceUrl: 'https://files.invalid/' + name,
+      dataUrl: local ? 'data:text/plain,' + name : undefined,
+    });
+    const sync = (externalId, previousExternalId, title, content, attachments) => {
+      const { id } = store.upsertConversation({
+        platform: 'chatgpt', sourceKind: 'web_dom', externalId, previousExternalId, title,
+        messages: [{ role: 'user', content, attachments }],
+      });
+      return store.getConversation(id);
+    };
+    const draft = sync('web-draft', '', '初稿', '讨论', [file('red', true), file('blue', true)]);
+    store.updateConversation(draft.id, { title: '自定标题', starred: true, tags: ['重要'] });
+    const check = (row) => {
+      assert.equal(row.title, '自定标题');
+      assert.equal(row.starred, true);
+      assert.deepEqual(row.tags, ['重要']);
+      assert.equal(row.messages.length, 1);
+      assert.equal(row.messages[0].content, '讨论');
+      assert.equal(row.attachmentCount, 3);
+      const contents = Object.fromEntries(row.messages[0].attachments.map((a) =>
+        [a.filename, a.localPath ? fs.readFileSync(a.localPath, 'utf8') : '']
+      ));
+      assert.deepEqual(contents, { 'red.txt': 'red', 'blue.txt': 'blue', 'green.txt': '' });
+    };
+    check(sync('web-final', 'web-draft', '网页标题', '讨论', [file('green'), file('red')]));
+    check(sync('web-final', '', '又一标题', '讨论', [file('blue')]));
+    check(sync('web-final', '', '空白', '  '));
+    sync('web-repeat', '', '照片', '讨论', [file('red', true)]);
+    const fresh = { ...file('red', true), sourceUrl: 'https://files.invalid/red?v=2' };
+    const sameName = { ...file('blue', true), filename: 'red.txt' };
+    const repeat = sync('web-repeat', '', '照片', '讨论', [fresh, fresh, sameName]);
+    assert.equal(repeat.attachmentCount, 2);
+    assert.deepEqual(repeat.messages[0].attachments.map((a) => fs.readFileSync(a.localPath, 'utf8')).sort(), ['blue', 'red']);
+    delete fresh.sourceUrl;
+    delete sameName.sourceUrl;
+    sync('web-local', '', '照片', '讨论', [fresh, sameName]);
+    const partial = sync('web-local', '', '照片', '讨论', [sameName]);
+    assert.deepEqual(partial.messages[0].attachments.map((a) => fs.readFileSync(a.localPath, 'utf8')).sort(), ['blue', 'red']);
+    sync('web-auto', '', '初稿', '原文');
+    assert.equal(sync('web-auto', '', '新标题', '原文').title, '新标题');
   });
 
   it('Gemini旧标题需核对，并在后续同步和临时编号迁移时保留手动改名', () => {
@@ -589,6 +792,22 @@ describe('MemoDockStore Core Suite', () => {
     store.setSourceScanMtime(fakeFile, 1734400099999, 'synced');
     assert.equal(store.getSourceScanRecord(fakeFile)?.status, 'synced');
     assert.equal(store.getSourceScanMtime(fakeFile), 1734400099999);
+  });
+
+  it('续聊先遮盖再截断，只带已选消息，不修改原文', () => {
+    const body = '开头 password=' + 'example'.repeat(900) + ' 结尾';
+    const conv = {
+      platform: 'chatgpt', title: 'token=example', model: 'secret=example', updatedAt: '2026-12-26',
+      workspaceCwd: 'password=example', url: 'https://test.invalid/?token=example',
+      messages: [{ seq: 0, role: 'user', content: body }, { seq: 1, role: 'assistant', content: '不带走' }],
+    };
+    const prompt = buildContinuationPrompt(conv, { selectedSeqs: [0], userGoal: '密码：example' });
+    assert.doesNotMatch(prompt, /example|不带走/);
+    assert.ok(prompt.includes('开头 〔已遮盖〕 结尾'));
+    assert.equal(conv.messages[0].content, body);
+    const empty = buildContinuationPrompt(conv, { selectedSeqs: [] });
+    assert.ok(empty.includes('自选0条'));
+    assert.doesNotMatch(empty, /开头|不带走/);
   });
 
   it('续聊在预算内保留最新结论、角色、自选顺序及真实条数', () => {

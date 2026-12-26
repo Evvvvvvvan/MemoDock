@@ -9,6 +9,35 @@ import (
 	"time"
 )
 
+func TestRecallLiteral(t *testing.T) {
+	s := newStoreFixture(t)
+	r := NewMemory(s)
+	longID := strings.Repeat("z", 72)
+	ids := map[string]any{}
+	for _, content := range []string{"C", "C++", "C#", "🎯", longID, "RÉSUMÉ", "ray summary", "ДоК"} {
+		row, err := s.Upsert(M{"platform": "codex", "externalId": content, "title": "笔记", "messages": []M{{"role": "user", "content": content}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[content] = row["id"]
+	}
+	ids["résumé"], ids["док"] = ids["RÉSUMÉ"], ids["ДоК"]
+	for _, q := range []string{"C++", "C#", "🎯", longID, "résumé", "док"} {
+		page, err := s.Search(M{"q": q})
+		if rows := maps(page["items"]); err != nil || len(rows) != 1 || rows[0]["id"] != ids[q] {
+			t.Errorf("%q 搜索不符 %v %v", q, page["total"], err)
+		}
+		got, done, err := r.Recall(t.Context(), M{"query": q})
+		if err != nil {
+			t.Fatal(err)
+		}
+		done(false)
+		if rows := maps(got["regions"]); len(rows) != 1 || rows[0]["conversationId"] != ids[q] {
+			t.Errorf("%q 召回不符 %d", q, len(rows))
+		}
+	}
+}
+
 func TestRecallDeliveryWindow(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()

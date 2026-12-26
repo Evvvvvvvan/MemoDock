@@ -561,6 +561,11 @@ describe('HTTP REST API, Streamable HTTP MCP & Security Boundary Suite', () => {
         )
       ).json();
       assert.ok(prompt.includes('补充单元测试'));
+      for (const seqs of ['', 'bad,-1', '1,']) {
+        const result = await (await fetch(`${baseUrl}/api/conversations/${convId}/continue-prompt?seqs=${seqs}`)).json();
+        assert.ok(!result.prompt.includes('【用户】'));
+        assert.equal(result.prompt.includes('【助手】'), seqs === '1,');
+      }
 
       const mdText = await (await fetch(`${baseUrl}/api/conversations/${convId}/markdown`)).text();
       assert.ok(mdText.includes('# API全链路验收对话（已重命名）'));

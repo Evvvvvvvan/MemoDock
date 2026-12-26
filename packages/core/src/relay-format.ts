@@ -1,4 +1,4 @@
-import { clipTurn } from './continuation.js';
+import { clipTurn, redactSecrets } from './continuation.js';
 import type { RelayEntry, RelayKind } from './relay.js';
 import { PLATFORM_META } from './types.js';
 
@@ -22,19 +22,7 @@ export function recentContext(entries: RelayEntry[]) {
   }).slice(0, 6);
 }
 
-export function redactSecrets(text: string) {
-  let secrets = 0;
-  function hideSecret() {
-    secrets++;
-    return '〔已遮盖〕';
-  }
-  const value = text
-    .replace(/-----BEGIN [^\r\n-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^\r\n-]*PRIVATE KEY-----|$)/g, hideSecret)
-    .replace(/(?:\b(?:bearer\s+|(?:[a-z0-9_-]*[_-])?(?:api[_-]?key|access[_-]?token|token|authorization|password|secret)["']?\s*[:=]\s*["']?(?:bearer\s+|basic\s+)?)|(?:密钥|令牌|密码|口令)\s*[:：=]\s*)[^\s"'，,;；}]+/gi, hideSecret)
-    .replace(/\b(?:sk-|ghp_|github_pat_|xox[baprs]-|AKIA)[\w-]{12,}/g, hideSecret)
-    .replace(/([a-z][\w+.-]*:\/\/)[^/\s@]+:[^/\s@]+@/gi, (_, prefix) => prefix + hideSecret() + '@');
-  return { value, secrets };
-}
+export { redactSecrets };
 
 export function scrub(text: string, options: Options, project: string, files: string[]) {
   const raw = redactSecrets(text);

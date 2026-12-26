@@ -1,3 +1,4 @@
+import { useLiteralSearch } from '../../../core/src/memory-search';
 import { buildSnippetAroundQuery } from '../shared/formatters';
 import {
   DEFAULT_EXTENSION_SETTINGS,
@@ -104,19 +105,29 @@ export async function updateSettings(patch: Partial<ExtensionSettings>): Promise
   };
 }
 
-export async function getPendingQueue(): Promise<Record<string, PendingSyncItem>> {
+// 只改星标的操作不携带正文，重连后不应把旧快照覆盖回桌面。
+type PendingStar = Pick<PendingSyncItem, 'key' | 'queuedAt' | 'retryCount'> & { remoteId: string; starred: boolean };
+type PendingQueue = Record<string, PendingSyncItem | PendingStar>;
+
+export async function getPendingQueue(): Promise<PendingQueue> {
   const data = await chrome.storage.local.get(PENDING_QUEUE_KEY);
-  return (data[PENDING_QUEUE_KEY] || {}) as Record<string, PendingSyncItem>;
+  return (data[PENDING_QUEUE_KEY] || {}) as PendingQueue;
 }
 
-export async function savePendingQueue(queue: Record<string, PendingSyncItem>): Promise<void> {
+export async function savePendingQueue(queue: PendingQueue): Promise<number> {
   // Enforce bounded LRU queue size
   const entries = Object.entries(queue);
   if (entries.length > MAX_PENDING_ITEMS) {
     entries.sort((a, b) => (b[1].queuedAt || '').localeCompare(a[1].queuedAt || ''));
-    queue = Object.fromEntries(entries.slice(0, MAX_PENDING_ITEMS));
+    // 星标只占用快照对应的名额，不能挤掉尚未送达的聊天正文。
+    let chats = 0;
+    let stars = 0;
+    queue = Object.fromEntries(entries.filter(([, item]) =>
+      'payload' in item ? ++chats <= MAX_PENDING_ITEMS : ++stars <= MAX_LOCAL_SNAPSHOTS
+    ));
   }
   await chrome.storage.local.set({ [PENDING_QUEUE_KEY]: queue });
+  return Object.keys(queue).length;
 }
 
 export async function enqueuePendingSync(
@@ -143,7 +154,7 @@ export async function enqueuePendingSync(
     lastError,
   };
   try {
-    await savePendingQueue(queue);
+    return await savePendingQueue(queue);
   } catch {
     // Quota fallback: strip heavy base64 attachments from queued payload so text is never lost
     const slimPayload: UpsertConversationInput = {
@@ -158,9 +169,8 @@ export async function enqueuePendingSync(
       })),
     };
     queue[key].payload = slimPayload;
-    await savePendingQueue(queue);
+    return savePendingQueue(queue);
   }
-  return Object.keys(queue).length;
 }
 
 export async function removePendingSync(key: string): Promise<number> {
@@ -172,18 +182,19 @@ export async function removePendingSync(key: string): Promise<number> {
   return Object.keys(queue).length;
 }
 
-export async function updatePendingSyncStar(key: string, starred: boolean): Promise<void> {
+export async function updatePendingSyncStar(key: string, starred: boolean, remoteId?: string): Promise<void> {
   const queue = await getPendingQueue();
-  if (queue[key]) {
-    queue[key] = {
-      ...queue[key],
-      payload: {
-        ...queue[key].payload,
-        starred,
-      },
-    };
-    await savePendingQueue(queue);
+  const item = queue[key];
+  if (item && 'payload' in item) {
+    item.payload.starred = starred;
+  } else if (remoteId) {
+    queue[key] = { key, remoteId, starred, queuedAt: new Date().toISOString(), retryCount: 0 };
+  } else if (item) {
+    delete queue[key];
+  } else {
+    return;
   }
+  await savePendingQueue(queue);
 }
 
 export async function getLocalSnapshots(): Promise<Record<string, LocalSnapshotRecord>> {
@@ -334,7 +345,7 @@ export async function toggleLocalSnapshotStar(
   const nextStarred = !Boolean(snap.starred);
   const updated = await setLocalSnapshotStar(snap.id, nextStarred);
   if (!updated) return { ok: false };
-  await updatePendingSyncStar(snap.id, nextStarred);
+  await updatePendingSyncStar(snap.id, nextStarred, snap.remoteId);
   return { ok: true, starred: nextStarred, key: snap.id };
 }
 
@@ -352,18 +363,15 @@ export async function searchLocalSnapshots(query: {
   }
 
   const trimmedQ = (query.q || '').trim();
-  const terms = trimmedQ
-    ? trimmedQ
-        .toLowerCase()
-        .split(/\s+/)
-        .filter(Boolean)
-    : [];
+  const terms = useLiteralSearch(trimmedQ)
+    ? [trimmedQ.toLowerCase()]
+    : trimmedQ.toLowerCase().split(/\s+/).filter(Boolean);
 
   const matched: {
     snap: LocalSnapshotRecord;
     score: number;
     snippet: string;
-    matchedField: 'title' | 'content' | 'none';
+    matchedField: SearchResultItem['matchedField'];
   }[] = [];
 
   for (const snap of snapshots) {
@@ -391,11 +399,17 @@ export async function searchLocalSnapshots(query: {
       .join('\n');
     const bodyLower = fullBody.toLowerCase();
 
-    const allHit = terms.every((t) => titleLower.includes(t) || bodyLower.includes(t));
+    const names = snap.messages.flatMap((m) => (m.attachments || []).map((a) => a.filename || ''));
+    const nameText = names.join('\n').toLowerCase();
+    const tagText = (snap.tags || []).join('\n').toLowerCase();
+    const allHit = terms.every((t) =>
+      titleLower.includes(t) || bodyLower.includes(t) || nameText.includes(t) || tagText.includes(t)
+    );
     if (!allHit) continue;
 
     let score = 0;
     let titleHit = false;
+    let bodyHit = false;
     for (const t of terms) {
       if (titleLower.includes(t)) {
         score += 5;
@@ -403,14 +417,19 @@ export async function searchLocalSnapshots(query: {
       }
       if (bodyLower.includes(t)) {
         score += 2;
+        bodyHit = true;
       }
+      if (nameText.includes(t)) score += 4;
+      if (tagText.includes(t)) score += 5;
     }
 
+    const file = names.find((name) => terms.some((t) => name.toLowerCase().includes(t)));
+    const source = bodyHit ? fullBody : file || (titleHit ? snap.title : snap.preview);
     matched.push({
       snap,
       score,
-      snippet: buildSnippetAroundQuery(fullBody || snap.preview, trimmedQ),
-      matchedField: titleHit ? 'title' : 'content',
+      snippet: buildSnippetAroundQuery(source, trimmedQ),
+      matchedField: bodyHit ? 'content' : file ? 'attachment' : titleHit ? 'title' : 'none',
     });
   }
 

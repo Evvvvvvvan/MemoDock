@@ -32,15 +32,12 @@ func (r *Memory) ExportContext(ctx context.Context, project string) (memoryFile,
 			return err
 		}
 		// 导出全部有效的已确认摘要和当前自动项，不导出其他项目分享的偏好、路径及原文。
-		confirmed, err := mem.confirmed(ctx, project, "", int(^uint(0)>>1), nil)
+		confirmed, err := mem.confirmed(ctx, project, "", int(^uint(0)>>1), nil, true)
 		if err != nil {
 			return err
 		}
 		for _, row := range confirmed {
 			text := str(row["summary"])
-			if blockedText(text) || str(row["kind"]) == "note" {
-				continue
-			}
 			item := ContextItem{Summary: text, Level: "confirmed", Kind: str(row["kind"]), Platform: str(row["platform"]), ConversationID: str(row["conversationId"]), Seq: integer(row["seq"]), At: str(row["changedAt"])}
 			item.ID = StableID("export", jsonText(item))
 			f.Items = append(f.Items, item)

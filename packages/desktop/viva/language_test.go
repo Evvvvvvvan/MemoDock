@@ -31,6 +31,23 @@ func TestDesktopLanguage(t *testing.T) {
 	}
 }
 
+func TestImportProblemKeepsFileNames(t *testing.T) {
+	defer useEnglish.Store(useEnglish.Load())
+	for zh, en := range map[string]string{
+		"地图：一: 归档缺少附件 资料：图.txt":    "地图：一: Missing attachment · 资料：图.txt",
+		"地图：二: 附件内容与归档摘要不一致：图.txt": "地图：二: Attachment checksum mismatch · 图.txt",
+	} {
+		useEnglish.Store(false)
+		if got := importProblem(zh); got != zh {
+			t.Errorf("中文原名被改变 %q", got)
+		}
+		useEnglish.Store(true)
+		if got := importProblem(zh); got != en {
+			t.Errorf("英文提示或原名不符 %q", got)
+		}
+	}
+}
+
 func TestEnglishPlaceholders(t *testing.T) {
 	fields := regexp.MustCompile(`%[-+ #0-9.]*[a-zA-Z%]`)
 	for zh, en := range englishText {

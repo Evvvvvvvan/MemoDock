@@ -1,3 +1,4 @@
+import { ui } from '../shared/language';
 import { InsertTextResponse } from '../shared/types';
 import { PlatformAdapter } from './adapters';
 
@@ -43,7 +44,7 @@ function isElementVisibleAndEditable(el: Element): el is HTMLElement {
 }
 
 function isLikelySearchInput(el: HTMLElement): boolean {
-  if (el.closest('nav, aside, header')) return true;
+  if (el.closest('nav, aside, header, [role="search"], [role="searchbox"]')) return true;
   if (el instanceof HTMLInputElement && el.type === 'search') return true;
   const hint = `${el.getAttribute('placeholder') || ''} ${el.getAttribute('aria-label') || ''} ${el.id || ''}`.toLowerCase();
   return /\bsearch\b|搜索历史|搜索对话/.test(hint);
@@ -55,8 +56,7 @@ function findBestComposer(adapter: PlatformAdapter | null, strict = false): { el
     ...GENERIC_COMPOSER_SELECTORS,
   ];
   const seen = new Set<Element>();
-  const primaryMatches: { el: HTMLElement; selector: string }[] = [];
-  const fallbackMatches: { el: HTMLElement; selector: string }[] = [];
+  let aiModeInput: { el: HTMLElement; selector: string } | null = null;
 
   for (const sel of selectors) {
     let nodes: NodeListOf<Element>;
@@ -70,21 +70,14 @@ function findBestComposer(adapter: PlatformAdapter | null, strict = false): { el
       seen.add(node);
       if (!isElementVisibleAndEditable(node)) continue;
       if (strict && !(node instanceof HTMLTextAreaElement) && !node.isContentEditable) continue;
-      if (isLikelySearchInput(node)) {
-        fallbackMatches.push({ el: node, selector: sel });
-      } else {
-        primaryMatches.push({ el: node, selector: sel });
+      if (!isLikelySearchInput(node)) return { el: node, selector: sel };
+      // 普通历史搜索框不能接收续聊稿。Google AI模式的追问框可能与搜索栏共用。
+      if (!strict && adapter?.platform === 'google_ai_mode' && node.matches('textarea[name="q"]')) {
+        aiModeInput ??= { el: node, selector: sel };
       }
     }
   }
-
-  if (primaryMatches.length > 0) {
-    return primaryMatches[0];
-  }
-  if (!strict && fallbackMatches.length > 0) {
-    return fallbackMatches[0];
-  }
-  return null;
+  return aiModeInput;
 }
 
 function insertIntoTextAreaOrInput(
@@ -94,6 +87,8 @@ function insertIntoTextAreaOrInput(
   el.focus();
   const existing = el.value || '';
   const nextVal = existing.trim().length > 0 ? `${existing.trimEnd()}\n\n${text}` : text;
+
+  if (el.maxLength >= 0 && nextVal.length > el.maxLength) return false;
 
   const proto =
     el instanceof HTMLTextAreaElement
@@ -115,11 +110,11 @@ function insertIntoTextAreaOrInput(
     // ignore if InputEvent constructor options unsupported
   }
 
-  if (nativeSetter) {
-    nativeSetter.call(el, nextVal);
-  } else {
-    el.value = nextVal;
-  }
+  const write = (value: string) => {
+    if (nativeSetter) nativeSetter.call(el, value);
+    else el.value = value;
+  };
+  write(nextVal);
 
   try {
     el.setSelectionRange(nextVal.length, nextVal.length);
@@ -140,8 +135,16 @@ function insertIntoTextAreaOrInput(
   }
   el.dispatchEvent(new Event('change', { bubbles: true }));
 
-  const checkToken = text.trim().slice(0, 24);
-  return !checkToken || el.value.includes(checkToken);
+  // 页面可在处理输入事件时裁剪或替换内容，须核对包括原草稿在内的完整结果。
+  if (!el.isConnected) return false;
+  const expected = nextVal.replace(/\r\n?/g, '\n');
+  if (el.value === expected) return true;
+  // 只撤回本次写入造成的截断，不能覆盖编辑器从别处恢复的草稿。
+  if (el.value !== existing && expected.startsWith(el.value)) {
+    write(existing);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  return false;
 }
 
 function moveCaretToEnd(el: HTMLElement): void {
@@ -250,13 +253,14 @@ export function insertTextIntoAiComposer(
   text: string,
   adapter: PlatformAdapter | null
 ): InsertTextResponse {
+  if (!adapter) return { ok: false, inserted: false, error: ui('unsupportedPage') };
   if (!text || !text.trim()) {
-    return { ok: false, inserted: false, error: '续聊文本为空' };
+    return { ok: false, inserted: false, error: ui('noDraft') };
   }
 
   const found = findBestComposer(adapter);
   if (!found) {
-    return { ok: false, inserted: false, error: '当前页面未检测到可写入的AI输入框' };
+    return { ok: false, inserted: false, error: ui('insertFailed') };
   }
 
   const { el, selector } = found;
@@ -274,7 +278,7 @@ export function insertTextIntoAiComposer(
   if (ok) {
     return { ok: true, inserted: true, selector };
   }
-  return { ok: false, inserted: false, selector, error: 'AI输入框拒绝写入内容' };
+  return { ok: false, inserted: false, selector, error: ui('insertFailed') };
 }
 
 export async function fillNewChat(adapter: PlatformAdapter | null, target: string, origin: string, text?: string): Promise<string> {

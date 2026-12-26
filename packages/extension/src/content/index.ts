@@ -652,19 +652,29 @@ class MemoDockContentSync {
   }
 
   private async insertContinuePrompt(): Promise<boolean> {
+    const adapter = this.adapter;
+    if (!adapter) return false;
+    const href = window.location.href;
+    const id = this.safeGetConversationId();
+    const samePage = () => this.adapter === adapter && window.location.href === href && this.safeGetConversationId() === id;
+    const emptyChat = () => !this.safeGetExplicitConversationId() && !this.lastMessageCount && !adapter.isStreaming(document);
     const extracted = await this.extractPayload();
+    if (!samePage()) return false;
     let prompt = '';
     let sourceLabel = ui('currentChat');
 
     if (extracted) {
       prompt = buildContinuationPromptFromConversation(extracted.payload);
-    } else {
+    } else if (emptyChat()) {
       // On an empty new-chat page, automatically pull the latest MemoDock conversation for 1-click continuation!
       try {
         const latest = (await chrome.runtime.sendMessage({
           type: 'GET_LATEST_CONTINUATION_PROMPT',
         } as BackgroundRequest)) as { ok?: boolean; prompt?: string; title?: string } | undefined;
         if (latest?.ok && latest.prompt) {
+          // 等待本机返回时，网页可能已切到另一段对话，或在原地址加载出了消息。
+          if (!samePage() || !emptyChat() || await this.extractPayload()) return false;
+          if (!samePage()) return false;
           prompt = latest.prompt;
           sourceLabel = latest.title ? `「${latest.title.slice(0, 16)}」` : ui('recentChat');
         }
@@ -678,7 +688,7 @@ class MemoDockContentSync {
       return false;
     }
 
-    const res = insertTextIntoAiComposer(prompt, this.adapter);
+    const res = insertTextIntoAiComposer(prompt, adapter);
     if (res.ok && res.inserted) {
       this.pill?.showToast(ui('insertedFrom', sourceLabel));
       return true;

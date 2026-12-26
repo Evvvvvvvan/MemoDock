@@ -376,6 +376,30 @@ func TestStoreColdWALStartupAndExternalRead(t *testing.T) {
 }
 
 func TestWebSyncKeepsLocalEditsAndFiles(t *testing.T) {
+	t.Run("PartialHistory", func(t *testing.T) {
+		s := newStoreFixture(t)
+		messages := []M{{"role": "user", "content": "问题一"}, {"role": "assistant", "content": "回答一"},
+			{"role": "user", "content": "问题二"}, {"role": "assistant", "content": "回答二"}}
+		var stamps []string
+		for _, visible := range [][]M{messages, messages[2:], messages[:2], messages} {
+			result, err := s.Upsert(M{"platform": "gemini", "externalId": "thread", "sourceKind": "web_dom", "messages": visible})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.Conversation(str(result["id"]))
+			if err != nil || len(maps(got["messages"])) != len(messages) {
+				t.Fatal("可见窗口变化时丢失历史", err)
+			}
+			var current []string
+			for _, msg := range maps(got["messages"]) {
+				current = append(current, memoryStamp(msg))
+			}
+			if stamps != nil && !slices.Equal(current, stamps) {
+				t.Fatal("未加载的原话丢失了记忆引用")
+			}
+			stamps = current
+		}
+	})
 	s := newStoreFixture(t)
 	file := func(name string, local bool) M {
 		f := M{"filename": name + ".txt", "sourceUrl": "https://files.invalid/" + name}

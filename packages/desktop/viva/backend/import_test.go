@@ -127,7 +127,110 @@ func testImportWithoutID(t *testing.T) {
 	load(claude, 0, 1, 0)
 }
 
+func testSnapshotZipMemory(t *testing.T) {
+	source, target := newStoreFixture(t), newStoreFixture(t)
+	project := t.TempDir()
+	id := projectDialog(t, source, project, "archive", M{"role": "user", "content": "按地区展示"})
+	memory := NewMemory(source)
+	board, err := memory.Relay(t.Context(), M{"project": project, "type": "read"}, nil)
+	if err != nil || len(maps(board["entries"])) != 1 {
+		t.Fatal(board, err)
+	}
+	ref := maps(board["entries"])[0]
+	if _, err := memory.Relay(t.Context(), M{"project": project, "type": "mark", "ref": ref, "kind": "decision", "summary": "按地区展示"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := memory.Relay(t.Context(), M{"project": project, "type": "save", "refs": []M{ref}, "goal": "完成报表"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var archive bytes.Buffer
+	if err := source.ExportZIP(t.Context(), nil, &archive); err != nil {
+		t.Fatal(err)
+	}
+	backup, err := source.Backup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(str(backup["path"]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target.Dir, "backups", "source.db"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := target.Restore("source.db"); err != nil {
+		t.Fatal(err)
+	}
+	memory = NewMemory(target)
+	for range 2 {
+		if result, err := target.Import("data.zip", "auto", archive.Bytes()); err != nil || result["updated"] != 1 {
+			t.Fatal(result, err)
+		}
+		got, err := memory.Relay(t.Context(), M{"project": project, "type": "read"}, nil)
+		if err != nil || integer(got["invalid"]) != 0 || len(maps(got["saved"])) != 1 || maps(got["entries"])[0]["stamp"] != ref["stamp"] {
+			t.Fatal("原话未变，决定或进度失效", err)
+		}
+	}
+	c, err := target.Conversation(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	maps(c["messages"])[0]["content"] = "按来源展示"
+	result, err := target.Import("edit.json", "memodock", []byte(jsonText(M{"conversations": []M{c}})))
+	if err != nil || result["updated"] != 1 {
+		t.Fatal(result, err)
+	}
+	got, err := memory.ReadProjectMemory(t.Context(), M{"project": project})
+	if err != nil || len(maps(got["memories"])) != 0 {
+		t.Fatal("原文变化后仍沿用旧决定", got, err)
+	}
+}
+
+func testPiZipOriginals(t *testing.T) {
+	for _, platform := range []string{"pi", "omp"} {
+		t.Run(platform, func(t *testing.T) {
+			s := newStoreFixture(t)
+			file := importDataURL("sample.txt", "text/plain", []byte("本地原件"))
+			item, err := s.Upsert(M{"platform": platform, "externalId": "sample", "title": "会话", "messages": []M{
+				{"externalId": "one", "role": "user", "content": "保留内容", "attachments": []M{file}},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := str(item["id"])
+			var buf bytes.Buffer
+			if err := s.ExportZIP(t.Context(), nil, &buf); err != nil {
+				t.Fatal(err)
+			}
+			c, err := s.Conversation(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			name := str(maps(maps(c["messages"])[0]["attachments"])[0]["localPath"])
+			if err := os.Rename(name, name+".prior"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Update(id, M{"title": "我的标题", "starred": true, "tags": []string{"保留"}}); err != nil {
+				t.Fatal(err)
+			}
+			result, err := s.Import("pi.zip", "auto", buf.Bytes())
+			if err != nil || result["updated"] != 1 {
+				t.Fatal(result, err)
+			}
+			got, err := s.Conversation(id)
+			if err != nil || got["title"] != "我的标题" || !truth(got["starred"]) || len(texts(got["tags"])) != 1 {
+				t.Fatal("重导未保留本机标记", err)
+			}
+			if body, err := os.ReadFile(name); err != nil || string(body) != "本地原件" {
+				t.Fatal("原件未补回", err)
+			}
+		})
+	}
+}
+
 func TestImportZipRoundTrip(t *testing.T) {
+	t.Run("SnapshotMemory", testSnapshotZipMemory)
+	t.Run("PiOriginals", testPiZipOriginals)
 	t.Run("WithoutID", testImportWithoutID)
 	t.Run("PartialReimport", testReimportPreservesOriginals)
 	s := newStoreFixture(t)

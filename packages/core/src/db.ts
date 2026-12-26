@@ -1198,7 +1198,13 @@ export class MemoDockStore {
       const attachmentNames: string[] = [];
 
       const preparedMessages = finalMessages.map((m, idx) => {
-        const msgId = crypto
+        // 备份和网页局部同步会用序号填补空编号，同一条原文需要保留本库中项目标记引用的编号。
+        const saved = existing && (input.sourceKind === 'import' || input.sourceKind === 'web_dom')
+          ? existingDetail?.messages[idx] : undefined;
+        const messageExternalId = m.externalId || String(idx);
+        const unchanged = saved && saved.seq === idx && saved.externalId === messageExternalId && saved.role === m.role
+          && saved.content === (m.content || '') && saved.thinking === (m.thinking || '');
+        const msgId = unchanged ? saved.id : crypto
           .createHash('sha256')
           .update(`${id}:${idx}:${m.externalId || ''}`)
           .digest('hex')
@@ -1218,7 +1224,7 @@ export class MemoDockStore {
         return {
           id: msgId,
           seq: idx,
-          externalId: m.externalId || String(idx),
+          externalId: messageExternalId,
           role: m.role,
           content: msgContent,
           thinking: m.thinking || '',

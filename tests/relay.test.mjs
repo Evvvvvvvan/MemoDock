@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
 import path from 'node:path';
-import { MemoDockStore } from '@memodock/core';
+import { exportConversationsZip, importBufferIntoStore, MemoDockStore } from '@memodock/core';
 import { runRelay, proposeProjectMemory, readProjectMemory } from '../packages/core/dist/relay.js';
 import { rankMemory } from '../packages/core/dist/memory-search.js';
 import { composeRelay, privacyDefault, recentContext, scrub } from '../packages/core/dist/relay-format.js';
@@ -31,6 +31,52 @@ function setup(t) {
   }).id;
   return { store, project, other, write, load, memory, propose };
 }
+
+test('网页局部加载时已确认的原话仍可检索', (t) => {
+  const { store, load, memory } = setup(t);
+  const messages = ['问题一', '回答一', '问题二', '回答二'].map((content, i) => ({
+    role: i % 2 ? 'assistant' : 'user', content,
+  }));
+  const sync = visible => store.upsertConversation({
+    platform: 'gemini', externalId: 'thread', sourceKind: 'web_dom', title: '会话', messages: visible,
+  });
+  load({ type: 'attach', conversationId: sync(messages).id });
+  const refs = load().entries;
+  for (const ref of refs) load({ type: 'mark', ref, kind: 'decision', summary: ref.content });
+  for (const visible of [messages.slice(2), messages.slice(0, 2), messages]) {
+    sync(visible);
+    assert.equal(load().invalid, 0);
+    assert.equal(memory().length, 4);
+  }
+});
+
+test('恢复快照再导入完整ZIP时保留已确认决定，实际改写的原话仍会失效', (t) => {
+  const { store, project, load, memory } = setup(t);
+  const { id } = store.upsertConversation({
+    platform: 'codex', externalId: 'sample', workspaceCwd: project, title: '报表',
+    messages: [{ role: 'user', content: '按地区展示' }],
+  });
+  const [ref] = load().entries;
+  load({ type: 'mark', ref, kind: 'decision', summary: '按地区展示' });
+  load({ type: 'save', refs: [ref], goal: '完成报表' });
+  const backup = store.createSnapshotBackup();
+  const zip = Buffer.from(exportConversationsZip(store.getAllConversations()));
+  store.restoreBackup(path.basename(backup.path));
+  for (let i = 0; i < 2; i++) {
+    assert.equal(importBufferIntoStore(store, zip, 'data.zip').updated, 1);
+    const board = load();
+    assert.equal(board.invalid, 0);
+    assert.equal(board.saved[0].stamp, ref.stamp);
+    assert.equal(board.entries[0].stamp, ref.stamp);
+    assert.deepEqual(memory().map(m => m.summary), ['按地区展示']);
+  }
+  const chat = store.getConversation(id);
+  chat.messages[0].content = '按来源展示';
+  const edited = Buffer.from(exportConversationsZip([chat]));
+  assert.equal(importBufferIntoStore(store, edited, 'edit.zip').updated, 1);
+  assert.equal(memory().length, 0);
+  assert.equal(load().invalid, 1);
+});
 
 test('关联目录按同一项目检索和审核，移出后标记仍属于原目录', (t) => {
   const { store, project, other, write, load, memory, propose } = setup(t);

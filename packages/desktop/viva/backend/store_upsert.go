@@ -362,6 +362,38 @@ func (s *Store) persistAttachment(id, msg, created string, a M, reuse map[string
 		"sourceUrl": source, "createdAt": created}, nil
 }
 
+// Pi 日志没有新增消息时只补回同一条消息、同名且摘要一致的原件，不重新写入会话。
+func (s *Store) restorePiOriginals(id string, old, incoming []M) error {
+	for i, msg := range incoming {
+		files := maps(msg["attachments"])
+		if len(files) == 0 {
+			continue
+		}
+		index := make(map[[2]string]M)
+		for _, file := range maps(old[i]["attachments"]) {
+			index[[2]string{str(file["filename"]), str(file["sha256"])}] = file
+		}
+		for _, file := range files {
+			staged, ok := file["staged"].(stagedAttachment)
+			if !ok || !staged.verified {
+				continue
+			}
+			target := index[[2]string{str(file["filename"]), staged.digest}]
+			if target == nil {
+				continue
+			}
+			saved, err := s.persistAttachment(id, str(old[i]["id"]), str(old[i]["createdAt"]), file, nil)
+			if err != nil {
+				return err
+			}
+			if err := s.Exec("UPDATE attachments SET local_path=?,size_bytes=? WHERE id=?", saved["localPath"], saved["sizeBytes"], target["id"]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (s *Store) Upsert(in M) (M, error) {
 	external := strings.TrimSpace(str(in["externalId"]))
 	if external == "" {
@@ -419,7 +451,7 @@ func (s *Store) Upsert(in M) (M, error) {
 			}
 			if in["sourceKind"] == "import" {
 				if len(old) == len(clean) {
-					return nil
+					return tx.restorePiOriginals(id, old, clean)
 				}
 				in = gomaps.Clone(in)
 				delete(in, "starred")
@@ -608,6 +640,14 @@ func (s *Store) Upsert(in M) (M, error) {
 			ex := str(msg["externalId"])
 			pos := strconv.Itoa(i)
 			prev := previous[agentKey(msg)]
+			// 备份和网页局部同步会用序号填补空编号。只从本库同一会话的相同原文取回标记所引用的 ID。
+			if existing != nil && i < len(old) && (in["sourceKind"] == "import" || in["sourceKind"] == "web_dom") {
+				prior := old[i]
+				if integer(prior["seq"]) == i && prior["externalId"] == storeFirst(ex, pos) && prior["role"] == msg["role"] &&
+					prior["content"] == str(msg["content"]) && prior["thinking"] == str(msg["thinking"]) {
+					prev = prior
+				}
+			}
 			msgID := str(prev["id"])
 			if msgID == "" {
 				msgID = hash(id + ":" + pos + ":" + ex)[:24]

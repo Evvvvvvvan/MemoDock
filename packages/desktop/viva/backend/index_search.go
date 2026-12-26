@@ -50,6 +50,7 @@ func literalPattern(q string) string {
 }
 
 func useLiteralSearch(q string) bool {
+	lower := indexLower(q)
 	// 单独搜索 C++、C# 等名称时，去掉运算符会误命中所有以 C 开头的单词。
 	if len(strings.Fields(q)) == 1 {
 		// 分词器不收录的字母不能从单词中间丢掉。
@@ -58,12 +59,23 @@ func useLiteralSearch(q string) bool {
 		}) >= 0 {
 			return true
 		}
+		// 文件名中的点和连字符需一起匹配，不能把分散在正文中的词拼成附件命中。
+		if dot := strings.LastIndexByte(lower, '.'); dot > 0 {
+			ext := lower[dot+1:]
+			if len(ext) > 0 && ext[0] >= 'a' && safeStoreExt.MatchString(ext) {
+				return true
+			}
+		}
+		// 文件名里的长编号也会被索引跳过，需按完整文件名查找。
+		if len(lower) > 64 {
+			for _, part := range indexParts.FindAllString(lower, -1) {
+				if len(part) > 64 && indexLatin(part[0]) {
+					return true
+				}
+			}
+		}
 	}
-	// 索引跳过超过64个字符的标识符，SQLite的unicode61也不会为单独的下划线建词。
-	lower := indexLower(q)
-	if len(lower) > 64 && strings.Trim(lower, "abcdefghijklmnopqrstuvwxyz0123456789_") == "" {
-		return true
-	}
+	// 标识符可以带下划线，但SQLite的unicode61不会为单独的下划线建词。
 	return q != "" && !indexParts.MatchString(strings.ReplaceAll(lower, "_", ""))
 }
 

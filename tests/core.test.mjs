@@ -156,6 +156,7 @@ describe('MemoDockStore Core Suite', () => {
   it('keeps symbol searches literal across results, snippets and message positions', () => {
     const db = new MemoDockStore(path.join(tmpRoot, 'literal'));
     try {
+      const filename = 'manual-' + 'a'.repeat(72) + '.txt';
       const main = db.upsertConversation({
         externalId: 'literal',
         platform: 'codex',
@@ -164,30 +165,39 @@ describe('MemoDockStore Core Suite', () => {
         messages: [
           { role: 'user', content: 'Codex 🚀' },
           { role: 'assistant', content: 'C++ 70% 🚀 🎯 CAFÉ *?[', thinking: 'テスト_ ДоК' },
-          { role: 'user', content: '文件', attachments: [{ filename: '📎.txt' }] },
+          { role: 'user', content: '文件', attachments: [{ filename: '📎.txt' }, { filename }, { filename: 'route-test.txt' }] },
         ],
       });
       const other = db.upsertConversation({
         externalId: 'other',
         platform: 'claude',
         title: 'C#',
-        messages: [{ role: 'user', content: 'Codex 🚀 cafeteria' }, { role: 'assistant', content: '🎯' }],
+        messages: [
+          { role: 'user', content: 'Codex 🚀 cafeteria', attachments: [{ filename: 'route-testing.txt' }] },
+          { role: 'assistant', content: '🎯' },
+        ],
       });
       for (const [q, field, seqs] of [
         ['🏖', 'title', []], ['💡', 'none', []], ['%', 'content', [1]], ['_', 'content', [1]],
         ['🚀 🎯', 'content', [1]], ['テスト', 'content', [1]], ['📎', 'attachment', [2]],
-        ['c++', 'content', [1]],
+        ['c++', 'content', [1]], [filename, 'attachment', [2]],
+        ['ROUTE-test.txt', 'attachment', [2]], [filename.slice(0, -4), 'attachment', [2]],
         ['café', 'content', [1]], ['док', 'content', [1]], ['*?[', 'content', [1]],
       ]) {
         const { total, items } = db.search({ q });
         assert.equal(total, 1, q);
         assert.equal(items[0].id, main.id, q);
         assert.equal(items[0].matchedField, field, q);
-        if (field !== 'none') assert.ok(items[0].snippet.toLowerCase().includes(q), q);
+        if (field !== 'none') assert.ok(items[0].snippet.toLowerCase().includes(q.toLowerCase()), q);
         assert.deepEqual(db.findMatchingMessages(main.id, q), seqs, q);
       }
       assert.deepEqual(db.search({ q: 'C#' }).items.map((row) => row.id), [other.id]);
       assert.deepEqual(db.findMatchingMessages(other.id, 'C++'), []);
+      assert.equal(db.search({ q: filename + ' 计划' }).total, 1);
+      assert.equal(db.search({ q: filename + ' 其他' }).total, 0);
+      assert.equal(db.search({ q: 'route test' }).total, 2);
+      assert.equal(db.search({ q: 'route-test.txt 计划' }).total, 1);
+      assert.equal(db.search({ q: 'route-test.txt 其他' }).total, 0);
       assert.equal(db.search({ q: '[]' }).total, 0);
       assert.equal(db.search({ q: '🚀', platform: 'claude' }).total, 1);
       assert.equal(db.search({ q: '🚀', limit: 1, offset: 1 }).items.length, 1);

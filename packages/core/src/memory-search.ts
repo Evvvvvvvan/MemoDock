@@ -4,10 +4,13 @@ import { tokenizeForFts } from './tokenizer.js';
 export function useLiteralSearch(q: string): boolean {
   if (!q) return false;
   const lower = q.toLowerCase();
-  if (!/\s/.test(q) && (/[+#]/.test(q) || /(?![\x00-\x7f\u3400-\u9fff\uf900-\ufaff])[\p{L}\p{M}\p{So}]/u.test(q))) {
-    return true;
+  if (!/\s/.test(q)) {
+    if (/[+#]/.test(q) || /[a-z0-9_]{65}/.test(lower)) return true;
+    // 文件名中的点和连字符需一起匹配，不能把分散在正文中的词拼成附件命中。
+    if (/\S\.[a-z][a-z0-9]{0,9}$/.test(lower)) return true;
+    if (/(?![\x00-\x7f\u3400-\u9fff\uf900-\ufaff])[\p{L}\p{M}\p{So}]/u.test(q)) return true;
   }
-  return /^[a-z0-9_]{65,}$/.test(lower) || !/[\u3400-\u9fff\uf900-\ufaffa-z0-9]/.test(lower);
+  return !/[\u3400-\u9fff\uf900-\ufaffa-z0-9]/.test(lower);
 }
 
 // 组合搜索保留每个原文条件，普通词继续用全文索引。纯符号短语按完整输入匹配。

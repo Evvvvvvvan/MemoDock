@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 import { buildBackend } from './legacy-desktop/bundle.mjs';
 import { buildMcpConfig, MemoDockStore, resolveMcpRuntime } from '@memodock/core';
@@ -122,6 +123,41 @@ test('桌面私有桥在独立 Node 中运行，配对、召回线程和 Stdio �
   assert.equal(sync.event, 'syncCompleted');
   assert.ok(Array.isArray(sync.data.results));
   assert.deepEqual(await receive(), { id: syncId, result: sync.data });
+  assert.equal(await call('shutdown'), true);
+  await stopped();
+});
+
+test('桌面桥读取活动WAL索引，未提交和提交后的归档状态可区分', { timeout: 15000 }, async (t) => {
+  const { runtime, call, stopped } = await start(t);
+  const home = path.join(path.dirname(runtime.dataDir), '.codex');
+  const file = path.join(home, 'sessions', 'case.jsonl');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, [
+    { type: 'session_meta', payload: { id: 'wal' } },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'WAL sample' }] } },
+  ].map(row => JSON.stringify(row)).join('\n') + '\n');
+  const headers = { 'X-MemoDock-Token': runtime.authToken, 'Content-Type': 'application/json' };
+  const sync = async expected => {
+    const response = await fetch(runtime.apiBaseUrl + '/api/sync/agents', {
+      method: 'POST', headers, body: JSON.stringify({ agent: 'codex' }),
+    });
+    assert.equal(response.status, 200);
+    const { summary } = await response.json();
+    assert.deepEqual(summary.results.find(item => item.agent === 'codex').errors, []);
+    const list = await fetch(runtime.apiBaseUrl + '/api/search?platform=codex', { headers });
+    assert.equal((await list.json()).items[0].sourceArchive, expected);
+  };
+  const writer = new DatabaseSync(path.join(home, 'state_5.sqlite'));
+  try {
+    writer.exec('PRAGMA journal_mode=WAL; CREATE TABLE threads(id,archived,rollout_path)');
+    writer.prepare("INSERT INTO threads VALUES('wal',0,?)").run(file);
+    writer.exec('BEGIN IMMEDIATE; UPDATE threads SET archived=1');
+    await sync('active');
+    writer.exec('COMMIT');
+    await sync('archived');
+  } finally {
+    writer.close();
+  }
   assert.equal(await call('shutdown'), true);
   await stopped();
 });

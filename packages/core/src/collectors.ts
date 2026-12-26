@@ -4,9 +4,13 @@ import { execFileSync, fork, type ChildProcess } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { deserialize, serialize } from 'node:v8';
 import zlib from 'node:zlib';
 import { MemoDockStore } from './db.js';
-import { archiveMetadata, openSourceDatabase, type CollectedChat, type SourceScan } from './source-inventory.js';
+import {
+  archiveMetadata, copySourceDatabase, LogGapError, openSourceDatabase, readingSource, readLiveSource, readSourceIndex,
+  type CollectedChat, type SourceRequest, type SourceScan,
+} from './source-inventory.js';
 import { makeStableId } from './stable-id.js';
 import { workBuddyTitle, workBuddyWrapped } from './workbuddy.js';
 import {
@@ -1375,6 +1379,8 @@ function parseCursorComposerObj(
 }
 
 export function parseCursorDb(filePath: string): UpsertConversationInput[] {
+  const isolated = readLiveSource<CollectedChat[]>({ kind: 'cursor', file: filePath });
+  if (isolated) return isolated;
   const results: UpsertConversationInput[] = [];
   const seenIds = new Set<string>();
   const addResult = (conv: UpsertConversationInput | null) => {
@@ -1389,7 +1395,7 @@ export function parseCursorDb(filePath: string): UpsertConversationInput[] {
   try {
     db.exec('PRAGMA busy_timeout = 3000;');
     db.exec('PRAGMA query_only = ON;');
-    db.exec('PRAGMA trusted_schema = OFF;');
+    db.exec('PRAGMA trusted_schema = OFF; BEGIN;');
 
     const tables = new Set(
       (
@@ -1701,10 +1707,6 @@ export function parseOpenCodeSession(filePath: string): CollectedChat | null {
     updatedAt: toIsoTime(timeObj.updated || obj.updatedAt) || stat.mtime.toISOString(),
     messages: parsed,
   };
-}
-
-class LogGapError extends Error {
-  readonly name = 'LogGapError';
 }
 
 export function decompressZstdFrames(buf: Buffer): string {
@@ -2173,6 +2175,8 @@ function parseMaybeJsonContent(raw: unknown): { content: string; thinking: strin
 }
 
 function parseHermesDb(filePath: string, sourceMtimeMs: number): CollectedChat[] {
+  const isolated = readLiveSource<CollectedChat[]>({ kind: 'hermes', file: filePath, sourceMtimeMs });
+  if (isolated) return isolated;
   const { db, close } = openSourceDatabase(filePath);
   try {
     db.exec('PRAGMA busy_timeout=3000; PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; BEGIN');
@@ -2315,6 +2319,8 @@ function readZCodeParts(
 }
 
 export function parseZCodeDb(filePath: string): CollectedChat[] {
+  const isolated = readLiveSource<CollectedChat[]>({ kind: 'zcode', file: filePath });
+  if (isolated) return isolated;
   const results: CollectedChat[] = [];
   const stat = fs.statSync(filePath);
   const { db, close } = openSourceDatabase(filePath);
@@ -2322,7 +2328,7 @@ export function parseZCodeDb(filePath: string): CollectedChat[] {
   try {
     db.exec('PRAGMA busy_timeout = 3000;');
     db.exec('PRAGMA query_only = ON;');
-    db.exec('PRAGMA trusted_schema = OFF;');
+    db.exec('PRAGMA trusted_schema = OFF; BEGIN;');
 
     const tableRows = db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
@@ -3221,4 +3227,33 @@ export async function syncLocalAgentsAsync(
     results,
     totalSynced: results.reduce((sum, r) => sum + r.synced, 0),
   };
+}
+
+// 仅在独立读取进程中执行固定的收录任务。路径经管道传入，不把来源数据拼入命令行。
+if (readingSource) {
+  try {
+    const task: SourceRequest = deserialize(fs.readFileSync(0));
+    let value;
+    switch (task.kind) {
+      case 'codex':
+      case 'antigravity':
+        value = [...readSourceIndex(task)];
+        break;
+      case 'cursor':
+        value = parseCursorDb(task.file);
+        break;
+      case 'hermes':
+        value = parseHermesDb(task.file, task.sourceMtimeMs);
+        break;
+      case 'zcode':
+        value = parseZCodeDb(task.file);
+        break;
+      case 'snapshot':
+        value = copySourceDatabase(task.file, task.target);
+        break;
+    }
+    fs.writeFileSync(1, serialize({ value }));
+  } catch (err) {
+    fs.writeFileSync(1, serialize({ error: err instanceof Error ? err.message : String(err), gap: err instanceof LogGapError }));
+  }
 }

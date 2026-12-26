@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -74,6 +75,162 @@ it('外部WAL来源只读时不创建或改写日志和共享索引，也不返�
       });
     }
   } finally {
+    store.close();
+  }
+});
+
+// 观察进程只读文件。不能在写连接的进程里自行打开并关闭这些文件，以免干扰 SQLite 的锁。
+function sourceBytes(file) {
+  return execFileSync(process.execPath, ['-e', `
+    const fs = require('node:fs');
+    const { createHash } = require('node:crypto');
+    for (const suffix of ['', '-wal', '-shm']) {
+      const bytes = fs.readFileSync(process.argv[1] + suffix);
+      console.log(suffix, bytes.length, createHash('sha256').update(bytes).digest('hex'));
+    }
+  `, file], { encoding: 'utf8', windowsHide: true });
+}
+
+function assertWriterBusy(index) {
+  execFileSync(process.execPath, ['--no-warnings', '-e', `
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(process.argv[1]);
+    try {
+      require('node:assert/strict').throws(() => db.exec('BEGIN IMMEDIATE'), { errcode: 5 });
+    } finally {
+      db.close();
+    }
+  `, index], { windowsHide: true });
+}
+
+it('同进程WAL与回滚日志读取均不能释放其他连接的写锁', () => {
+  const home = fixture();
+  const index = path.join(home, 'state_5.sqlite');
+  const writer = new DatabaseSync(index);
+  const store = new MemoDockStore(path.join(home, 'archive'));
+  const dir = path.join(home, 'sessions');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'demo.jsonl'), lines(
+    { type: 'session_meta', payload: { id: 'busy' } },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '写入锁' }] } },
+  ));
+  try {
+    writer.exec('CREATE TABLE threads(id TEXT, archived INTEGER, rollout_path TEXT)');
+    for (const mode of ['DELETE', 'WAL']) {
+      writer.exec('PRAGMA journal_mode=' + mode);
+      for (const changed of [false, true]) {
+        writer.exec('BEGIN IMMEDIATE');
+        if (changed) writer.exec("INSERT INTO threads VALUES('other',1,'pending.jsonl')");
+        assertWriterBusy(index);
+        const summary = syncLocalAgents(store, { roots: { codexSessionsDir: dir }, only: ['codex'] });
+        assert.deepEqual(summary.results.find(r => r.agent === 'codex').errors, []);
+        assertWriterBusy(index);
+        writer.exec('ROLLBACK');
+      }
+    }
+  } finally {
+    writer.close();
+    store.close();
+  }
+});
+
+it('同进程WAL写入时同步仅看已提交状态，保留原始索引和写锁', () => {
+  const home = fixture();
+  const dir = path.join(home, 'sessions');
+  fs.mkdirSync(dir);
+  const file = path.join(dir, 'sample.jsonl');
+  fs.writeFileSync(file, lines(
+    { type: 'session_meta', payload: { id: 'live' } },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '同进程索引' }] } },
+  ));
+  const index = path.join(home, 'state_5.sqlite');
+  const writer = new DatabaseSync(index);
+  const store = new MemoDockStore(path.join(home, 'archive'));
+  try {
+    writer.exec('PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE threads(id TEXT, archived INTEGER, rollout_path TEXT)');
+    writer.prepare('INSERT INTO threads VALUES(?,0,?)').run('live', file);
+    const sync = (state, rescan = false) => {
+      const before = sourceBytes(index);
+      const summary = syncLocalAgents(store, { roots: { codexSessionsDir: dir }, only: ['codex'], rescan });
+      assert.deepEqual(summary.results.find(r => r.agent === 'codex').errors, []);
+      assert.equal(store.search({ platform: 'codex' }).items[0].sourceArchive, state);
+      assert.equal(sourceBytes(index), before);
+    };
+    sync('active');
+    writer.exec('PRAGMA wal_checkpoint(TRUNCATE); BEGIN IMMEDIATE; UPDATE threads SET archived=1');
+    sync('active', true);
+    assertWriterBusy(index);
+    writer.exec('COMMIT');
+    sync('archived');
+    writer.exec('BEGIN IMMEDIATE; UPDATE threads SET archived=0');
+    sync('archived');
+    writer.exec('ROLLBACK');
+    sync('archived', true);
+    writer.exec('UPDATE threads SET archived=0');
+    sync('active');
+    assert.equal(writer.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get().busy, 0);
+  } finally {
+    writer.close();
+    store.close();
+  }
+});
+
+it('同进程WAL备份读取已提交内容，保留写入中的事务和原文件', () => {
+  const target = new MemoDockStore(fixture());
+  const file = path.join(target.backupsDir, '快照 #1%.db');
+  const seed = target.createSnapshotBackup();
+  fs.copyFileSync(seed.path, file);
+  const writer = new DatabaseSync(file);
+  try {
+    writer.exec('PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE note(value); PRAGMA wal_checkpoint(TRUNCATE)');
+    writer.exec("INSERT INTO note VALUES('committed'); BEGIN IMMEDIATE; UPDATE note SET value='pending'");
+    const before = sourceBytes(file);
+    assert.equal(target.restoreBackup(path.basename(file)).ok, true);
+    assert.equal(sourceBytes(file), before);
+    assertWriterBusy(file);
+    const restored = new DatabaseSync(target.dbPath, { readOnly: true });
+    try {
+      assert.equal(restored.prepare('SELECT value FROM note').get().value, 'committed');
+    } finally {
+      restored.close();
+    }
+    writer.exec('ROLLBACK');
+    assert.ok(!fs.readdirSync(target.dataDir).some(name => name.startsWith('.restore-')));
+  } finally {
+    writer.close();
+    target.close();
+  }
+});
+
+it('同进程WAL会话解析失败保留原文，恢复后自动重试并清除缺口', async () => {
+  const home = fixture();
+  const file = path.join(home, 'state.db');
+  const store = new MemoDockStore(path.join(home, 'archive'));
+  const writer = new DatabaseSync(file);
+  try {
+    writer.exec(`PRAGMA journal_mode=WAL;
+      CREATE TABLE sessions(id TEXT PRIMARY KEY,started_at REAL);
+      CREATE TABLE messages(id INTEGER PRIMARY KEY,session_id TEXT,role TEXT,content TEXT,timestamp REAL);
+      INSERT INTO sessions VALUES('one',1);
+      INSERT INTO messages VALUES(1,'one','user','',1);
+      PRAGMA wal_checkpoint(TRUNCATE)`);
+    const sync = async (content, expected, gaps, rescan) => {
+      writer.prepare('UPDATE messages SET content=?').run(content);
+      const before = sourceBytes(file);
+      const result = await syncLocalAgentsAsync(store, { roots: { hermesDbPath: file }, only: ['hermes'], rescan });
+      assert.equal(sourceBytes(file), before);
+      assert.equal(result.results.find(r => r.agent === 'hermes').errors.length, gaps);
+      assert.equal(store.getSourceHealth().find(r => r.agent === 'hermes').suspectedGaps, gaps);
+      const rows = store.search({ platform: 'hermes' }).items;
+      assert.equal(rows.length, 1);
+      assert.ok(store.getConversation(rows[0].id).messages[0].content === expected);
+    };
+    await sync('保留原话', '保留原话', 0, true);
+    await sync('\0json:{}', '保留原话', 1, true);
+    const recovered = '重试成功' + 'x'.repeat(1024 * 1024);
+    await sync(recovered, recovered, 0, false);
+  } finally {
+    writer.close();
     store.close();
   }
 });
@@ -183,7 +340,8 @@ it('反重力按全部工作区归属，索引单独变化和旧缓存也能识�
   store.upsertConversation({ ...input, title: '保留标题', workspaceCwd: other });
   store.setSourceScanMtime(file, input.sourceMtimeMs, 'recheck');
   const db = new DatabaseSync(store.dbPath);
-  const index = new DatabaseSync(path.join(root, 'antigravity', 'conversation_summaries.db'));
+  const sourceFile = path.join(root, 'antigravity', 'conversation_summaries.db');
+  const index = new DatabaseSync(sourceFile);
   t.after(() => { db.close(); index.close(); });
   index.exec('CREATE TABLE conversation_summaries(conversation_id TEXT PRIMARY KEY,workspace_uris TEXT,app_data_dir TEXT)');
   const sync = (cwd, folders) => {
@@ -195,10 +353,13 @@ it('反重力按全部工作区归属，索引单独变化和旧缓存也能识�
     assert.deepEqual(db.prepare('SELECT folder FROM conversation_folders ORDER BY folder').all().map(r => r.folder), folders.sort());
   };
   sync('', [project, other]);
+  index.exec('PRAGMA journal_mode=WAL');
   const update = folders => index.prepare("INSERT OR REPLACE INTO conversation_summaries VALUES('dual',?,'antigravity')")
     .run(JSON.stringify(folders.map(p => pathToFileURL(p).href)));
   update([project]);
+  const before = sourceBytes(sourceFile);
   sync(project, []);
+  assert.equal(sourceBytes(sourceFile), before);
   update([other, project]);
   sync('', [project, other]);
   sync('', [project, other]);

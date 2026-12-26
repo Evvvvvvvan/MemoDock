@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { makeStableId } from './stable-id.js';
-import { openSourceDatabase, readSourceReport, saveWorkspaces, SourceScan, SOURCE_ARCHIVE_SQL } from './source-inventory.js';
+import { copySourceDatabase, readSourceReport, saveWorkspaces, SourceScan, SOURCE_ARCHIVE_SQL } from './source-inventory.js';
 import { workBuddyPreview, workBuddyStaleTitle, workBuddyTitle, workBuddyWrapped } from './workbuddy.js';
 import { RELAY_SCHEMA } from './relay.js';
 import { buildFtsMatchQuery, extractHighlightSnippet, tokenizeForFts } from './tokenizer.js';
@@ -2477,18 +2477,7 @@ export class MemoDockStore {
 
   private stageBackup(realCandidate: string, stagingDir: string): string {
     const stagingPath = path.join(stagingDir, 'memodock.db');
-    const source = openSourceDatabase(realCandidate);
-    try {
-      // SQLite 读取最近提交的完整视图，直接复制主文件会漏掉尚未写回的 WAL。
-      source.db.exec('PRAGMA trusted_schema = OFF;');
-      const check = source.db.prepare('PRAGMA quick_check(1)').get();
-      if (check?.quick_check !== 'ok') {
-        throw new Error(`备份库完整性校验失败：${check?.quick_check || 'unknown'}`);
-      }
-      source.db.prepare('VACUUM INTO ?').run(stagingPath);
-    } finally {
-      source.close();
-    }
+    copySourceDatabase(realCandidate, stagingPath);
 
     let verifyDb: DatabaseSync | null = null;
     try {

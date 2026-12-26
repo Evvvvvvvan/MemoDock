@@ -60,6 +60,68 @@ async function checkDrafts(gemini, content, channel) {
   return 'verified';
 }
 
+// 在打包后的侧栏里点击列表和返回按钮，让较早的浏览器消息晚于新请求完成。
+async function checkPanel(start, channel) {
+  const conversations = ['A', 'B'].map(id => ({
+    id, platform: 'gemini', title: 'Chat ' + id, messageCount: 1, messages: [{ role: 'user', content: id }],
+  }));
+  const pending = [];
+  const first = Promise.withResolvers();
+  channel.runtime.sendMessage = ({ type }) => {
+    if (type === 'SEARCH_CONVERSATIONS' || type === 'GET_CONVERSATION_DETAIL') {
+      const task = Promise.withResolvers();
+      pending.push(task);
+      first.resolve();
+      return task.promise;
+    }
+    return Promise.resolve({});
+  };
+  const rendered = selector => new Promise(resolve => {
+    const observer = new MutationObserver(() => {
+      observer.disconnect();
+      resolve();
+    });
+    observer.observe(document.querySelector(selector), { childList: true });
+  });
+  const app = document.createElement('div');
+  app.id = 'app';
+  document.body.append(app);
+  start();
+  await first.promise;
+  const list = { online: true, total: 2, items: conversations };
+  pending.shift().resolve(list);
+  await rendered('#result-list');
+  const click = selector => document.querySelector(selector).click();
+  for (const failed of [false, true]) {
+    click('.md-card[data-id="A"]');
+    click('[data-detail-act="back"]');
+    click('.md-card[data-id="B"]');
+    const older = pending.shift();
+    pending.shift().resolve({ ok: true, online: true, conversation: conversations[1] });
+    if (failed) older.reject(new Error('old detail'));
+    else older.resolve({ ok: true, online: true, conversation: conversations[0] });
+    await rendered('#detail-view');
+    if (document.querySelector('.md-detail-title')?.textContent !== 'Chat B') return 'old-detail';
+    click('[data-detail-act="back"]');
+    click('#btn-star-filter');
+    click('#btn-star-filter');
+    const earlier = pending.shift();
+    pending.shift().resolve(list);
+    if (failed) earlier.reject(new Error('old search'));
+    else earlier.resolve({ online: true, total: 0, items: [] });
+    await rendered('#result-list');
+    if (document.querySelectorAll('.md-card').length !== 2) return 'old-search';
+  }
+  click('#btn-star-filter');
+  pending.shift().reject(new Error('search unavailable'));
+  await rendered('#result-list');
+  if (document.getElementById('result-summary').textContent !== 'searchFailed') return 'missing-error';
+  click('#btn-star-filter');
+  pending.shift().resolve(list);
+  await rendered('#result-list');
+  return document.querySelectorAll('.md-card').length === 2 ? 'verified' : 'retry';
+}
+
 // 用临时浏览器目录运行随扩展构建的适配器，不访问账号、线上会话或本机用户的浏览器配置。
 const browser = process.argv[2];
 assert.ok(browser, 'Expected a browser executable');
@@ -85,6 +147,7 @@ try {
   });
   mkdirSync(join(dir, 'app'));
   const page = join(dir, 'app', 'second.html');
+  const panel = readFileSync('packages/extension/dist/panel.js', 'utf8');
   writeFileSync(page, `<!doctype html><meta charset="utf-8"><title>First - Google Gemini</title>
     <nav>
       <a href="../app/first.html" class="selected"><span class="conversation-title">First</span></a>
@@ -106,6 +169,11 @@ try {
     ` + content.outputFiles[0].text.replaceAll('</script', '<\\/script') + `
     (` + checkDrafts.toString() + `)(gemini, content, chrome).then(status => {
       document.body.setAttribute('data-draft', status);
+      return (` + checkPanel.toString() + `)(() => {
+        ` + panel.replaceAll('</script', '<\\/script') + `
+      }, chrome);
+    }).then(status => {
+      document.body.setAttribute('data-panel', status);
     });
     </script>`);
   const result = execFileSync(browser, [
@@ -115,6 +183,9 @@ try {
   assert.ok(result.includes('data-verified="gemini"'), 'Gemini did not match the active chat in both layouts');
   const status = result.match(/data-draft="([a-z-]+)"/)?.[1];
   assert.equal(status, 'verified', 'Browser draft check failed: ' + status);
+  const panelStatus = result.match(/data-panel="([a-z-]+)"/)?.[1];
+  assert.equal(panelStatus, 'verified', 'Panel request order check failed: ' + panelStatus);
+  console.log('Panel OK in browser DOM, late search and detail results, failure and retry');
   console.log('Draft OK in browser DOM, chat switch, delayed messages, search fields and truncation');
   console.log('Gemini OK in browser DOM, old and new sidebars, stale selection and tab title');
 } finally {

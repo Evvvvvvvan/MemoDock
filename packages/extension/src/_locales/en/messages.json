@@ -213,6 +213,7 @@
   "resumedFor": {"message": "Auto-sync resumed for $PLATFORM$", "placeholders": {"platform": {"content": "$1"}}},
   "retry": {"message": "Retry"},
   "retrySync": {"message": "Sync failed. Choose Sync now to retry."},
+  "searchFailed": {"message": "Search did not finish. Try again or refresh the side panel."},
   "searchHint": {"message": "Search titles and messages"},
   "searchPanel": {"message": "Search in side panel"},
   "searching": {"message": "Searching…"},

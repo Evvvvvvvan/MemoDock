@@ -213,6 +213,7 @@
   "resumedFor": {"message": "已恢复$PLATFORM$自动同步", "placeholders": {"platform": {"content": "$1"}}},
   "retry": {"message": "重试"},
   "retrySync": {"message": "同步失败，请点击立即同步重试"},
+  "searchFailed": {"message": "搜索未完成，请重试或刷新侧栏。"},
   "searchHint": {"message": "搜索标题、对话内容或关键词"},
   "searchPanel": {"message": "打开侧边栏搜索"},
   "searching": {"message": "正在检索..."},

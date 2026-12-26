@@ -82,6 +82,34 @@ async function checkDrafts(gemini, content, channel) {
     if (action === 'restore' && rich.textContent !== 'Another draft') return 'overwritten';
   }
   rich.remove();
+
+  // 虚拟滚动可能连续显示完全相同的文字，原件也可能晚于文件名加载。
+  active = 'repeat';
+  controller.settings.autoSync = true;
+  const question = { role: 'user', content: '继续', externalId: 'turn-1' };
+  controller.adapter.extractMessages = async () => [question];
+  const posted = [];
+  channel.runtime.sendMessage = async ({ payload }) => {
+    posted.push(payload.messages[0].externalId);
+    return { ok: true, status: 'synced' };
+  };
+  await controller.syncCurrentConversation(false);
+  await controller.syncCurrentConversation(false);
+  question.externalId = 'turn-3';
+  await controller.syncCurrentConversation(false);
+  question.attachments = [{ filename: 'proof.txt', mimeType: 'text/plain' }];
+  await controller.syncCurrentConversation(false);
+  question.attachments[0].dataUrl = 'data:text/plain;base64,YWJj';
+  await controller.syncCurrentConversation(false);
+  await controller.syncCurrentConversation(false);
+  question.attachments[0].dataUrl = 'data:text/plain;base64,eHl6';
+  await controller.syncCurrentConversation(false);
+  if (posted.join() !== 'turn-1,turn-3,turn-3,turn-3,turn-3') return 'repeated-sync';
+  let notice = '';
+  controller.pill = { updateStatus() {}, showToast(text) { notice = text; } };
+  channel.runtime.sendMessage = async () => ({ ok: false, status: 'error', error: 'queueFull' });
+  await controller.syncCurrentConversation(true);
+  if (notice !== 'queueFull') return 'queue-full';
   return 'verified';
 }
 
@@ -212,6 +240,7 @@ try {
   assert.equal(panelStatus, 'verified', 'Panel request order check failed: ' + panelStatus);
   console.log('Panel OK in browser DOM, late search and detail results, failure and retry');
   console.log('Draft OK in browser DOM, chat switch, delayed messages, search fields and truncation');
+  console.log('Sync OK in browser DOM, repeated turns, delayed attachment and full queue notice');
   console.log('Gemini OK in browser DOM, old and new sidebars, stale selection and tab title');
 } finally {
   rmSync(dir, { recursive: true, force: true, maxRetries: 5 });

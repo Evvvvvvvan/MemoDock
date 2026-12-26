@@ -197,6 +197,7 @@
   "promptCopied": {"message": "✓ 已复制Prompt"},
   "queue": {"message": "本地待补传队列"},
   "queueEmpty": {"message": "待补传队列已清空"},
+  "queueFull": {"message": "队列已满，本次未保存。打开记忆坞同步后重试。"},
   "queueHelp": {"message": "桌面端恢复后会自动补传"},
   "queued": {"message": "（待补传$COUNT$条）", "placeholders": {"count": {"content": "$1"}}},
   "queuedChats": {"message": "当前有$COUNT$条对话待补传至MemoDock桌面端", "placeholders": {"count": {"content": "$1"}}},

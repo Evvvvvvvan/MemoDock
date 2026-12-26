@@ -1,4 +1,5 @@
 import { useLiteralSearch } from '../../../core/src/memory-search';
+import { mergeWebDomMessages } from '../../../core/src/web-history';
 import { buildSnippetAroundQuery } from '../shared/formatters';
 import {
   DEFAULT_EXTENSION_SETTINGS,
@@ -117,13 +118,12 @@ export async function getPendingQueue(): Promise<PendingQueue> {
 export async function savePendingQueue(queue: PendingQueue): Promise<number> {
   // Enforce bounded LRU queue size
   const entries = Object.entries(queue);
-  if (entries.length > MAX_PENDING_ITEMS) {
+  if (entries.length > MAX_LOCAL_SNAPSHOTS) {
     entries.sort((a, b) => (b[1].queuedAt || '').localeCompare(a[1].queuedAt || ''));
     // 星标只占用快照对应的名额，不能挤掉尚未送达的聊天正文。
-    let chats = 0;
     let stars = 0;
     queue = Object.fromEntries(entries.filter(([, item]) =>
-      'payload' in item ? ++chats <= MAX_PENDING_ITEMS : ++stars <= MAX_LOCAL_SNAPSHOTS
+      'payload' in item || ++stars <= MAX_LOCAL_SNAPSHOTS
     ));
   }
   await chrome.storage.local.set({ [PENDING_QUEUE_KEY]: queue });
@@ -133,7 +133,7 @@ export async function savePendingQueue(queue: PendingQueue): Promise<number> {
 export async function enqueuePendingSync(
   payload: UpsertConversationInput,
   lastError?: string
-): Promise<number> {
+): Promise<number | null> {
   const key = makeConversationKey(payload.platform, payload.externalId);
   const queue = await getPendingQueue();
 
@@ -146,6 +146,10 @@ export async function enqueuePendingSync(
   }
 
   const prev = queue[key];
+  // 队满时仍允许更新原对话或迁移临时编号，不能静默淘汰尚未送达的正文和附件。
+  if ((!prev || !('payload' in prev)) && Object.values(queue).filter((item) => 'payload' in item).length >= MAX_PENDING_ITEMS) {
+    return null;
+  }
   queue[key] = {
     key,
     payload,
@@ -155,17 +159,18 @@ export async function enqueuePendingSync(
   };
   try {
     return await savePendingQueue(queue);
-  } catch {
+  } catch (error) {
+    if (!/quota/i.test(String(error))) throw error;
     // Quota fallback: strip heavy base64 attachments from queued payload so text is never lost
+    // 补送时可重试加载网络来源，没有可用链接的原件不能只保留文件名。
     const slimPayload: UpsertConversationInput = {
       ...payload,
       messages: payload.messages.map((m) => ({
         ...m,
-        attachments: m.attachments?.map((a) => ({
-          filename: a.filename,
-          mimeType: a.mimeType,
-          sourceUrl: a.sourceUrl,
-        })),
+        attachments: m.attachments?.map((a) => {
+          if (!a.sourceUrl || !/^https?:\/\//i.test(a.sourceUrl)) return a;
+          return { filename: a.filename, mimeType: a.mimeType, sourceUrl: a.sourceUrl };
+        }),
       })),
     };
     queue[key].payload = slimPayload;
@@ -222,8 +227,12 @@ export async function upsertLocalSnapshot(
 
   const now = new Date().toISOString();
 
+  // 离线检索保留已见过的网页片段。合并结果仅写入快照，不能用于补送正文。
+  const saved = existing || migratedFrom;
+  const messages = saved?.messages?.length && (!payload.sourceKind || payload.sourceKind === 'web_dom')
+    ? mergeWebDomMessages(saved.messages, payload.messages).messages : payload.messages;
   // Strip heavy base64 dataUrls in local search cache to stay lightweight
-  const compactMessages = payload.messages.map((m) => ({
+  const compactMessages = messages.map((m) => ({
     ...m,
     attachments: m.attachments?.map((a) => ({
       filename: a.filename,
@@ -232,12 +241,12 @@ export async function upsertLocalSnapshot(
     })),
   }));
 
-  const attachmentCount = payload.messages.reduce(
+  const attachmentCount = compactMessages.reduce(
     (sum, m) => sum + (m.attachments?.length || 0),
     0
   );
   const firstText =
-    payload.messages.find((m) => m.content && m.content.trim().length > 0)?.content || '';
+    compactMessages.find((m) => m.content && m.content.trim().length > 0)?.content || '';
   const preview = firstText.replace(/\s+/g, ' ').trim().slice(0, 180);
 
   const starred =

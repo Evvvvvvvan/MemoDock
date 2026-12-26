@@ -413,10 +413,14 @@ class MemoDockContentSync {
       title: payload.title,
       model: payload.model || '',
       messages: payload.messages.map((m: MessageInput) => ({
+        i: m.externalId || '',
         r: m.role,
         c: m.content,
         t: m.thinking || '',
-        a: m.attachments?.map((att) => att.sourceUrl || att.filename || '').join('|') || '',
+        // 原件可能晚于链接和文件名加载，摘要参与判断，避免把整段图片内容再拼进快照。
+        a: m.attachments?.map((att) => [
+          att.sourceUrl, att.filename, att.mimeType, att.dataUrl && hashString(att.dataUrl),
+        ]),
       })),
     };
     return hashString(JSON.stringify(compact));
@@ -552,7 +556,7 @@ class MemoDockContentSync {
         this.lastSyncState = 'error';
         this.refreshPillStatus(resp?.error || ui('syncFailed'));
         if (manual) {
-          this.pill?.showToast(ui('syncTryAgain'));
+          this.pill?.showToast(resp?.status === 'error' && resp.error ? resp.error : ui('syncTryAgain'));
         }
       }
     } catch {

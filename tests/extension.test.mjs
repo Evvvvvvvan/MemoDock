@@ -194,6 +194,63 @@ describe('Browser Extension Manifest, Build Artifacts & DOM-to-Markdown Suite', 
     assert.equal(history[3].thinking, original[3].thinking);
     assert.equal(fs.readFileSync(history[2].attachments[0].localPath, 'utf8'), 'abc');
 
+    // 滚动后关闭桌面端仍能搜索整段，本地快照里的旧原文不能跟着重试发回桌面。
+    assert.equal((await windowSync('older', turns.slice(4))).status, 'synced');
+    delete state.memodock_auth_token;
+    const cached = () => state.memodock_local_snapshots['chatgpt:older'];
+    assert.equal(cached().messageCount, 6);
+    assert.equal(cached().attachmentCount, 1);
+    assert.equal(cached().preview, turns[0].content);
+    assert.equal(cached().messages[2].attachments[0].dataUrl, undefined);
+    for (const q of [turns[0].content, file.filename, original[3].thinking]) {
+      assert.ok((await find(q)).items.some((m) => m.id === delivered.remoteId));
+    }
+    assert.equal((await windowSync('older', turns.slice(4))).status, 'cached');
+    assert.equal(state.memodock_pending_queue['chatgpt:older'].payload.messages.length, 2);
+    assert.equal(cached().messageCount, 6);
+    const localEdit = structuredClone(turns);
+    localEdit[0].content = '桌面端后来补录的第一问';
+    store.upsertConversation({ platform: 'chatgpt', externalId: 'older', title: '长对话', messages: localEdit });
+    state.memodock_auth_token = server.authToken;
+    assert.equal((await send({ type: 'FLUSH_QUEUE' })).remaining, 0);
+    assert.equal(store.getConversation(delivered.remoteId).messages[0].content, localEdit[0].content);
+    assert.equal(cached().messageCount, 6);
+
+    // 模拟浏览器写入中断。未成功写入的更新不能挤掉已排队的原件。
+    delete state.memodock_auth_token;
+    await windowSync('storage', original);
+    const persist = chrome.storage.local.set;
+    let failure = 'Storage write interrupted';
+    chrome.storage.local.set = async (values) => {
+      if (failure && values.memodock_pending_queue) {
+        const reason = failure;
+        failure = '';
+        throw new Error(reason);
+      }
+      // 浏览器空间只够保留一份正文。桌面确认送达后应先释放队列里的副本。
+      const snapshot = values.memodock_local_snapshots?.['chatgpt:storage'];
+      if (snapshot && !snapshot.pendingSync && state.memodock_pending_queue['chatgpt:storage']) {
+        throw new Error('QUOTA_BYTES quota exceeded');
+      }
+      await persist(values);
+    };
+    const pendingOriginal = () => state.memodock_pending_queue['chatgpt:storage'].payload.messages[2].attachments[0];
+    assert.equal((await windowSync('storage', turns.slice(4))).ok, false);
+    assert.equal(pendingOriginal().dataUrl, file.dataUrl);
+    failure = 'QUOTA_BYTES quota exceeded';
+    const linked = { ...file, sourceUrl: 'https://example.invalid/other.txt', filename: 'other.txt' };
+    const withFile = [...turns.slice(4), { ...next, attachments: [linked] }];
+    assert.equal((await windowSync('storage', withFile)).status, 'cached');
+    assert.equal(pendingOriginal().dataUrl, file.dataUrl);
+    const pendingLink = state.memodock_pending_queue['chatgpt:storage'].payload.messages.at(-1).attachments[0];
+    assert.equal(pendingLink.sourceUrl, linked.sourceUrl);
+    assert.equal(pendingLink.dataUrl, undefined);
+    state.memodock_auth_token = server.authToken;
+    assert.equal((await send({ type: 'FLUSH_QUEUE' })).remaining, 0);
+    chrome.storage.local.set = persist;
+    const restored = store.getAllConversations().find((c) => c.externalId === 'storage');
+    assert.equal(fs.readFileSync(restored.messages[2].attachments[0].localPath, 'utf8'), 'abc');
+
     delete state.memodock_auth_token;
     for (let i = 0; i < 80; i++) await sync('offline-' + i);
     const queued = Object.keys(state.memodock_pending_queue);
@@ -202,6 +259,23 @@ describe('Browser Extension Manifest, Build Artifacts & DOM-to-Markdown Suite', 
     await send({ type: 'TOGGLE_CONVERSATION_STAR', id: separate.id });
     assert.ok(queued.every((key) => state.memodock_pending_queue[key]?.payload));
     assert.equal(state.memodock_pending_queue['chatgpt:design'].starred, true);
+    const overflow = await sync('offline-80');
+    assert.equal(overflow.ok, false);
+    assert.equal(overflow.status, 'error');
+    assert.equal(overflow.pendingCount, 81);
+    assert.equal(overflow.error, 'queueFull');
+    assert.ok(queued.every((key) => state.memodock_pending_queue[key]?.payload));
+    assert.equal(state.memodock_local_snapshots['chatgpt:offline-80'], undefined);
+    assert.equal((await sync('offline-0', '满队列时仍可更新')).status, 'cached');
+    assert.equal((await windowSync('permanent', turns, 'offline-1')).status, 'cached');
+    assert.equal(state.memodock_pending_queue['chatgpt:offline-1'], undefined);
+    state.memodock_auth_token = server.authToken;
+    assert.equal((await send({ type: 'FLUSH_QUEUE' })).remaining, 0);
+    const recovered = store.getAllConversations();
+    assert.equal(recovered.filter((m) => m.externalId.startsWith('offline-')).length, 79);
+    assert.equal(recovered.find((m) => m.externalId === 'offline-0').messages[0].content, '满队列时仍可更新');
+    assert.equal(recovered.find((m) => m.externalId === 'permanent').messages.length, turns.length);
+    assert.equal((await sync('offline-80')).status, 'synced');
   });
 
   it('扩展面板随包携带与桌面端一致的平台图标，离线可用', () => {

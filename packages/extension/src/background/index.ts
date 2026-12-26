@@ -827,9 +827,19 @@ async function syncConversation(rawPayload: UpsertConversationInput, keys: strin
   // Desktop unreachable or requires pairing -> store local searchable snapshot & queue for self-healing retry
   const pendingCount = await inSyncOrder(['cache'], async () => {
     const count = await enqueuePendingSync(payload, posted.error);
+    if (count === null) return null;
     await upsertLocalSnapshot(payload, { pendingSync: true });
     return count;
   });
+  if (pendingCount === null) {
+    return {
+      ok: false,
+      status: 'error',
+      pendingCount: Object.keys(await getPendingQueue()).length,
+      desktopOnline: Boolean(posted.authRequired),
+      error: ui('queueFull'),
+    };
+  }
   await updateBadgeForPendingCount(pendingCount);
 
   return {
@@ -846,13 +856,15 @@ async function syncConversation(rawPayload: UpsertConversationInput, keys: strin
 
 function saveSynced(payload: UpsertConversationInput, remoteId: string): Promise<number> {
   return inSyncOrder(['cache'], async () => {
-    await upsertLocalSnapshot(payload, { pendingSync: false, remoteId });
     // Clean up any superseded fallback pending key immediately
     if (payload.previousExternalId && payload.previousExternalId !== payload.externalId) {
       const oldKey = makeConversationKey(payload.platform, payload.previousExternalId);
       await removePendingSync(oldKey);
     }
-    return removePendingSync(makeConversationKey(payload.platform, payload.externalId));
+    // 桌面端已确认写入，先释放待送达的原件，避免写搜索快照时空间不足而重复补送。
+    const remaining = await removePendingSync(makeConversationKey(payload.platform, payload.externalId));
+    await upsertLocalSnapshot(payload, { pendingSync: false, remoteId });
+    return remaining;
   });
 }
 

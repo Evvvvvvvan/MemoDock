@@ -24,6 +24,7 @@ func TestWindowsFunctionalReview(t *testing.T) {
 		{"LiteralRecall", TestRecallLiteral},
 		{"ContinuationSelection", TestContinuePromptSelection},
 		{"WebSyncAndAttachments", TestWebSyncKeepsLocalEditsAndFiles},
+		{"WebHistoryReferences", TestWebHistoryKeepsRelayEvidence},
 		{"CleanupDuringImport", TestCleanupDuringZipImport},
 		{"RecallPaging", TestRecallDeliveryWindow},
 		{"ProjectFolders", TestProjectFolders},
@@ -42,7 +43,7 @@ func TestWindowsReviewNode(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "packages", "extension", "dist", "background.js")); err != nil {
 		t.Fatal(err)
 	}
-	const cases = "recalls literal|keeps symbol|摘要优先展示|组合搜索保留|重同步等待|孤立附件清理|网页同步保留|续聊先遮盖|多标签并发暂存|备份ZIP缺件|缺少会话编号时|重复导入时缺件|反重力按全部工作区|外部WAL来源|Codex索引不可读|备份恢复|恢复快照再导入|网页局部加载时|Gemini活动重排|同进程WAL|桌面桥读取活动WAL"
+	const cases = "recalls literal|keeps symbol|摘要优先展示|组合搜索保留|重同步等待|孤立附件清理|网页同步保留|附件列表按原名|续聊先遮盖|多标签并发暂存|备份ZIP缺件|缺少会话编号时|重复导入时缺件|反重力按全部工作区|外部WAL来源|Codex索引不可读|备份恢复|恢复快照再导入|网页局部加载时|Gemini活动重排|同进程WAL|桌面桥读取活动WAL"
 	cmd := exec.CommandContext(t.Context(), "node", "--test", "--test-reporter=tap", "--test-timeout=30000", "--test-name-pattern="+cases,
 		"tests/core.test.mjs", "tests/extension.test.mjs", "tests/importers-collectors.test.mjs", "tests/source-reliability.test.mjs", "tests/relay.test.mjs", "tests/desktop-backend.test.mjs")
 	cmd.Dir = root

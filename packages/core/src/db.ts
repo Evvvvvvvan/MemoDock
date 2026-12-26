@@ -9,9 +9,9 @@ import { workBuddyPreview, workBuddyStaleTitle, workBuddyTitle, workBuddyWrapped
 import { RELAY_SCHEMA } from './relay.js';
 import { buildFtsMatchQuery, extractHighlightSnippet, tokenizeForFts } from './tokenizer.js';
 import { splitSearch, useLiteralSearch } from './memory-search.js';
+import { cleanMessages, mergeWebDomMessages, type InternalAttachmentInput, type InternalMessageInput } from './web-history.js';
 import {
   AgentSyncItem,
-  AttachmentInput,
   AttachmentQueryOptions,
   AttachmentQueryResult,
   AttachmentRecord,
@@ -173,10 +173,6 @@ function messageTerms(q: string) {
   return { terms, subTerms: [...new Set(subTerms)] };
 }
 
-function normalizeMessageText(text: string): string {
-  return (text || '').replace(/\s+/g, ' ').trim();
-}
-
 export function resolveDefaultDataDir(): string {
   return process.env.MEMODOCK_DATA_DIR || path.join(os.homedir(), '.memodock');
 }
@@ -192,14 +188,6 @@ function safeParseJson<T>(raw: unknown, fallback: T): T {
   } catch {
     return fallback;
   }
-}
-
-interface InternalAttachmentInput extends AttachmentInput {
-  _preserved?: AttachmentRecord;
-}
-
-interface InternalMessageInput extends Omit<MessageInput, 'attachments'> {
-  attachments?: InternalAttachmentInput[];
 }
 
 function preservedAttachment(a: AttachmentRecord): InternalAttachmentInput {
@@ -1062,162 +1050,6 @@ export class MemoDockStore {
     };
   }
 
-  private mergeWebDomMessages(
-    existingMessages: MessageRecord[],
-    incomingMessages: MessageInput[]
-  ): InternalMessageInput[] {
-    const M = existingMessages.length;
-    const K = incomingMessages.length;
-    if (M === 0 || K === 0) return incomingMessages;
-
-    const mergeAttachments = (
-      existingAtts: AttachmentRecord[],
-      incomingAtts?: AttachmentInput[]
-    ): InternalAttachmentInput[] | undefined => {
-      if (!existingAtts.length) return incomingAtts;
-      // 网页可能分批加载或重排附件。只复用同一来源的原件，没有来源时才核对文件名。
-      const remaining = new Set(existingAtts);
-      const merged: InternalAttachmentInput[] = (incomingAtts || []).map((att) => {
-        const matched = existingAtts.find((old) => {
-          if (!remaining.has(old)) return false;
-          if (att.sourceUrl) return old.sourceUrl === att.sourceUrl;
-          // 无链接且有两份文件内容时由入库摘要判重，不能仅凭同名淘汰另一份。
-          return !old.sourceUrl && old.filename === att.filename && !(att.dataUrl && old.localPath);
-        });
-        if (matched) remaining.delete(matched);
-        return matched ? { ...att, _preserved: matched } : att;
-      });
-      for (const old of remaining) merged.push(preservedAttachment(old));
-      return merged;
-    };
-
-    const msgMatches = (e: MessageRecord, n: MessageInput, allowStreamingGrowth: boolean): boolean => {
-      if (e.role !== n.role) return false;
-      const ec = normalizeMessageText(e.content);
-      const nc = normalizeMessageText(n.content);
-      if (ec && nc) {
-        if (ec === nc) return true;
-        if (allowStreamingGrowth && ec.length >= 16 && nc.startsWith(ec)) return true;
-        return false;
-      }
-      if (!ec && !nc && e.attachments.length > 0 && (n.attachments?.length || 0) > 0) {
-        return true;
-      }
-      return false;
-    };
-
-    // If incoming starts from message 0
-    if (msgMatches(existingMessages[0], incomingMessages[0], M === 1)) {
-      if (K < M) {
-        // Check if incoming is a strict prefix of existing (page loaded only top half)
-        let isPrefix = true;
-        for (let i = 0; i < K; i++) {
-          if (!msgMatches(existingMessages[i], incomingMessages[i], i === K - 1)) {
-            isPrefix = false;
-            break;
-          }
-        }
-        if (isPrefix) {
-          const merged: InternalMessageInput[] = [];
-          for (let i = 0; i < K; i++) {
-            const e = existingMessages[i];
-            const n = incomingMessages[i];
-            merged.push({
-              ...n,
-              thinking: n.thinking || e.thinking,
-              createdAt: n.createdAt || e.createdAt,
-              attachments: mergeAttachments(e.attachments, n.attachments),
-            });
-          }
-          for (let i = K; i < M; i++) {
-            merged.push(toPreserved(existingMessages[i]));
-          }
-          return merged;
-        }
-      }
-
-      // Growth or same-length update from message 0: preserve persisted attachments & thinking on matching prefix
-      const merged: InternalMessageInput[] = [];
-      let prefixBroken = false;
-      for (let i = 0; i < K; i++) {
-        const n = incomingMessages[i];
-        if (!prefixBroken && i < M && msgMatches(existingMessages[i], n, i === M - 1)) {
-          const e = existingMessages[i];
-          merged.push({
-            ...n,
-            thinking: n.thinking || e.thinking,
-            createdAt: n.createdAt || e.createdAt,
-            attachments: mergeAttachments(e.attachments, n.attachments),
-          });
-        } else {
-          prefixBroken = true;
-          merged.push(n);
-        }
-      }
-      return merged;
-    }
-
-    // Search for a tail/middle overlap anchor > 0 inside existingMessages
-    // (virtual scroll dropped earlier messages from the top of the DOM)
-    let bestAnchor = -1;
-    let bestOverlap = 0;
-
-    for (let anchor = 1; anchor < M; anchor++) {
-      const maxOverlap = Math.min(M - anchor, K);
-      if (maxOverlap <= bestOverlap) continue;
-
-      let allMatch = true;
-      for (let j = 0; j < maxOverlap; j++) {
-        const allowGrowth = anchor + j === M - 1;
-        if (!msgMatches(existingMessages[anchor + j], incomingMessages[j], allowGrowth)) {
-          allMatch = false;
-          break;
-        }
-      }
-      if (!allMatch) continue;
-
-      const anchorTextLen = normalizeMessageText(existingMessages[anchor].content).length;
-      if (K < M) {
-        if (maxOverlap >= 2 || anchor === M - 1 || K === 1 || anchorTextLen >= 8) {
-          bestAnchor = anchor;
-          bestOverlap = maxOverlap;
-        }
-      } else {
-        if (maxOverlap >= 2 || (maxOverlap === 1 && anchorTextLen >= 24)) {
-          bestAnchor = anchor;
-          bestOverlap = maxOverlap;
-        }
-      }
-    }
-
-    if (bestAnchor > 0) {
-      const merged: InternalMessageInput[] = [];
-      for (let i = 0; i < bestAnchor; i++) {
-        merged.push(toPreserved(existingMessages[i]));
-      }
-      for (let j = 0; j < K; j++) {
-        const n = incomingMessages[j];
-        if (bestAnchor + j < M) {
-          const e = existingMessages[bestAnchor + j];
-          merged.push({
-            ...n,
-            thinking: n.thinking || e.thinking,
-            createdAt: n.createdAt || e.createdAt,
-            attachments: mergeAttachments(e.attachments, n.attachments),
-          });
-        } else {
-          merged.push(n);
-        }
-      }
-      for (let i = bestAnchor + K; i < M; i++) {
-        merged.push(toPreserved(existingMessages[i]));
-      }
-      return merged;
-    }
-
-    return incomingMessages;
-  }
-
   // 先取得当前写入权再读取旧归档，避免等待期间提交的星标、标签或历史消息被旧快照覆盖。
   private withArchiveWrite<T>(write: () => T): T {
     this.db.exec('BEGIN IMMEDIATE');
@@ -1255,9 +1087,7 @@ export class MemoDockStore {
             | undefined)
         : undefined;
 
-      const rawCleanMessages = (input.messages || []).filter(
-        (m) => (m.content && m.content.trim().length > 0) || (m.attachments && m.attachments.length > 0)
-      );
+      const rawCleanMessages = cleanMessages(input.messages);
 
       const existingDetail = existing ? this.getConversation(id) : prevExisting ? this.getConversation(prevId) : null;
 
@@ -1301,7 +1131,7 @@ export class MemoDockStore {
         existingDetail.messages.length > 0
       ) {
         if (!rawCleanMessages.length) return { id: existingDetail.id, created: false };
-        finalMessages = this.mergeWebDomMessages(existingDetail.messages, rawCleanMessages);
+        finalMessages = mergeWebDomMessages(existingDetail.messages.map(toPreserved), rawCleanMessages);
       }
 
       const createdAt =

@@ -144,6 +144,43 @@ describe('Browser Extension Manifest, Build Artifacts & DOM-to-Markdown Suite', 
     assert.equal((await send({ type: 'FLUSH_QUEUE' })).remaining, 0);
     assert.equal(store.getConversation(synced.id), null);
 
+    // 第一次联网之前，网页隐藏的消息和附件只能从待送达的正文恢复。
+    delete state.memodock_auth_token;
+    const windowSync = (externalId, messages, previousExternalId) => send({
+      type: 'SYNC_CONVERSATION',
+      payload: { platform: 'chatgpt', externalId, previousExternalId, title: '长对话', messages },
+    });
+    const turns = ['第一问', '第一答', '第二问', '第二答', '第三问', '第三答'].map((content, i) => ({
+      role: i % 2 ? 'assistant' : 'user', content,
+    }));
+    const file = { filename: 'draft.txt', mimeType: 'text/plain', dataUrl: 'data:text/plain;base64,YWJj' };
+    const original = structuredClone(turns);
+    original[2].attachments = [file];
+    original[3].thinking = '第二答思考';
+    assert.equal((await windowSync('temp', original)).status, 'cached');
+    await windowSync('final', turns.slice(2, 4), 'temp');
+    const pendingWindow = () => state.memodock_pending_queue['chatgpt:final'].payload;
+    assert.equal(pendingWindow().messages.length, 6);
+    assert.equal(pendingWindow().previousExternalId, 'temp');
+    assert.equal(state.memodock_pending_queue['chatgpt:temp'], undefined);
+    assert.equal((await windowSync('final', [{ role: 'assistant', content: '  ' }])).status, 'error');
+    await windowSync('final', turns.slice(0, 2));
+    const withNameOnly = structuredClone(turns);
+    withNameOnly[2].attachments = [{ filename: file.filename }];
+    await windowSync('final', withNameOnly);
+    assert.equal(pendingWindow().messages[2].attachments[0].dataUrl, file.dataUrl);
+    assert.equal(state.memodock_local_snapshots['chatgpt:final'].messageCount, 6);
+    assert.equal(state.memodock_local_snapshots['chatgpt:final'].messages[2].attachments[0].dataUrl, undefined);
+    state.memodock_auth_token = server.authToken;
+    const next = { role: 'user', content: '第四问' };
+    const posted = await windowSync('final', [...turns.slice(4), next]);
+    assert.equal(posted.status, 'synced');
+    const received = store.getConversation(posted.remoteId);
+    assert.deepEqual(received.messages.map((m) => m.content), [...turns, next].map((m) => m.content));
+    assert.equal(received.messages[3].thinking, original[3].thinking);
+    assert.equal(fs.readFileSync(received.messages[2].attachments[0].localPath, 'utf8'), 'abc');
+    assert.equal(state.memodock_pending_queue['chatgpt:final'], undefined);
+
     delete state.memodock_auth_token;
     for (let i = 0; i < 80; i++) await sync('offline-' + i);
     const queued = Object.keys(state.memodock_pending_queue);

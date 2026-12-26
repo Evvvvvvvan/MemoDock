@@ -1,3 +1,4 @@
+import { cleanMessages, mergeWebDomMessages } from '../../../core/src/web-history';
 import { ui } from '../shared/language';
 import {
   buildContinuationPromptFromConversation,
@@ -744,13 +745,8 @@ async function postUpsertToDesktop(
 }
 
 async function handleSyncConversation(rawPayload: UpsertConversationInput): Promise<SyncResponse> {
-  if (
-    !rawPayload ||
-    !rawPayload.externalId ||
-    !rawPayload.platform ||
-    !Array.isArray(rawPayload.messages) ||
-    rawPayload.messages.length === 0
-  ) {
+  const messages = Array.isArray(rawPayload?.messages) ? cleanMessages(rawPayload.messages) : [];
+  if (!rawPayload?.externalId || !rawPayload.platform || !messages.length) {
     return {
       ok: false,
       status: 'error',
@@ -764,19 +760,25 @@ async function handleSyncConversation(rawPayload: UpsertConversationInput): Prom
   if (rawPayload.previousExternalId) {
     keys.push(makeConversationKey(rawPayload.platform, rawPayload.previousExternalId));
   }
-  return inSyncOrder(keys, () => syncConversation(rawPayload, keys));
+  return inSyncOrder(keys, () => syncConversation({ ...rawPayload, messages }, keys));
 }
 
 async function syncConversation(rawPayload: UpsertConversationInput, keys: string[]): Promise<SyncResponse> {
   const queue = await getPendingQueue();
   const pending = keys.map((key) => queue[key]).find(Boolean);
   const previous = pending && 'payload' in pending ? pending.payload : pending;
+  const queued = previous && 'messages' in previous ? previous : undefined;
+  const sourceKind = rawPayload.sourceKind || 'web_dom';
   const normalizedPayload: UpsertConversationInput = {
     ...rawPayload,
-    sourceKind: rawPayload.sourceKind || 'web_dom',
+    sourceKind,
     starred: rawPayload.starred ?? previous?.starred,
-    previousExternalId: rawPayload.previousExternalId || (pending && 'payload' in pending ? pending.payload.previousExternalId : undefined),
+    previousExternalId: rawPayload.previousExternalId || queued?.previousExternalId,
   };
+  // 首次送达前，只有待发正文能补回网页已滚出视口的消息。已送达的搜索快照不能覆盖桌面编辑。
+  if (queued && sourceKind === 'web_dom' && (!queued.sourceKind || queued.sourceKind === 'web_dom')) {
+    normalizedPayload.messages = mergeWebDomMessages(queued.messages, rawPayload.messages);
+  }
 
   // Hydrate cross-origin CDN images in Service Worker (with cookies) before persisting
   const payload = await hydratePayloadImages(normalizedPayload);

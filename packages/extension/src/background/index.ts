@@ -777,7 +777,7 @@ async function syncConversation(rawPayload: UpsertConversationInput, keys: strin
   };
   // 首次送达前，只有待发正文能补回网页已滚出视口的消息。已送达的搜索快照不能覆盖桌面编辑。
   if (queued && sourceKind === 'web_dom' && (!queued.sourceKind || queued.sourceKind === 'web_dom')) {
-    normalizedPayload.messages = mergeWebDomMessages(queued.messages, rawPayload.messages);
+    normalizedPayload.messages = mergeWebDomMessages(queued.messages, rawPayload.messages).messages;
   }
 
   // Hydrate cross-origin CDN images in Service Worker (with cookies) before persisting

@@ -182,6 +182,19 @@ describe('Browser Extension Manifest, Build Artifacts & DOM-to-Markdown Suite', 
     assert.equal(state.memodock_pending_queue['chatgpt:final'], undefined);
 
     delete state.memodock_auth_token;
+    await windowSync('older', original.slice(2));
+    await windowSync('older', turns.slice(0, 4));
+    const older = state.memodock_pending_queue['chatgpt:older'].payload.messages;
+    assert.deepEqual(older.map((m) => m.content), turns.map((m) => m.content));
+    assert.equal(older[2].attachments[0].dataUrl, file.dataUrl);
+    state.memodock_auth_token = server.authToken;
+    const delivered = await windowSync('older', turns.slice(0, 4));
+    const history = store.getConversation(delivered.remoteId).messages;
+    assert.deepEqual(history.map((m) => m.content), turns.map((m) => m.content));
+    assert.equal(history[3].thinking, original[3].thinking);
+    assert.equal(fs.readFileSync(history[2].attachments[0].localPath, 'utf8'), 'abc');
+
+    delete state.memodock_auth_token;
     for (let i = 0; i < 80; i++) await sync('offline-' + i);
     const queued = Object.keys(state.memodock_pending_queue);
     assert.equal(queued.length, 80);

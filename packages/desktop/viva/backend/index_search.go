@@ -422,12 +422,14 @@ func (s *Store) Attachments(params M) (M, error) {
 func (s *Store) queryAttachments(params M, includeTitle bool) (M, error) {
 	q := archiveQuery{from: "attachments a JOIN conversations c ON c.id=a.conversation_id"}
 	if raw := strings.TrimSpace(str(params["q"])); raw != "" {
-		pattern := storeLike(indexLower(raw))
-		filter := `LOWER(a.filename) LIKE ? ESCAPE '\' OR LOWER(a.mime_type) LIKE ? ESCAPE '\'`
-		args := []any{pattern, pattern}
+		filter := "a.filename GLOB ? OR a.mime_type GLOB ?"
 		// 桌面附件列表同时展示来源标题。对外查询继续只匹配文件名和类型。
 		if includeTitle {
-			filter += ` OR LOWER(c.title) LIKE ? ESCAPE '\'`
+			filter += " OR c.title GLOB ?"
+		}
+		filter, pattern := literalFilter(filter, raw)
+		args := []any{pattern, pattern}
+		if includeTitle {
 			args = append(args, pattern)
 		}
 		q.add("("+filter+")", args...)

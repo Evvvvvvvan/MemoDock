@@ -7,7 +7,7 @@ import { embeddingEnabled, similarities } from './local-embedding.js';
 import { memoryTerms, rankMemory, sourceMatch } from './memory-search.js';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { MessageRole, PlatformId } from './types.js';
+import type { MessageRecord, MessageRole, PlatformId } from './types.js';
 
 export const RELAY_SCHEMA = `
   CREATE TABLE IF NOT EXISTS relay_links (
@@ -121,10 +121,35 @@ function rootOf(value: string) {
 }
 
 // 同步可能重建消息并沿用序号。正文、角色或位置变化后，旧决定不能套用到新原文。
-function fingerprint(row: Original) {
+function fingerprint(row: Omit<Original, 'fresh'>) {
   return createHash('sha256').update(JSON.stringify([
     row.conversationId, row.id, row.seq, row.role, row.content, row.thinking,
   ])).digest('hex');
+}
+
+// 在同一事务中只移动已核对原文的引用，旧指纹失效的标记不能因补齐网页历史重新生效。
+export function realignRelay(db: DatabaseSync, id: string, shifted: Map<number, MessageRecord>) {
+  const refs = db.prepare(`SELECT message_id FROM relay_marks WHERE conversation_id=?
+    UNION SELECT message_id FROM relay_proposals WHERE conversation_id=?
+    UNION SELECT i.message_id FROM relay_items i JOIN messages m ON m.id=i.message_id WHERE m.conversation_id=?`)
+    .all(id, id, id);
+  const needed = new Set(refs.map((r) => r.message_id));
+  const positions: Record<number, number> = {};
+  const updates = [
+    db.prepare('UPDATE relay_marks SET stamp=? WHERE stamp=?'),
+    db.prepare('UPDATE relay_marks SET retired_by=? WHERE retired_by=?'),
+    db.prepare('UPDATE relay_items SET stamp=? WHERE stamp=?'),
+    db.prepare('UPDATE relay_proposals SET stamp=? WHERE stamp=?'),
+  ];
+  for (const [seq, old] of shifted) {
+    positions[old.seq] = seq;
+    if (!needed.has(old.id)) continue;
+    const before = fingerprint(old);
+    const after = fingerprint({ ...old, seq });
+    for (const update of updates) update.run(after, before);
+  }
+  db.prepare(`UPDATE relay_cursor SET seq=COALESCE((SELECT value FROM json_each(?) WHERE key=CAST(seq AS TEXT)),seq)
+    WHERE conversation_id=?`).run(JSON.stringify(positions), id);
 }
 
 // 目录关系仅由桌面端确认。查询按主目录合并，写入仍使用原始目录，移出目录后标记可以继续使用。
@@ -438,11 +463,16 @@ export function proposeProjectMemory(dbPath: string, input: MemoryInput) {
     const id = createHash('sha256').update(JSON.stringify([project, stamp, input.kind, summary])).digest('hex');
     const existing = db.prepare('SELECT 1 FROM relay_marks WHERE stamp=? AND project=?').get(stamp, project);
     if (existing) throw new Error('此原文已有标记，请在桌面端核对');
-    const pending = db.prepare(`SELECT p.id, p.project owner, c.id conversationId, c.workspace_cwd cwd, l.project linked
+    const pending = db.prepare(`SELECT p.id, p.stamp, p.kind, p.summary, p.project owner, c.id conversationId, c.workspace_cwd cwd, l.project linked
       FROM relay_proposals p JOIN conversations c ON c.id=p.conversation_id
       LEFT JOIN relay_links l ON c.id=l.conversation_id WHERE p.project IN (SELECT value FROM json_each(?))`).all(folders.members(folders.root(project)))
       .filter((p) => folders.origin(p) === p.owner);
-    if (pending.length >= 100 && !pending.some((p) => p.id === id)) {
+    const same = pending.find((p) => p.id === id || (p.stamp === stamp && p.kind === input.kind && p.summary === summary));
+    if (same) {
+      db.exec('COMMIT');
+      return { status: 'pending' as const, id: String(same.id) };
+    }
+    if (pending.length >= 100) {
       throw new Error('请先在桌面端处理待审核记忆');
     }
     db.prepare('INSERT OR IGNORE INTO relay_proposals VALUES (?,?,?,?,?,?,?,?)')

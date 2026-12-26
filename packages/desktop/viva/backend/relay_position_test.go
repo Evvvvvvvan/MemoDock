@@ -1,6 +1,82 @@
 package backend
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
+
+func TestWebHistoryKeepsRelayEvidence(t *testing.T) {
+	s := newStoreFixture(t)
+	r := NewMemory(s)
+	project := t.TempDir()
+	var turns []M
+	for i, text := range []string{"问题一", "回答一", "问题二", "回答二", "原话", "决定", "补充", "依据"} {
+		turns = append(turns, M{"role": []string{"user", "assistant"}[i%2], "content": text})
+	}
+	sync := func(visible []M) []M {
+		t.Helper()
+		res, err := s.Upsert(M{"externalId": "thread", "platform": "gemini", "sourceKind": "web_dom", "workspaceCwd": project, "messages": visible})
+		if err != nil {
+			t.Fatal(err)
+		}
+		detail, err := s.Conversation(str(res["id"]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return maps(detail["messages"])
+	}
+	load := func(req M) M {
+		t.Helper()
+		req["project"] = project
+		b, err := r.Relay(t.Context(), req, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	first := slices.Clone(turns[4:])
+	first[2] = M{"role": "user", "content": "补充", "thinking": "补充的依据", "attachments": []M{{"filename": "proof.txt"}}}
+	ref := sync(first)[1]
+	ref["stamp"] = memoryStamp(ref)
+	load(M{"type": "mark", "ref": ref, "kind": "decision", "summary": "决定"})
+	load(M{"type": "save", "refs": []M{ref}, "goal": "保留进度"})
+	var numbered []M
+	for i, name := range []string{"u1", "a1", "u2", "a2", "u3", "a3", "u4", "a4"} {
+		numbered = append(numbered, M{"role": turns[i]["role"], "content": turns[i]["content"], "externalId": name})
+	}
+	for _, visible := range [][]M{numbered[2:6], turns[:4], numbered, turns} {
+		sync(visible)
+		b := load(M{"type": "read"})
+		if integer(b["invalid"]) != 0 || len(maps(b["saved"])) != 1 {
+			t.Fatal("补齐历史后标记或进度已失效")
+		}
+		for _, entry := range maps(b["entries"]) {
+			if truth(entry["fresh"]) {
+				t.Fatal("旧消息误计为增量")
+			}
+		}
+	}
+	all := sync(turns)
+	for i, msg := range all {
+		if msg["externalId"] != numbered[i]["externalId"] {
+			t.Fatal("编号暂时缺失时，网页原始编号没有保留")
+		}
+	}
+	if res, err := r.ReadProjectMemory(t.Context(), M{"project": project}); err != nil || len(maps(res["memories"])) != 1 || integer(maps(res["memories"])[0]["seq"]) != 5 {
+		t.Fatal("项目记忆没有跟随原文", err)
+	}
+	other := all[6]
+	other["stamp"] = memoryStamp(other)
+	load(M{"type": "mark", "ref": other, "kind": "fact", "summary": "补充"})
+	turns[5]["content"] = "实际改写的决定"
+	tail := sync(turns)[6]
+	if tail["id"] != other["id"] || tail["thinking"] != "补充的依据" || len(maps(tail["attachments"])) != 1 {
+		t.Fatal("中间原话改写后，未改写的后续原话丢失了引用、思考或附件")
+	}
+	if res, err := r.ReadProjectMemory(t.Context(), M{"project": project}); err != nil || len(maps(res["memories"])) != 1 || integer(maps(res["memories"])[0]["seq"]) != 6 {
+		t.Fatal("只有实际改写的标记应当失效", err)
+	}
+}
 
 func TestAttachmentKeepsRelayEvidence(t *testing.T) {
 	s := newStoreFixture(t)

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -209,9 +210,9 @@ func mergeStoreAgent(old, next []M, repeated map[string]bool) []M {
 }
 
 // 网页虚拟滚动可能只保留可见片段。优先对齐开头，再查找最长的中部或末尾重叠。
-func mergeStoreWeb(old, next []M) []M {
+func mergeStoreWeb(old, next []M) ([]M, int) {
 	if len(old) == 0 || len(next) == 0 {
-		return next
+		return next, 0
 	}
 	prev := make([]string, len(old))
 	body := make([]string, len(next))
@@ -221,8 +222,29 @@ func mergeStoreWeb(old, next []M) []M {
 	for i, r := range next {
 		body[i] = storeNorm(str(r["content"]))
 	}
+	// 库里用序号补齐的空编号和网页重复使用的控件名都不能单独定位一条原话。
+	var repeated map[string]bool
+	singleAnchor := func(i, j int) bool {
+		id := str(old[i]["externalId"])
+		if id != "" && id != strconv.Itoa(i) && id == str(next[j]["externalId"]) {
+			if repeated == nil {
+				repeated = repeatedAgentIDs(old, next)
+			}
+			if !repeated[id] {
+				return true
+			}
+		}
+		// 已经核对过正文或流式增长前缀，唯一性要按两次抓取各自的原文判断。
+		return len([]rune(prev[i])) >= 24 &&
+			!slices.Contains(prev[:i], prev[i]) && !slices.Contains(prev[i+1:], prev[i]) &&
+			!slices.Contains(body[:j], body[j]) && !slices.Contains(body[j+1:], body[j])
+	}
 	match := func(i, j int, growing bool) bool {
 		if old[i]["role"] != next[j]["role"] {
+			return false
+		}
+		aID, bID := str(old[i]["externalId"]), str(next[j]["externalId"])
+		if aID != "" && bID != "" && aID != bID && aID != strconv.Itoa(i) {
 			return false
 		}
 		a, b := prev[i], body[j]
@@ -238,7 +260,9 @@ func mergeStoreWeb(old, next []M) []M {
 		for overlap < min(m, k) && match(overlap, overlap, overlap == m-1 || k < m && overlap == k-1) {
 			overlap++
 		}
-	} else {
+	}
+	// 重复提问可能只在开头碰巧匹配一条，完整的连续片段优先。
+	if overlap < min(m, k) {
 		for i := 1; i < m; i++ {
 			n := min(m-i, k)
 			if n <= overlap {
@@ -251,30 +275,63 @@ func mergeStoreWeb(old, next []M) []M {
 			if j != n {
 				continue
 			}
-			if n >= 2 || k < m && (i == m-1 || k == 1 || len([]rune(prev[i])) >= 8) || len([]rune(prev[i])) >= 24 {
+			if n >= 2 || singleAnchor(i, 0) || k < m && (i == m-1 || k == 1 || len([]rune(prev[i])) >= 8) {
 				anchor, overlap = i, n
 			}
 		}
 	}
-	if anchor < 0 {
-		return next
+	// 首次打开长会话可能只看到中段。上翻时用新窗口的尾部定位旧开头，不凭单条短句拼接。
+	prepended := 0
+	for start := 1; start < k; start++ {
+		n := min(m, k-start)
+		if n <= overlap {
+			break
+		}
+		i := 0
+		for i < n && match(i, start+i, i == m-1) {
+			i++
+		}
+		if i == n && (n >= 2 || singleAnchor(0, start)) {
+			anchor, overlap, prepended = 0, n, start
+			break
+		}
 	}
-	result := make([]M, 0, max(m, k))
+	// 等长窗口只改写中间一条时，末尾连续未变的原话仍有自己的附件和标记。
+	suffix := k
+	if m == k && anchor <= 0 && prepended == 0 {
+		for suffix > overlap && match(suffix-1, suffix-1, false) {
+			suffix--
+		}
+		if suffix == k-1 && !singleAnchor(suffix, suffix) {
+			suffix = k
+		}
+		if suffix < k {
+			anchor = 0
+		}
+	}
+	if anchor < 0 {
+		return next, 0
+	}
+	result := make([]M, 0, max(m+prepended, k+anchor))
+	result = append(result, next[:prepended]...)
 	for _, prev := range old[:anchor] {
 		result = append(result, savedStoreMessage(prev))
 	}
-	for j, msg := range next {
-		if j < overlap {
+	for j, msg := range next[prepended:] {
+		if j < overlap || j >= suffix {
 			msg = mergeStorePair(old[anchor+j], msg, true)
+			if str(msg["externalId"]) == "" && old[anchor+j]["externalId"] != strconv.Itoa(anchor+j) {
+				msg["externalId"] = old[anchor+j]["externalId"]
+			}
 		}
 		result = append(result, msg)
 	}
-	if overlap == k && anchor+k < m {
-		for _, prev := range old[anchor+k:] {
+	if prepended+overlap == k && anchor+overlap < m {
+		for _, prev := range old[anchor+overlap:] {
 			result = append(result, savedStoreMessage(prev))
 		}
 	}
-	return result
+	return result, prepended
 }
 
 func storeFileExists(path string) bool {
@@ -461,6 +518,7 @@ func (s *Store) Upsert(in M) (M, error) {
 			}
 		}
 		messages := clean
+		prepended := 0
 		if len(old) > 0 && !truth(in["forceReplace"]) {
 			switch str(in["sourceKind"]) {
 			case "agent_collector":
@@ -487,7 +545,7 @@ func (s *Store) Upsert(in M) (M, error) {
 					}
 					return nil
 				}
-				messages = mergeStoreWeb(old, messages)
+				messages, prepended = mergeStoreWeb(old, messages)
 			}
 		}
 		// 纯附件消息插入后序号会变化，按来源标识和时间保留原有的消息 ID。
@@ -517,11 +575,16 @@ func (s *Store) Upsert(in M) (M, error) {
 			}
 		}
 		bySource := map[string]M{}
+		reuseIDs := existing != nil && (in["sourceKind"] == "import" || in["sourceKind"] == "web_dom")
+		reserved := map[string]bool{}
 		var originals map[string]M
 		if in["sourceKind"] == "import" && len(old) > 0 {
 			originals = map[string]M{}
 		}
 		for _, msg := range old {
+			if reuseIDs {
+				reserved[str(msg["id"])] = true
+			}
 			for _, a := range maps(msg["attachments"]) {
 				source := str(a["sourceUrl"])
 				if (source != "" || originals != nil) && storeFileExists(str(a["localPath"])) {
@@ -641,16 +704,27 @@ func (s *Store) Upsert(in M) (M, error) {
 			pos := strconv.Itoa(i)
 			prev := previous[agentKey(msg)]
 			// 备份和网页局部同步会用序号填补空编号。只从本库同一会话的相同原文取回标记所引用的 ID。
-			if existing != nil && i < len(old) && (in["sourceKind"] == "import" || in["sourceKind"] == "web_dom") {
-				prior := old[i]
-				if integer(prior["seq"]) == i && prior["externalId"] == storeFirst(ex, pos) && prior["role"] == msg["role"] &&
-					prior["content"] == str(msg["content"]) && prior["thinking"] == str(msg["thinking"]) {
-					prev = prior
+			oldSeq := i - prepended
+			var saved M
+			if reuseIDs && oldSeq >= 0 && oldSeq < len(old) {
+				saved = old[oldSeq]
+				if prepended > 0 && i >= len(clean) && ex == strconv.Itoa(oldSeq) {
+					ex = ""
+				}
+				sameSource := saved["externalId"] == storeFirst(ex, strconv.Itoa(oldSeq)) ||
+					in["sourceKind"] == "web_dom" && !truth(in["forceReplace"]) && saved["externalId"] == strconv.Itoa(oldSeq)
+				if sameSource && integer(saved["seq"]) == oldSeq && saved["role"] == msg["role"] &&
+					saved["content"] == str(msg["content"]) && saved["thinking"] == str(msg["thinking"]) {
+					prev = saved
 				}
 			}
 			msgID := str(prev["id"])
 			if msgID == "" {
 				msgID = hash(id + ":" + pos + ":" + ex)[:24]
+				// 没有网页编号时，补入的早期消息和已移位的原话可能使用相同的序号。
+				for reserved[msgID] && msgID != saved["id"] {
+					msgID = hash(msgID)[:24]
+				}
 			}
 			at := storeFirst(str(msg["createdAt"]), updated)
 			text, thought := str(msg["content"]), str(msg["thinking"])

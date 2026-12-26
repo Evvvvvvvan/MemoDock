@@ -78,6 +78,44 @@ test('网页局部加载时已确认的原话仍可检索', (t) => {
   }
 });
 
+test('网页局部加载时向前补齐两次，标记、进度和待审核记忆仍指向原话', (t) => {
+  const { store, load, memory, propose } = setup(t);
+  const turns = ['问题一', '回答一', '问题二', '回答二', '原决定', '新决定', '补充', '依据'].map((content, i) => ({
+    role: i % 2 ? 'assistant' : 'user', content,
+  }));
+  const sync = messages => store.upsertConversation({
+    platform: 'gemini', sourceKind: 'web_dom', externalId: 'scroll-up', title: '项目讨论', messages,
+  });
+  const original = turns.slice(4);
+  original[2] = { ...original[2], thinking: '补充的依据', attachments: [{ filename: 'proof.txt' }] };
+  const id = sync(original).id;
+  const board = load({ type: 'attach', conversationId: id });
+  const [first, next, pending] = [...board.entries].sort((a, b) => a.seq - b.seq);
+  for (const ref of [first, next]) load({ type: 'mark', ref, kind: 'decision', summary: ref.content });
+  load({ type: 'retire', ref: first, replacement: next });
+  load({ type: 'save', refs: [next], goal: '保留进度' });
+  const candidate = propose(pending, '待核实');
+  const numbered = turns.map((m, i) => ({ ...m, externalId: 'turn-' + i }));
+  for (const visible of [numbered.slice(2, 6), turns.slice(0, 4), numbered, turns]) {
+    sync(visible);
+    const current = load();
+    assert.equal(current.invalid, 0);
+    assert.equal(current.saved.length, 1);
+    assert.equal(current.entries.some((e) => e.fresh), false);
+    assert.deepEqual(memory().map((m) => m.summary), ['新决定']);
+    assert.equal(propose(current.entries.find((e) => e.content === '补充'), '待核实'), candidate);
+  }
+  assert.deepEqual(store.getConversation(id).messages.map((m) => m.externalId), numbered.map((m) => m.externalId));
+  load({ type: 'review', ids: [candidate], approve: true });
+  assert.deepEqual(memory().map((m) => m.seq).sort(), [5, 6]);
+  sync(turns.map((m, i) => i === 5 ? { ...m, content: '真正改写的决定' } : m));
+  assert.deepEqual(memory().map((m) => m.seq), [6]);
+  const tail = store.getConversation(id).messages[6];
+  assert.equal(tail.id, pending.id);
+  assert.equal(tail.thinking, original[2].thinking);
+  assert.equal(tail.attachments[0].filename, 'proof.txt');
+});
+
 test('恢复快照再导入完整ZIP时保留已确认决定，实际改写的原话仍会失效', (t) => {
   const { store, project, load, memory } = setup(t);
   const { id } = store.upsertConversation({

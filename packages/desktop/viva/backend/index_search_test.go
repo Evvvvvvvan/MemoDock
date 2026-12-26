@@ -134,11 +134,12 @@ func TestSearchMixedLiterals(t *testing.T) {
 
 func TestDesktopAttachmentSearch(t *testing.T) {
 	db := newStoreFixture(t)
-	for _, title := range []string{"Atlas 离线地图 75%_A", "Atlas 75xBA"} {
+	for i, title := range []string{"Atlas 离线地图 75%_A КАРТА", "Atlas 75xBA"} {
+		filename := []string{"RÉSUMÉ_50%[A]*.MD", "RÉSUMÉX50BAx.MD"}[i]
 		_, err := db.Upsert(M{"externalId": title, "platform": "codex", "title": title, "messages": []M{
 			{"role": "user", "content": "测试", "attachments": []M{
 				{"filename": "image.webp", "mimeType": "image/webp"},
-				{"filename": "notes.md", "mimeType": "text/markdown"},
+				{"filename": filename, "mimeType": "text/markdown"},
 			}},
 		}})
 		if err != nil {
@@ -156,6 +157,10 @@ func TestDesktopAttachmentSearch(t *testing.T) {
 		{"WEBP", "image", 0, 2, 2},
 		{"image/webp", "doc", 0, 0, 0},
 		{"text/markdown", "doc", 1, 2, 2},
+		{"RÉSUMÉ_50%[A]*.MD", "doc", 0, 1, 1},
+		{"résumé_50%[a]*.md", "doc", 0, 1, 1},
+		{"résumé", "image", 0, 0, 0},
+		{"карта", "all", 0, 2, 0},
 	} {
 		params := M{"q": tc.q, "kind": tc.kind, "limit": 1, "offset": tc.offset}
 		raw, err := s.invoke(t.Context(), "searchAttachments", []any{params}, nil)

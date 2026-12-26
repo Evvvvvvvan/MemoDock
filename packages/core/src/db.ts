@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { makeStableId } from './stable-id.js';
 import { copySourceDatabase, readSourceReport, saveWorkspaces, SourceScan, SOURCE_ARCHIVE_SQL } from './source-inventory.js';
 import { workBuddyPreview, workBuddyStaleTitle, workBuddyTitle, workBuddyWrapped } from './workbuddy.js';
-import { RELAY_SCHEMA } from './relay.js';
+import { realignRelay, RELAY_SCHEMA } from './relay.js';
 import { buildFtsMatchQuery, extractHighlightSnippet, tokenizeForFts } from './tokenizer.js';
 import { splitSearch, useLiteralSearch } from './memory-search.js';
 import { cleanMessages, mergeWebDomMessages, type InternalAttachmentInput, type InternalMessageInput } from './web-history.js';
@@ -1103,6 +1103,7 @@ export class MemoDockStore {
       }
 
       let finalMessages: InternalMessageInput[] = rawCleanMessages;
+      let prepended = 0;
       // Non-destructive guard for local agent collectors: if a file has corrupt/partial lines or drops message count sharply, preserve existing complete messages!
       if (input.sourceKind === 'agent_collector' && !input.forceReplace && existingDetail?.messages.length) {
         const previous = existingDetail.messages;
@@ -1157,7 +1158,9 @@ export class MemoDockStore {
         existingDetail.messages.length > 0
       ) {
         if (!rawCleanMessages.length) return { id: existingDetail.id, created: false };
-        finalMessages = mergeWebDomMessages(existingDetail.messages.map(toPreserved), rawCleanMessages);
+        const merged = mergeWebDomMessages(existingDetail.messages.map(toPreserved), rawCleanMessages);
+        finalMessages = merged.messages;
+        prepended = merged.prepended;
       }
 
       const createdAt =
@@ -1197,18 +1200,30 @@ export class MemoDockStore {
       const bodyParts: string[] = [];
       const attachmentNames: string[] = [];
 
+      const prior = existing && (input.sourceKind === 'import' || input.sourceKind === 'web_dom')
+        ? existingDetail?.messages : undefined;
+      const reserved = new Set(prior?.map((m) => m.id));
+      const shifted = new Map<number, MessageRecord>();
       const preparedMessages = finalMessages.map((m, idx) => {
         // 备份和网页局部同步会用序号填补空编号，同一条原文需要保留本库中项目标记引用的编号。
-        const saved = existing && (input.sourceKind === 'import' || input.sourceKind === 'web_dom')
-          ? existingDetail?.messages[idx] : undefined;
-        const messageExternalId = m.externalId || String(idx);
-        const unchanged = saved && saved.seq === idx && saved.externalId === messageExternalId && saved.role === m.role
+        const oldSeq = idx - prepended;
+        const saved = prior?.[oldSeq];
+        const external = prepended && idx >= rawCleanMessages.length && m.externalId === String(oldSeq) ? '' : m.externalId;
+        const messageExternalId = external || String(idx);
+        const sameSource = saved?.externalId === (external || String(oldSeq))
+          || (input.sourceKind === 'web_dom' && !input.forceReplace && saved?.externalId === String(oldSeq));
+        const unchanged = saved && sameSource && saved.seq === oldSeq && saved.role === m.role
           && saved.content === (m.content || '') && saved.thinking === (m.thinking || '');
-        const msgId = unchanged ? saved.id : crypto
+        if (unchanged && prepended) shifted.set(idx, saved);
+        let msgId = unchanged ? saved.id : crypto
           .createHash('sha256')
-          .update(`${id}:${idx}:${m.externalId || ''}`)
+          .update(`${id}:${idx}:${external || ''}`)
           .digest('hex')
           .slice(0, 24);
+        // 没有网页编号时，补入的早期消息和已移位的原话可能使用相同的序号。
+        while (msgId !== saved?.id && reserved.has(msgId)) {
+          msgId = crypto.createHash('sha256').update(msgId).digest('hex').slice(0, 24);
+        }
         const msgCreatedAt = m.createdAt || updatedAt;
         const msgContent = m.content || '';
         bodyParts.push(msgContent);
@@ -1314,6 +1329,7 @@ export class MemoDockStore {
       for (const m of preparedMessages) {
         insertMsg.run(m.id, id, m.seq, m.externalId, m.role, m.content, m.thinking, m.createdAt);
       }
+      if (shifted.size) realignRelay(this.db, id, shifted);
 
       const insertAtt = this.db.prepare(
         `INSERT INTO attachments (id, conversation_id, message_id, sha256, filename, mime_type, size_bytes, local_path, source_url, created_at)
@@ -1964,9 +1980,9 @@ export class MemoDockStore {
     const params: (string | number)[] = [];
 
     if (q) {
-      const like = `%${escapeSqlLike(q.toLowerCase())}%`;
-      where.push("(LOWER(a.filename) LIKE ? ESCAPE '\\' OR LOWER(a.mime_type) LIKE ? ESCAPE '\\')");
-      params.push(like, like);
+      const { sql, pattern } = literalFilter('(a.filename GLOB ? OR a.mime_type GLOB ?)', q);
+      where.push(sql);
+      params.push(pattern, pattern);
     }
 
     if (kind === 'image') {

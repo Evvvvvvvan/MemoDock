@@ -631,6 +631,22 @@ describe('MemoDockStore Core Suite', () => {
     assert.equal(sync('web-auto', '', '新标题', '原文').title, '新标题');
   });
 
+  it('附件列表按原名和小写都能找到带重音字符的文件，通配符按字面匹配', () => {
+    const filename = 'RÉSUMÉ_50%[A]*.PDF';
+    store.upsertConversation({
+      platform: 'chatgpt', externalId: 'accented-files', title: '附件归档',
+      messages: [{ role: 'user', content: '证明文件', attachments: [
+        { filename, mimeType: 'application/pdf' },
+        { filename: 'RÉSUMÉX50BAx.PDF', mimeType: 'application/pdf' },
+      ] }],
+    });
+    for (const q of [filename, filename.toLowerCase()]) {
+      const result = store.queryAttachments({ q, kind: 'doc' });
+      assert.deepEqual(result.items.map((a) => a.filename), [filename]);
+      assert.equal(store.queryAttachments({ q, kind: 'image' }).total, 0);
+    }
+  });
+
   it('Gemini旧标题需核对，并在后续同步和临时编号迁移时保留手动改名', () => {
     const sync = (externalId, title, previousWebTitle, previousExternalId) => {
       const { id } = store.upsertConversation({
@@ -653,6 +669,82 @@ describe('MemoDockStore Core Suite', () => {
     assert.equal(sync('gemini-permanent', 'Final', 'MapleDrive').title, 'MapleDrive');
     assert.equal(store.getConversation(corrected.id), null);
     assert.deepEqual(store.search({ q: 'MapleDrive' }).items.map((x) => x.id), [migrated.id]);
+  });
+
+  it('网页同步保留向上滚动前的尾部、重复提问和重叠消息的附件', () => {
+    const contents = ['继续', '第一答', '继续', '第二答', '收尾', '第三答', '新问题', '第四答'];
+    for (const ids of [true, false]) {
+      const messages = contents.map((content, i) => ({
+        role: i % 2 ? 'assistant' : 'user', content, externalId: ids ? 'turn-' + i : undefined,
+      }));
+      const sync = (visible, forceReplace = false) => {
+        const { id } = store.upsertConversation({
+          externalId: 'web-back-' + ids, platform: 'chatgpt', sourceKind: 'web_dom', title: '长对话',
+          messages: visible, forceReplace,
+        });
+        return store.getConversation(id).messages;
+      };
+      const middle = structuredClone(messages.slice(2, 6));
+      middle[0].attachments = [{ filename: 'proof.txt', mimeType: 'text/plain', dataUrl: 'data:text/plain;base64,YWJj' }];
+      middle[1].thinking = '第二答的依据';
+      const old = sync(middle);
+      const top = sync(messages.slice(0, 4));
+      assert.deepEqual(top.map((m) => m.content), contents.slice(0, 6));
+      assert.deepEqual(top.slice(2).map((m) => m.id), old.map((m) => m.id));
+      assert.equal(fs.readFileSync(top[2].attachments[0].localPath, 'utf8'), 'abc');
+      assert.equal(top[3].thinking, middle[1].thinking);
+      for (const visible of [messages.slice(2), messages.slice(0, 4), messages]) {
+        const saved = sync(visible);
+        assert.deepEqual(saved.map((m) => m.content), contents);
+        assert.equal(saved[2].attachments.length, 1);
+        assert.equal(saved[3].thinking, middle[1].thinking);
+      }
+      const edited = [messages[0], { ...messages[1], content: '重新回答' }];
+      assert.deepEqual(sync(edited).map((m) => m.content), ['继续', '重新回答']);
+      assert.equal(sync(messages.slice(0, 1), true).length, 1);
+    }
+  });
+
+  it('网页同步保留无编号但两侧唯一的单条长原话，不按重复短句借用原件', () => {
+    const sync = (externalId, messages) => store.getConversation(store.upsertConversation({
+      platform: 'gemini', externalId, title: '向上翻页', sourceKind: 'web_dom', messages,
+    }).id).messages;
+    for (const content of ['请核对第三次试验记录中归档的日期和结论，再列出待确认事项。', '继续']) {
+      const turn = { role: 'user', content };
+      const id = 'overlap-' + content.length;
+      sync(id, [{ ...turn, attachments: [{ filename: 'memo.txt' }] }, { role: 'assistant', content: '旧答复' }]);
+      const saved = sync(id, [{ role: 'assistant', content: '更早的原话' }, turn]);
+      const unique = content !== '继续';
+      assert.equal(saved.length, unique ? 3 : 2);
+      assert.equal(saved[1].attachments.length, unique ? 1 : 0);
+    }
+    const question = { role: 'user', content: '第一个问题' };
+    const answer = { role: 'assistant', content: '这是一条仍然正在流式生成、内容足以分辨的比较长的回复。' };
+    sync('stream-overlap', [question, answer]);
+    const done = { ...answer, content: answer.content + '最后一段' };
+    const next = { role: 'user', content: '下一个问题' };
+    const stream = sync('stream-overlap', [done, next]);
+    assert.deepEqual(stream.map((m) => m.content), [question.content, done.content, next.content]);
+  });
+
+  it('网页同步保留编号不同的相同问答，单条重叠需核对原文编号', () => {
+    const messages = Array.from({ length: 6 }, (_, i) => ({
+      externalId: 'turn-' + i, role: i % 2 ? 'assistant' : 'user', content: i % 2 ? '好的' : '继续',
+    }));
+    const sync = (visible) => {
+      const { id } = store.upsertConversation({
+        platform: 'chatgpt', externalId: 'same-turns', title: '重复问答', sourceKind: 'web_dom', messages: visible,
+      });
+      return store.getConversation(id).messages;
+    };
+    sync([{ ...messages[2], thinking: '第三条独有' }, messages[3]]);
+    sync(messages.slice(0, 3));
+    const saved = sync(messages.slice(2));
+    assert.deepEqual(saved.map((m) => m.externalId), messages.map((m) => m.externalId));
+    assert.deepEqual(saved.map((m) => m.thinking), ['', '', '第三条独有', '', '', '']);
+    const other = sync(messages.slice(0, 4).map((m) => ({ ...m, externalId: 'new-' + m.externalId })));
+    assert.equal(other.length, 4);
+    assert.ok(other.every((m) => !m.thinking));
   });
 
   it('preserves early history on web_dom virtual-scroll partial upserts, migrates previousExternalId metadata, and guards agent_collector truncation', () => {

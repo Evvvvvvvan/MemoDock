@@ -47,19 +47,31 @@ function mergeAttachments(
 export function mergeWebDomMessages(
   existingMessages: InternalMessageInput[],
   incomingMessages: MessageInput[]
-): InternalMessageInput[] {
+): { messages: InternalMessageInput[]; prepended: number } {
   const M = existingMessages.length;
   const K = incomingMessages.length;
-  if (M === 0 || K === 0) return incomingMessages;
+  if (M === 0 || K === 0) return { messages: incomingMessages, prepended: 0 };
   const previous = existingMessages.map((m) => normalizeMessageText(m.content));
   const next = incomingMessages.map((m) => normalizeMessageText(m.content));
+  // 库里用序号补齐的空编号和网页重复使用的控件名都不能单独定位一条原话。
+  const singleAnchor = (i: number, j: number): boolean => {
+    const id = existingMessages[i].externalId;
+    if (id && id !== String(i) && id === incomingMessages[j].externalId
+      && existingMessages.every((m, p) => p === i || m.externalId !== id)
+      && incomingMessages.every((m, p) => p === j || m.externalId !== id)) return true;
+    // 已经核对过正文或流式增长前缀，唯一性要按两次抓取各自的原文判断。
+    const text = previous[i];
+    return /^.{24}/u.test(text) && previous.indexOf(text) === previous.lastIndexOf(text)
+      && next.indexOf(next[j]) === next.lastIndexOf(next[j]);
+  };
   const msgMatches = (i: number, j: number, allowStreamingGrowth: boolean): boolean => {
     const e = existingMessages[i];
     const n = incomingMessages[j];
     if (e.role !== n.role) return false;
+    if (e.externalId && n.externalId && e.externalId !== n.externalId && e.externalId !== String(i)) return false;
     const ec = previous[i];
     const nc = next[j];
-    if (ec && nc) return ec === nc || (allowStreamingGrowth && ec.length >= 16 && nc.startsWith(ec));
+    if (ec && nc) return ec === nc || (allowStreamingGrowth && /^.{16}/u.test(ec) && nc.startsWith(ec));
     return !ec && !nc && Boolean(e.attachments?.length && n.attachments?.length);
   };
 
@@ -74,7 +86,9 @@ export function mergeWebDomMessages(
       if (!msgMatches(bestOverlap, bestOverlap, allowGrowth)) break;
       bestOverlap++;
     }
-  } else {
+  }
+  // 重复提问可能只在开头碰巧匹配一条，完整的连续片段优先。
+  if (bestOverlap < Math.min(M, K)) {
     // Search for a tail/middle overlap anchor > 0 inside existingMessages
     // (virtual scroll dropped earlier messages from the top of the DOM)
     for (let anchor = 1; anchor < M; anchor++) {
@@ -83,31 +97,55 @@ export function mergeWebDomMessages(
       let j = 0;
       while (j < maxOverlap && msgMatches(anchor + j, j, anchor + j === M - 1)) j++;
       if (j !== maxOverlap) continue;
-      const anchorTextLen = previous[anchor].length;
-      if (j >= 2 || (K < M && (anchor === M - 1 || K === 1 || anchorTextLen >= 8)) || anchorTextLen >= 24) {
+      if (j >= 2 || singleAnchor(anchor, 0) || (K < M && (anchor === M - 1 || K === 1 || /^.{8}/u.test(previous[anchor])))) {
         bestAnchor = anchor;
         bestOverlap = j;
       }
     }
   }
 
-  if (bestAnchor < 0) return incomingMessages;
+  // 首次打开长会话可能只看到中段。上翻时用新窗口的尾部定位旧开头，不凭单条短句拼接。
+  let prepended = 0;
+  for (let start = 1; start < K; start++) {
+    const n = Math.min(M, K - start);
+    if (n <= bestOverlap) break;
+    let i = 0;
+    while (i < n && msgMatches(i, start + i, i === M - 1)) i++;
+    if (i === n && (n >= 2 || singleAnchor(0, start))) {
+      bestAnchor = 0;
+      bestOverlap = n;
+      prepended = start;
+      break;
+    }
+  }
+
+  // 等长窗口只改写中间一条时，末尾连续未变的原话仍有自己的附件和标记。
+  let suffix = K;
+  if (M === K && bestAnchor <= 0 && !prepended) {
+    while (suffix > bestOverlap && msgMatches(suffix - 1, suffix - 1, false)) suffix--;
+    if (suffix === K - 1 && !singleAnchor(suffix, suffix)) suffix = K;
+    if (suffix < K) bestAnchor = 0;
+  }
+  if (bestAnchor < 0) return { messages: incomingMessages, prepended: 0 };
   // Growth or same-length update from message 0: preserve persisted attachments & thinking on matching prefix
-  const merged = existingMessages.slice(0, bestAnchor);
-  for (let j = 0; j < K; j++) {
-    const n = incomingMessages[j];
-    if (j >= bestOverlap) {
+  const merged = prepended ? incomingMessages.slice(0, prepended) : existingMessages.slice(0, bestAnchor);
+  for (let j = 0; j < K - prepended; j++) {
+    const n = incomingMessages[prepended + j];
+    if (j >= bestOverlap && j < suffix) {
       merged.push(n);
       continue;
     }
     const e = existingMessages[bestAnchor + j];
     merged.push({
       ...n,
+      externalId: n.externalId || (e.externalId !== String(bestAnchor + j) ? e.externalId : undefined),
       thinking: n.thinking || e.thinking,
       createdAt: n.createdAt || e.createdAt,
       attachments: mergeAttachments(e.attachments, n.attachments),
     });
   }
-  if (bestOverlap === K && bestAnchor + K < M) return merged.concat(existingMessages.slice(bestAnchor + K));
-  return merged;
+  if (prepended + bestOverlap === K && bestAnchor + bestOverlap < M) {
+    return { messages: merged.concat(existingMessages.slice(bestAnchor + bestOverlap)), prepended };
+  }
+  return { messages: merged, prepended };
 }

@@ -228,6 +228,29 @@ export async function getLocalSnapshots(): Promise<Record<string, LocalSnapshotR
   return (data[SNAPSHOTS_KEY] || {}) as Record<string, LocalSnapshotRecord>;
 }
 
+// Keep only the most recent MAX_LOCAL_SNAPSHOTS entries
+async function writeSnapshots(
+  snapshots: Record<string, LocalSnapshotRecord>,
+  receipt: Record<string, Record<string, string>>,
+  current?: string
+): Promise<void> {
+  const entries = Object.entries(snapshots);
+  const removable = entries.filter(([id, snap]) => id !== current && !snap.pendingSync)
+    .sort(([, a], [, b]) => (a.syncedAt || '').localeCompare(b.syncedAt || ''));
+  let trim = entries.length - MAX_LOCAL_SNAPSHOTS;
+  for (;;) {
+    // 只淘汰已经送达的旧缓存。整批写入失败时，浏览器仍持有原快照和待发队列。
+    for (const [id] of removable.splice(0, Math.max(trim, 0))) delete snapshots[id];
+    try {
+      await chrome.storage.local.set({ [SNAPSHOTS_KEY]: snapshots, ...receipt });
+      return;
+    } catch (error) {
+      if (!/quota/i.test(String(error)) || !removable.length) throw error;
+      trim = Math.max(1, trim * 2);
+    }
+  }
+}
+
 export async function upsertLocalSnapshot(
   payload: UpsertConversationInput,
   meta: { pendingSync: boolean; remoteId?: string }
@@ -315,24 +338,22 @@ export async function upsertLocalSnapshot(
     receipt[GEMINI_TITLES_KEY] = Object.fromEntries(titles);
   }
 
-  // Keep only the most recent MAX_LOCAL_SNAPSHOTS entries
-  const entries = Object.entries(snapshots);
-  const removable = entries.filter(([id, snap]) => id !== key && !snap.pendingSync)
-    .sort(([, a], [, b]) => a.syncedAt.localeCompare(b.syncedAt));
-  let trim = entries.length - MAX_LOCAL_SNAPSHOTS;
-  for (;;) {
-    // 只淘汰已经送达的旧缓存。整批写入失败时，浏览器仍持有原快照和待发队列。
-    for (const [id] of removable.splice(0, Math.max(trim, 0))) delete snapshots[id];
-    try {
-      await chrome.storage.local.set({ [SNAPSHOTS_KEY]: snapshots, ...receipt });
-      break;
-    } catch (error) {
-      if (!/quota/i.test(String(error)) || !removable.length) {
-        if (receipt[GEMINI_TITLES_KEY]) await chrome.storage.local.set(receipt);
-        throw error;
+  try {
+    await writeSnapshots(snapshots, receipt, key);
+  } catch (cacheError) {
+    if (receipt[GEMINI_TITLES_KEY]) {
+      try {
+        await chrome.storage.local.set(receipt);
+      } catch (error) {
+        if (!/quota/i.test(String(error))) throw error;
+        // 剩余空间连标题都放不下时，释放本条已经送达的旧正文，再原子保存回执。
+        const prior = await getLocalSnapshots();
+        delete prior[key];
+        if (migratedFrom) delete prior[migratedFrom.id];
+        await writeSnapshots(prior, receipt);
       }
-      trim = Math.max(1, trim * 2);
     }
+    throw cacheError;
   }
 
   return record;

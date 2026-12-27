@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { strFromU8, unzipSync } from 'fflate';
@@ -6,6 +7,7 @@ import { MemoDockStore } from './db.js';
 import { makeStableId } from './stable-id.js';
 import {
   AttachmentInput,
+  ConversationDetail,
   ImportFormatHint,
   ImportSummary,
   MessageInput,
@@ -281,6 +283,12 @@ function importIdentity(kind: string, base: string, row: Record<string, unknown>
   return { externalId: kind + '-' + makeStableId(kind, data), url: '', legacyKind: kind };
 }
 
+function legacyBodyKey(messages: MessageInput[]): string {
+  const hash = createHash('sha256');
+  for (const msg of messages) hash.update(msg.role).update(msg.content).update(msg.thinking || '');
+  return hash.digest('hex');
+}
+
 // 0.0.23缺少来源编号时用导入顺序编号。只在本批次内索引旧键，重排后仍须逐条核对原文。
 function legacyImportMatcher(store: MemoDockStore) {
   const groups = new Map<string, Map<string, string[]>>();
@@ -310,12 +318,28 @@ function legacyImportMatcher(store: MemoDockStore) {
     }
     if (!index.size) return false;
     const preview = input.messages[0]?.content.replace(/\s+/g, ' ').trim() ?? '';
-    const ids = index.get(input.messages.length + ':' + [...preview.slice(0, 64)].slice(0, 32).join(''));
+    const key = input.messages.length + ':' + [...preview.slice(0, 64)].slice(0, 32).join('');
+    let ids = index.get(key);
     if (!ids || store.getConversation(makeStableId(input.platform, input.externalId))) return false;
-    let match: string | undefined;
+    // 同一预览对应多条旧记录时，按正文分组一次，避免每次导入都读取整组详情。
+    if (ids.length !== 1) {
+      for (const id of ids) {
+        const old = store.getConversation(id);
+        if (!old) continue;
+        const bucket = key + '\n' + legacyBodyKey(old.messages);
+        const matches = index.get(bucket) ?? [];
+        matches.push(id);
+        index.set(bucket, matches);
+      }
+      ids.length = 0;
+      ids = index.get(key + '\n' + legacyBodyKey(input.messages));
+      if (!ids) return false;
+    }
+    let match: ConversationDetail | undefined;
     for (const id of ids) {
       const old = store.getConversation(id);
       if (!old || old.messages.length !== input.messages.length ||
+          (kind === 'backup' && ((input.url || '') !== old.url || (input.model || '') !== old.model)) ||
           (input.createdAt && input.createdAt !== old.createdAt) ||
           (input.workspaceCwd && input.workspaceCwd !== old.workspaceCwd)) continue;
       const same = input.messages.every((msg, i) => {
@@ -343,10 +367,18 @@ function legacyImportMatcher(store: MemoDockStore) {
       });
       if (!same) continue;
       if (match) return false;
-      match = id;
+      match = old;
     }
-    if (!match || (claimed.has(match) && claimed.get(match) !== input.externalId)) return false;
-    claimed.set(match, input.externalId);
+    if (!match || (claimed.has(match.id) && claimed.get(match.id) !== input.externalId)) return false;
+    claimed.set(match.id, input.externalId);
+    // 归档仍有附件记录但磁盘原件已丢失，需要走原来的入库流程恢复原件。
+    if (match.messages.some(msg => msg.attachments.some(file => !file.localPath || !fs.existsSync(file.localPath)))) {
+      input.externalId = match.externalId;
+      input.title = match.title;
+      input.starred = undefined;
+      input.tags = undefined;
+      return false;
+    }
     return true;
   };
 }

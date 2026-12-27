@@ -478,6 +478,9 @@ func legacyImportPrefix(format string, row, input M) string {
 
 func sameLegacyImport(old, input M, prefix string) bool {
 	prev, messages := maps(old["messages"]), maps(input["messages"])
+	if prefix == "backup" && (str(input["url"]) != str(old["url"]) || str(input["model"]) != str(old["model"])) {
+		return false
+	}
 	if len(prev) != len(messages) || str(input["createdAt"]) != "" && input["createdAt"] != old["createdAt"] ||
 		str(input["workspaceCwd"]) != "" && input["workspaceCwd"] != old["workspaceCwd"] {
 		return false
@@ -519,6 +522,16 @@ func sameLegacyImport(old, input M, prefix string) bool {
 	return true
 }
 
+func legacyBodyKey(messages []M) string {
+	sum := sha256.New()
+	for _, msg := range messages {
+		io.WriteString(sum, str(msg["role"]))
+		io.WriteString(sum, str(msg["content"]))
+		io.WriteString(sum, str(msg["thinking"]))
+	}
+	return hex.EncodeToString(sum.Sum(nil))
+}
+
 type legacyImports struct {
 	groups  map[string]map[string][]string
 	claimed map[string]string
@@ -553,14 +566,30 @@ func (index *legacyImports) matches(s *Store, prefix string, input M) (bool, err
 	}
 	msgs := maps(input["messages"])
 	preview := []rune(storeNorm(str(msgs[0]["content"])))
-	candidates := ids[strconv.Itoa(len(msgs))+":"+string(preview[:min(32, len(preview))])]
-	if len(candidates) == 0 {
+	key := strconv.Itoa(len(msgs)) + ":" + string(preview[:min(32, len(preview))])
+	candidates, exists := ids[key]
+	if !exists {
 		return false, nil
 	}
 	if row, err := s.One("SELECT 1 FROM conversations WHERE id=?", StableID(platform, external)); err != nil || row != nil {
 		return false, err
 	}
-	var match string
+	// 同一预览对应多条旧记录时，按正文分组一次，避免每次导入都读取整组详情。
+	if len(candidates) != 1 {
+		for _, id := range candidates {
+			old, err := s.Conversation(id)
+			if err != nil {
+				return false, err
+			}
+			if old != nil {
+				bucket := key + "\n" + legacyBodyKey(maps(old["messages"]))
+				ids[bucket] = append(ids[bucket], id)
+			}
+		}
+		ids[key] = nil
+		candidates = ids[key+"\n"+legacyBodyKey(msgs)]
+	}
+	var match M
 	for _, id := range candidates {
 		old, err := s.Conversation(id)
 		if err != nil {
@@ -569,15 +598,27 @@ func (index *legacyImports) matches(s *Store, prefix string, input M) (bool, err
 		if old == nil || !sameLegacyImport(old, input, prefix) {
 			continue
 		}
-		if match != "" {
+		if match != nil {
 			return false, nil
 		}
-		match = id
+		match = old
 	}
-	if match == "" || index.claimed[match] != "" && index.claimed[match] != external {
+	id := str(match["id"])
+	if match == nil || index.claimed[id] != "" && index.claimed[id] != external {
 		return false, nil
 	}
-	index.claimed[match] = external
+	index.claimed[id] = external
+	// 已知摘要对应的磁盘原件丢失时，沿用旧编号修复原件，保留用户在本机做的修改。
+	for _, msg := range maps(match["messages"]) {
+		for _, file := range maps(msg["attachments"]) {
+			if !storeFileExists(str(file["localPath"])) {
+				input["externalId"], input["title"] = match["externalId"], match["title"]
+				delete(input, "starred")
+				delete(input, "tags")
+				return false, nil
+			}
+		}
+	}
 	return true, nil
 }
 

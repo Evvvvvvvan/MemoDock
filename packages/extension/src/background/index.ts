@@ -816,7 +816,7 @@ async function syncConversation(rawPayload: UpsertConversationInput, keys: strin
       status: 'synced',
       remoteId: posted.id,
       pendingCount: remaining,
-      error: warning,
+      cacheWarning: warning,
       desktopOnline: true,
       port: targetPort,
       syncedAt: new Date().toISOString(),
@@ -824,10 +824,16 @@ async function syncConversation(rawPayload: UpsertConversationInput, keys: strin
   }
 
   // Desktop unreachable or requires pairing -> store local searchable snapshot & queue for self-healing retry
+  let cacheWarning: string | undefined;
   const pendingCount = await inSyncOrder(['cache'], async () => {
     const count = await enqueuePendingSync(payload, posted.error);
     if (count === null) return null;
-    await upsertLocalSnapshot(payload, { pendingSync: true });
+    try {
+      await upsertLocalSnapshot(payload, { pendingSync: true });
+    } catch {
+      // 待发正文已经写入，搜索快照失败不能让用户重复发送。
+      cacheWarning = ui('queuedWithoutCache');
+    }
     return count;
   });
   if (pendingCount === null) {
@@ -844,6 +850,7 @@ async function syncConversation(rawPayload: UpsertConversationInput, keys: strin
   return {
     ok: true,
     status: 'cached',
+    cacheWarning,
     pendingCount,
     desktopOnline: Boolean(posted.authRequired),
     authRequired: Boolean(posted.authRequired),

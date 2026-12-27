@@ -265,13 +265,31 @@ describe('Browser Extension Manifest, Build Artifacts & DOM-to-Markdown Suite', 
     const accepted = await gemini('B');
     assert.equal(accepted.ok, true);
     assert.equal(accepted.status, 'synced');
-    assert.equal(accepted.error, 'syncedWithoutCache');
+    assert.equal(accepted.cacheWarning, 'syncedWithoutCache');
     assert.equal(store.getConversation(firstTitle.remoteId).title, 'B');
     assert.equal(state.memodock_pending_queue['gemini:quota'], undefined);
+    delete state.memodock_auth_token;
+    const queuedOnly = await sync('saved-offline');
+    assert.equal(queuedOnly.status, 'cached');
+    assert.equal(queuedOnly.cacheWarning, 'queuedWithoutCache');
+    assert.ok(state.memodock_pending_queue['chatgpt:saved-offline'].payload.messages.length);
+    state.memodock_auth_token = server.authToken;
     chrome.storage.local.set = persist;
     startBackground();
+    assert.equal((await send({ type: 'FLUSH_QUEUE' })).remaining, 0);
     assert.equal((await gemini('C')).status, 'synced');
     assert.equal(store.getConversation(firstTitle.remoteId).title, 'C');
+    // 完整快照和单独的标题都放不下时，已送达的旧缓存可以腾出空间。
+    const capacity = Buffer.byteLength(JSON.stringify(state)) + 5;
+    chrome.storage.local.set = async values => {
+      if (Buffer.byteLength(JSON.stringify({ ...state, ...values })) > capacity) throw new Error('QUOTA_BYTES quota exceeded');
+      await persist(values);
+    };
+    assert.equal((await gemini('更长的新标题', [...turns, { role: 'user', content: '追加'.repeat(2000) }])).ok, true);
+    chrome.storage.local.set = persist;
+    startBackground();
+    assert.equal((await gemini('恢复空间')).status, 'synced');
+    assert.equal(store.getConversation(firstTitle.remoteId).title, '恢复空间');
     store.updateConversation(firstTitle.remoteId, { title: '手动名' });
     await gemini('D');
     assert.equal(store.getConversation(firstTitle.remoteId).title, '手动名');

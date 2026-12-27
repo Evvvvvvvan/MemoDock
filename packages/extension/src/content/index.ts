@@ -540,17 +540,12 @@ class MemoDockContentSync {
           this.lastFallbackSync = null;
         }
 
-        this.refreshPillStatus(
-          resp.status === 'synced' ? resp.error : resp.authRequired ? ui('pairAndCache') : undefined
-        );
+        this.refreshPillStatus(resp.cacheWarning || (resp.authRequired ? ui('pairAndCache') : undefined));
         if (manual) {
-          this.pill?.showToast(
-            resp.status === 'synced'
-              ? resp.error || ui('syncedCount', payload.messages.length)
-              : resp.authRequired
-                ? ui('pairCacheHelp')
-                : ui('desktopOffline')
-          );
+          const notice = resp.status === 'synced'
+            ? ui('syncedCount', payload.messages.length)
+            : resp.authRequired ? ui('pairCacheHelp') : ui('desktopOffline');
+          this.pill?.showToast(resp.cacheWarning || notice);
         }
       } else {
         this.lastSyncState = 'error';

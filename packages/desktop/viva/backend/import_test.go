@@ -130,9 +130,20 @@ func testLegacyImportIdentity(t *testing.T) {
 	if err != nil || original["title"] != "手动名" || !truth(original["starred"]) {
 		t.Fatal("旧标题或星标丢失", err)
 	}
-	if file := maps(maps(original["messages"])[0]["attachments"])[0]; file["sha256"] != hash("abc") {
+	file := maps(maps(original["messages"])[0]["attachments"])[0]
+	if file["sha256"] != hash("abc") {
 		t.Fatal("同名文件被替换")
 	}
+	path := str(file["localPath"])
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	load(0, 1, first)
+	if data, err := os.ReadFile(path); err != nil || string(data) != "abc" {
+		t.Fatal("旧记录没有恢复原件", err)
+	}
+	first["url"] = "https://example.invalid/other"
+	load(1, 0, first)
 	uncertain := row("无法唯一定位", "abc")
 	old("backup-3", uncertain)
 	old("backup-5", uncertain)

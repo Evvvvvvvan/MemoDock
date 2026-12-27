@@ -197,6 +197,7 @@
   "promptCopied": {"message": "✓ Copied"},
   "queue": {"message": "Pending chats"},
   "queueEmpty": {"message": "Sync queue is empty."},
+  "queuedWithoutCache": {"message": "Queued for sync. Offline search cache could not be updated."},
   "queueFull": {"message": "Queue full. Chat not saved. Open MemoDock, sync, then retry."},
   "queueHelp": {"message": "Sync resumes when the desktop app reconnects."},
   "queued": {"message": " ($COUNT$ queued)", "placeholders": {"count": {"content": "$1"}}},

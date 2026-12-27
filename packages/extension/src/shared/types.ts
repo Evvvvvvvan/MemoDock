@@ -248,6 +248,7 @@ export interface PillPosition {
 
 export interface SyncResponse {
   ok: boolean;
+  cacheWarning?: string;
   status: 'synced' | 'cached' | 'error';
   remoteId?: string;
   pendingCount: number;

@@ -197,6 +197,7 @@
   "promptCopied": {"message": "✓ 已复制Prompt"},
   "queue": {"message": "本地待补传队列"},
   "queueEmpty": {"message": "待补传队列已清空"},
+  "queuedWithoutCache": {"message": "已加入待同步队列，离线搜索缓存未更新"},
   "queueFull": {"message": "队列已满，本次未保存。打开记忆坞同步后重试。"},
   "queueHelp": {"message": "桌面端恢复后会自动补传"},
   "queued": {"message": "（待补传$COUNT$条）", "placeholders": {"count": {"content": "$1"}}},

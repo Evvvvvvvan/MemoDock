@@ -463,6 +463,13 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
       assert.deepEqual([imported.imported, imported.updated], [1, 1]);
       assert.equal(load(original, different).updated, 2);
       assert.deepEqual(db.getConversation(id), prior);
+      const local = prior.messages[0].attachments[0].localPath;
+      fs.unlinkSync(local);
+      assert.equal(load(original).updated, 1);
+      assert.equal(fs.readFileSync(local, 'utf8'), 'abc');
+      assert.equal(db.getConversation(id).title, '手动名');
+      assert.equal(db.getConversation(id).starred, true);
+      assert.equal(load({ ...original, url: 'https://example.invalid/other' }).imported, 1);
       assert.equal(load({ ...original, externalId: 'provided' }).imported, 1);
       assert.equal(load({ ...original, createdAt: '2020-01-01T00:00:00Z' }).imported, 1);
       const uncertain = row('YWJj', '无法唯一定位');

@@ -63,7 +63,7 @@ jobs:
           if [[ "$ARCH" == 'x64' && "$(uname -m)" == 'arm64' ]]; then
             pkgutil --pkg-info com.apple.pkg.RosettaUpdateAuto >/dev/null 2>&1 || sudo softwareupdate --install-rosetta --agree-to-license
           fi
-          python3 -B scripts/release.py check-mac --arch "$ARCH" bundle
+          python3 -B scripts/release.py --arch "$ARCH" check-mac bundle
       - name: Verify downloaded Windows app and installer
         if: runner.os == 'Windows'
         run: ./scripts/check-windows.ps1

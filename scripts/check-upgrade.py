@@ -265,7 +265,7 @@ if __name__ == "__main__":
     parser.add_argument("--legacy", type=Path)
     parser.add_argument("packages", type=Path, nargs="?")
     parser.add_argument("old", type=Path, nargs="?")
-    args = parser.parse_args()
+    args = parser.parse_intermixed_args()
     if args.legacy:
         verify_legacy(args.legacy, args.arch)
     elif args.download:

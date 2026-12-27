@@ -212,7 +212,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", nargs="?", default="package", choices=["build", "package", "release"])
     parser.add_argument("--arch", default=HOST_ARCH, choices=["arm64", "x64", "universal"])
-    args = parser.parse_args()
+    args = parser.parse_intermixed_args()
     build(args.arch)
     if args.mode != "build":
         package(args.arch, release=args.mode == "release")

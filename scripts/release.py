@@ -336,7 +336,7 @@ if __name__ == "__main__":
     parser.add_argument("mode", choices=["bump", "check", "extension", "seal", "verify", "check-mac", "activate-mac", "publish"])
     parser.add_argument("directory", type=Path, nargs="?", default=Path("bundle"))
     parser.add_argument("--arch", choices=["arm64", "x64"], default=default_arch)
-    args = parser.parse_args()
+    args = parser.parse_intermixed_args()
     if args.mode == "bump":
         bump()
     elif args.mode == "check":

@@ -4,6 +4,8 @@
 
 On 0.0.25, open **Project handoff → Devices**. On 0.0.26 and later, choose **Devices** at the bottom of the sidebar on each computer. It opens **Device group**. Switch to **Local network** for a direct transfer or **Sync &amp; backup** for continuous sync. An empty archive can receive data. Cross-device features are off by default. MemoDock operates no hub, relay or backup service.
 
+![Devices in the sidebar with Device group, Local network and Sync & backup](images/devices-en.png)
+
 | Goal | Setup |
 | --- | --- |
 | Work on several computers and add a new one later | Choose **Sync &amp; backup**, the same destination and recovery code, and two-way sync on each computer. |

@@ -49,6 +49,15 @@ func TestDeviceVault(t *testing.T) {
 	if err := h.SetVault(dir); err != nil {
 		t.Fatal(err)
 	}
+	// 模拟整组同时上线。占满的传输槽很快释放时，下一台设备应在本轮读取清单。
+	for range cap(h.vaultSlots) {
+		h.vaultSlots <- struct{}{}
+	}
+	time.AfterFunc(100*time.Millisecond, func() { <-h.vaultSlots })
+	request(peer, "/vaultList", nil, 200)
+	for range cap(h.vaultSlots) - 1 {
+		<-h.vaultSlots
+	}
 	block, err := aes.NewCipher(make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)

@@ -140,6 +140,7 @@ var englishText = map[string]string{
 	"设备名已使用或设备组已满": "Device name taken or group full.",
 	"内容已失效或没有接收权限": "The transfer expired or is unavailable to this device.",
 	"设备中心拒绝请求，请刷新成员并检查容量": "The hub rejected the request. Refresh the device list and check capacity.",
+	"设备中心繁忙，请稍后重试": "The hub is busy. Try again in a moment.",
 	"设备组中心": "Group hub",
 	"同步文件夹": "Sync folder",
 	"加密链接": "Encrypted link",

@@ -177,6 +177,8 @@ func (c *Config) request(ctx context.Context, action string, params url.Values, 
 		return status, errors.New("内容已失效或没有接收权限")
 	case http.StatusInsufficientStorage:
 		return status, errors.New("中心备份空间不足或无法写入，请检查托管上限和可用磁盘空间")
+	case http.StatusTooManyRequests:
+		return status, errors.New("设备中心繁忙，请稍后重试")
 	default:
 		return status, errors.New("设备中心拒绝请求，请刷新成员并检查容量")
 	}

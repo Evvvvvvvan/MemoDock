@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const vaultMagic = "MDVAULT1"
@@ -304,11 +305,18 @@ func (h *Hub) serveVault(w http.ResponseWriter, r *http.Request, hash string) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
+	// 同一时刻启动的成员会集中提交清单。短暂排队，保持文件传输并发上限，并响应取消。
 	select {
 	case h.vaultSlots <- struct{}{}:
 		defer func() { <-h.vaultSlots }()
-	default:
+	case <-r.Context().Done():
+		return
+	case <-time.After(5 * time.Second):
 		w.WriteHeader(http.StatusTooManyRequests)
+		return
+	}
+	if !h.vaultAllowed(origin, hash, actor.ID) {
+		w.WriteHeader(http.StatusForbidden)
 		return
 	}
 	root, err := origin.OpenRoot(".")

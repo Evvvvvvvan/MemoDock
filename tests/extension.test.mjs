@@ -217,6 +217,24 @@ describe('Browser Extension Manifest, Build Artifacts & DOM-to-Markdown Suite', 
     assert.equal(store.getConversation(delivered.remoteId).messages[0].content, localEdit[0].content);
     assert.equal(cached().messageCount, 6);
 
+    // 搜索缓存不保存图片正文。换了一张同名图片时，不能把上一次回答的思考或附件带过去。
+    const image = (body, first = false) => windowSync('image', [
+      { role: 'user', content: '[图片附件]', attachments: [{ filename: 'image.png', dataUrl: 'data:image/png,' + body }] },
+      { role: 'assistant', content: 'OK', ...(first ? { thinking: '仅限A', attachments: [file] } : {}) },
+    ]);
+    const imageCache = () => state.memodock_local_snapshots['chatgpt:image'].messages;
+    assert.equal((await image('A', true)).status, 'synced');
+    await image('A');
+    assert.equal(imageCache()[0].attachments[0].dataUrl, undefined);
+    assert.equal(imageCache()[1].thinking, '仅限A');
+    assert.equal(imageCache()[1].attachments.length, 1);
+    const changed = await image('B');
+    for (const messages of [store.getConversation(changed.remoteId).messages, imageCache()]) {
+      assert.equal(messages[0].attachments.length, 1);
+      assert.ok(!messages[1].thinking);
+      assert.equal(messages[1].attachments?.length ?? 0, 0);
+    }
+
     // 模拟浏览器写入中断。未成功写入的更新不能挤掉已排队的原件。
     delete state.memodock_auth_token;
     await windowSync('storage', original);

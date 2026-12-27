@@ -2,6 +2,7 @@ import type { AttachmentInput, AttachmentRecord, MessageInput } from './types.js
 
 export interface InternalAttachmentInput extends AttachmentInput {
   _preserved?: AttachmentRecord;
+  _imageKey?: string;
 }
 
 export interface InternalMessageInput extends Omit<MessageInput, 'attachments'> {
@@ -54,7 +55,7 @@ function webIds(messages: MessageInput[], stored: boolean) {
 // 桌面归档和扩展待发送队列使用相同的消息对齐规则，只拼接能够定位的网页片段。
 export function mergeWebDomMessages(
   existingMessages: InternalMessageInput[],
-  incomingMessages: MessageInput[],
+  incomingMessages: InternalMessageInput[],
   imageDigest?: (raw: string) => string | undefined
 ): { messages: InternalMessageInput[]; prepended: number; replacedFrom: number; replacedTo: number } {
   const M = existingMessages.length;
@@ -91,6 +92,7 @@ export function mergeWebDomMessages(
       return Boolean(n.attachments?.some(file => {
         const digest = file.dataUrl && imageDigest?.(file.dataUrl);
         return e.attachments?.some(old => {
+          if (file._imageKey || old._imageKey) return file._imageKey === old._imageKey;
           if (file.sourceUrl && file.sourceUrl === old.sourceUrl) return true;
           if (file.dataUrl && old.dataUrl) return file.dataUrl === old.dataUrl;
           if (digest && old._preserved?.localPath) return digest === old._preserved.sha256;

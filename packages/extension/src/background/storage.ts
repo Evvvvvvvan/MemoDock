@@ -1,6 +1,6 @@
 import { useLiteralSearch } from '../../../core/src/memory-search';
 import { mergeWebDomMessages } from '../../../core/src/web-history';
-import { buildSnippetAroundQuery } from '../shared/formatters';
+import { buildSnippetAroundQuery, hashString } from '../shared/formatters';
 import {
   DEFAULT_EXTENSION_SETTINGS,
   ExtensionSettings,
@@ -273,17 +273,19 @@ export async function upsertLocalSnapshot(
 
   // 离线检索保留已见过的网页片段。合并结果仅写入快照，不能用于补送正文。
   const saved = existing || migratedFrom;
-  const messages = saved?.messages?.length && (!payload.sourceKind || payload.sourceKind === 'web_dom')
-    ? mergeWebDomMessages(saved.messages, payload.messages).messages : payload.messages;
   // Strip heavy base64 dataUrls in local search cache to stay lightweight
-  const compactMessages = messages.map((m) => ({
+  const compact = payload.messages.map((m) => ({
     ...m,
     attachments: m.attachments?.map((a) => ({
       filename: a.filename,
       mimeType: a.mimeType,
       sourceUrl: a.sourceUrl,
+      // 纯图片没有链接时只保留短指纹，避免同名图片在离线搜索里串到另一问。
+      ...(!a.sourceUrl && a.dataUrl && (!m.content || m.content === '[图片附件]') ? { _imageKey: hashString(a.dataUrl) } : {}),
     })),
   }));
+  const compactMessages = saved?.messages?.length && (!payload.sourceKind || payload.sourceKind === 'web_dom')
+    ? mergeWebDomMessages(saved.messages, compact).messages : compact;
 
   const attachmentCount = compactMessages.reduce(
     (sum, m) => sum + (m.attachments?.length || 0),

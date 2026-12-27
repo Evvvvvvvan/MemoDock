@@ -566,14 +566,13 @@ func (s *Store) mergeRecordVersion(ctx context.Context, id string, data []byte, 
 			if err != nil {
 				return err
 			}
+			covered := false
 			if local != nil {
 				cur, _, err := tx.archiveConversation(r.Origin, scope, nil)
 				if err != nil {
 					return err
 				}
-				if cur.covers(r) {
-					return nil
-				}
+				covered = cur.covers(r)
 			}
 			for _, branch := range branches {
 				cid := str(branch["conversation_id"])
@@ -591,6 +590,9 @@ func (s *Store) mergeRecordVersion(ctx context.Context, id string, data []byte, 
 				// 恢复快照后备份编号会变化。仍在清单中且不是本次父版的同源记录，不能仅凭版本号覆盖。
 				received := str(branch["received"])
 				independent := known[received] && received != parent
+				if covered && independent {
+					continue
+				}
 				if len(cur.Messages) > n || cur.conflicts(r, independent) || independent && len(r.Messages) == n && !r.covers(&cur) {
 					// 同一段前文也可能在离线端有独立标记或手工标题。不能用短版本截断长分支。
 					// 分支编号保留了首次接收的摘要。原包已被此分支追加过，不能再次用同一编号建副本。
@@ -608,6 +610,10 @@ func (s *Store) mergeRecordVersion(ctx context.Context, id string, data []byte, 
 					dest, longest, keepManual = branch, n, manual
 					keepMetadata = manual || independent
 				}
+			}
+			// 撤销收藏或标签后，来件可能与采集原件相同。仍要更新已有副本，避免把旧状态重新发布。
+			if covered && dest == nil {
+				return nil
 			}
 		}
 		tags, starred := r.Tags, r.Starred

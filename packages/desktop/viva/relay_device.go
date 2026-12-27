@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -337,7 +338,7 @@ func (m *model) deviceTarget(d *devicePanel) {
 	busy := d.busy != ""
 	adminGroup(tr("选择目标项目"), func() {
 		relayLine(32, func() {
-			ui.Text(d.target).Grow(1).Width(0).Ellipsis().EllipsisTooltip(true).FontSize(13)
+			ui.Text(cmp.Or(d.target, tr("尚未选择"))).Grow(1).Width(0).Ellipsis().EllipsisTooltip(true).FontSize(13)
 			if ui.Button(tr("选择目录")).Small().Outline().Disabled(busy).Clicked() {
 				m.pickFolder(tr("选择项目目录"), func(path string) {
 					if d == m.relayState.device && d.State == "" && d.busy == "" && path != "" {

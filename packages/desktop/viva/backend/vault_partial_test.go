@@ -196,6 +196,16 @@ func TestDevicePartial(t *testing.T) {
 				t.Fatal(err)
 			}
 			run(t, b, 1, 0, nil)
+			// 原件所在设备也会收到每次整理。取消收藏后，旧副本不能回传到编辑端或新设备。
+			run(t, a, 0, 1, nil)
+			for _, n := range []node{a, b} {
+				clear(n.seen)
+				run(t, n, 0, 0, nil)
+				state, err := n.One("SELECT max(starred) starred FROM conversations")
+				if err != nil || truth(state["starred"]) != star {
+					t.Fatal("旧副本覆盖了收藏状态", state, err)
+				}
+			}
 			c := open(t, dir, "C")
 			c.PullOnly = true
 			run(t, c, 0, 1, nil)

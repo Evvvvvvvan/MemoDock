@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"time"
@@ -149,7 +150,7 @@ func (m *model) deviceVaultView(d *devicePanel) {
 		relayHint(tr("使用“我的设备组”中的自建中心。请先建立或加入设备组。"))
 	case "folder":
 		relayLine(32, func() {
-			ui.Text(v.path).FontSize(13).Width(0).Grow(1).Ellipsis().EllipsisTooltip(true)
+			ui.Text(cmp.Or(v.path, tr("尚未选择"))).FontSize(13).Width(0).Grow(1).Ellipsis().EllipsisTooltip(true)
 			if ui.Button(tr("选择目录")).Small().Outline().Disabled(busy).Clicked() {
 				m.pickFolder(tr("选择同步文件夹"), func(path string) {
 					if m.relayState.device == d && d.route == "自动同步与备份" && v.kind == "folder" && !v.Enabled && path != "" {

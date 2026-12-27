@@ -28,7 +28,7 @@ func TestDeviceVaultSync(t *testing.T) {
 	ctx := t.Context()
 	key := make([]byte, 32)
 	rand.Read(key)
-	for _, kind := range []string{"group", "folder"} {
+	for _, kind := range []string{"group", "folder", "webdav"} {
 		t.Run(kind, func(t *testing.T) {
 			dir := t.TempDir()
 			check := func(err error) {
@@ -39,6 +39,10 @@ func TestDeviceVaultSync(t *testing.T) {
 			}
 			var center *devicelink.Config
 			var hub *devicelink.Hub
+			var dav *httptest.Server
+			if kind == "webdav" {
+				dav = testVaultDAV(t, dir)
+			}
 			if kind == "group" {
 				ln, err := net.Listen("tcp4", "127.0.0.1:0")
 				check(err)
@@ -60,6 +64,9 @@ func TestDeviceVaultSync(t *testing.T) {
 			makeNode := func(i int) node {
 				db := newStoreFixture(t)
 				cfg := vaultConfig{Kind: kind, Path: dir, ID: rand.Text(), Key: key}
+				if dav != nil {
+					cfg.Path, cfg.User, cfg.Password = dav.URL+"/my%20drive", "owner", "app-pass"
+				}
 				var peer *devicelink.Config
 				if hub != nil {
 					var err error
@@ -69,6 +76,9 @@ func TestDeviceVaultSync(t *testing.T) {
 				}
 				st, err := cfg.storage(db.Dir, peer)
 				check(err)
+				if dav != nil {
+					st.client.Transport = dav.Client().Transport
+				}
 				return node{db, st, map[string]string{}}
 			}
 			nodes := []node{makeNode(0), makeNode(1), makeNode(2)}
@@ -140,6 +150,12 @@ func TestDeviceVaultSync(t *testing.T) {
 			if _, _, err := wrong.store.sync(ctx, wrong.db, wrong.seen); err == nil {
 				t.Fatal("错误恢复码也能同步")
 			}
+			if dav != nil {
+				fresh.store.Password = "wrong"
+				if _, _, err := fresh.store.sync(ctx, fresh.db, fresh.seen); !errors.Is(err, errVaultNetwork) {
+					t.Fatal("认证失败时误报同步成功", err)
+				}
+			}
 			if hub != nil {
 				check(hub.Revoke(fresh.store.ID))
 				if _, _, err := fresh.store.sync(ctx, fresh.db, fresh.seen); err == nil {
@@ -148,6 +164,49 @@ func TestDeviceVaultSync(t *testing.T) {
 			}
 		})
 	}
+}
+
+// 用同一组并发归档验证带空格的目录、目录深度、认证和带命名空间的多状态响应。
+func testVaultDAV(t *testing.T, dir string) *httptest.Server {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, password, ok := r.BasicAuth()
+		if !ok || user != "owner" || password != "app-pass" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		name, ok := strings.CutPrefix(r.URL.Path, "/my drive/")
+		if !ok || name != "" && (!filepath.IsLocal(name) || filepath.Base(name) != name) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		switch r.Method {
+		case "PROPFIND":
+			files, err := os.ReadDir(dir)
+			if name != "" || r.Header.Get("Depth") != "1" || err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.WriteHeader(http.StatusMultiStatus)
+			fmt.Fprint(w, `<D:multistatus xmlns:D="DAV:">`)
+			for _, f := range files {
+				fmt.Fprintf(w, "<D:response><D:href>/my%%20drive/%s</D:href></D:response>", f.Name())
+			}
+			fmt.Fprint(w, "</D:multistatus>")
+		case "GET":
+			http.ServeFile(w, r, filepath.Join(dir, name))
+		case "PUT":
+			body, err := readVaultObject(r.Body)
+			if err != nil || writeAtomic(filepath.Join(dir, name), body) != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusCreated)
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
 }
 
 func TestDeviceVaultRecovery(t *testing.T) {

@@ -35,12 +35,13 @@ func TestCollectAntigravityUploads(t *testing.T) {
 	writeCollectFixture(t, doc, []byte("# 本地资料"), 2)
 	upload := func(uri, mime string) M { return M{"uri": uri, "mime_type": mime} }
 	image := upload(pic, "image/png")
+	docURI := (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(doc), "/")}).String()
 	rows := []M{
 		{"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "检查 " + pic, "media": []M{image}},
 		{"type": "USER_INPUT", "source": "SYSTEM_SDK", "content": "排除", "media": []M{image}},
 		{"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "\uFFFC", "media": []M{image}},
 		{"type": "PLANNER_RESPONSE", "source": "MODEL", "content": "答复", "media": []M{image}},
-		{"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 16, "media": []M{upload((&url.URL{Scheme: "file", Path: doc}).String(), "text/markdown")}},
+		{"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 16, "media": []M{upload(docURI, "text/markdown")}},
 	}
 	var data []byte
 	for _, row := range rows {
@@ -88,10 +89,6 @@ func TestCollectAntigravityUntrustedMedia(t *testing.T) {
 	pic, peer := filepath.Join(root, "a.jpg"), filepath.Join(brain, "peer/.user_uploaded/b.jpg")
 	writeCollectFixture(t, pic, agentPhoto(t), 1)
 	writeCollectFixture(t, peer, agentPhoto(t), 1)
-	link := filepath.Join(root, "alias.jpg")
-	if err := os.Symlink(peer, link); err != nil {
-		t.Fatal(err)
-	}
 	bad := filepath.Join(root, "bad.jpg")
 	writeCollectFixture(t, bad, []byte("<html>只做缺失标记</html>"), 1)
 	large := filepath.Join(root, "large.jpg")
@@ -99,24 +96,27 @@ func TestCollectAntigravityUntrustedMedia(t *testing.T) {
 	if err := os.Truncate(large, collectFileLimit+1); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{peer, link, large, bad, root + "/../.user_uploaded/a.jpg", "file://remote/" + strings.TrimPrefix(filepath.ToSlash(pic), "/"), "https://example.invalid/a.jpg", filepath.Join(root, "missing.jpg")} {
+	check := func(t *testing.T, path string) {
+		t.Helper()
 		var media collectMedia
 		media.antigravityUpload(log, "", M{"uri": path, "mime_type": "image/jpeg"})
 		if len(media.files) != 1 || len(media.files[0]) != 2 || media.files[0]["dataUrl"] != nil || strings.Contains(jsonText(media.files), home) {
 			t.Fatal("不安全或不可读的原件只能保留名称和类型")
 		}
 	}
-	if err := os.Rename(root, root+"-moved"); err != nil {
-		t.Fatal(err)
+	for _, path := range []string{peer, large, bad, root + "/../.user_uploaded/a.jpg", "file://remote/" + strings.TrimPrefix(filepath.ToSlash(pic), "/"), "https://example.invalid/a.jpg", filepath.Join(root, "missing.jpg")} {
+		check(t, path)
 	}
-	if err := os.Symlink(root+"-moved", root); err != nil {
-		t.Fatal(err)
-	}
-	var media collectMedia
-	media.antigravityUpload(log, "", M{"uri": pic, "mime_type": "image/jpeg"})
-	if len(media.files) != 1 || media.files[0]["dataUrl"] != nil {
-		t.Fatal("不能读取符号链接目录")
-	}
+	t.Run("symlink", func(t *testing.T) {
+		link := filepath.Join(root, "alias.jpg")
+		fixtureSymlink(t, peer, link)
+		check(t, link)
+		if err := os.Rename(root, root+"-moved"); err != nil {
+			t.Fatal(err)
+		}
+		fixtureSymlink(t, root+"-moved", root)
+		check(t, pic)
+	})
 }
 
 func TestCollectUploadDocumentType(t *testing.T) {

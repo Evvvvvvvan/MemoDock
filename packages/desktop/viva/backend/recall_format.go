@@ -136,7 +136,13 @@ func (d *delivery) compute(ctx context.Context, tx *Store, opts M) (M, error) {
 	}
 	next := len(ids) > 60
 	ids = ids[:min(60, len(ids))]
-	names := strings.Fields(strings.ToLower(strings.Join(queries, " ")))
+	var names, literals []string
+	for _, q := range queries {
+		words, exact := splitSearch(indexLower(q))
+		literals = append(literals, exact...)
+		names = append(names, strings.Fields(words)...)
+		names = append(names, exact...)
+	}
 	keywords := []string{}
 	seen := map[string]bool{}
 	for _, n := range names {
@@ -153,9 +159,9 @@ func (d *delivery) compute(ctx context.Context, tx *Store, opts M) (M, error) {
 	sort.SliceStable(keywords, func(i, j int) bool { return memoryLen(keywords[i]) > memoryLen(keywords[j]) })
 	keywords = keywords[:min(len(keywords), 24)]
 	candidates := []*recallConversation{}
-	rank := recallRank{df: map[string]int{}, main: memoryUnique(strings.Fields(TokenizeForFts(d.query)))}
+	rank := recallRank{df: map[string]int{}, main: recallQueryTerms(d.query), literals: literals}
 	for _, alt := range d.alternatives {
-		terms := memoryUnique(strings.Fields(TokenizeForFts(alt)))
+		terms := recallQueryTerms(alt)
 		if len(terms) > 0 {
 			rank.alts = append(rank.alts, terms)
 		}
@@ -168,7 +174,7 @@ func (d *delivery) compute(ctx context.Context, tx *Store, opts M) (M, error) {
 		if err != nil {
 			return nil, err
 		}
-		c := buildRecall(conv, thinking, names)
+		c := buildRecall(conv, thinking, names, literals)
 		if len(c.units) == 0 {
 			continue
 		}

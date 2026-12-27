@@ -1,8 +1,12 @@
+import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { strFromU8, unzipSync } from 'fflate';
 import { MemoDockStore } from './db.js';
+import { attachmentData, makeStableId } from './stable-id.js';
 import {
   AttachmentInput,
+  ConversationDetail,
   ImportFormatHint,
   ImportSummary,
   MessageInput,
@@ -258,6 +262,125 @@ function findChatGptAssetInZip(
   return { key: hit.key, filename: hit.base, bytes: zipFiles[hit.key] };
 }
 
+// 仅缺少来源编号时需要按原记录去重。对象键与Go的jsonText按UTF-8排序，数组保留原顺序。
+function orderedImportJson(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(orderedImportJson).join(',') + ']';
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value).sort(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+    return '{' + entries.map(([k, v]) => JSON.stringify(k) + ':' + orderedImportJson(v)).join(',') + '}';
+  }
+  return JSON.stringify(value);
+}
+
+function importIdentity(kind: string, base: string, row: Record<string, unknown>, ...values: unknown[]) {
+  for (const value of values) {
+    if (typeof value !== 'string' && typeof value !== 'number') continue;
+    const externalId = String(value).trim();
+    if (externalId) return { externalId, url: base ? base + externalId : '' };
+  }
+  const data = orderedImportJson(row).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  return { externalId: kind + '-' + makeStableId(kind, data), url: '', legacyKind: kind };
+}
+
+function legacyBodyKey(messages: MessageInput[]): string {
+  const hash = createHash('sha256');
+  for (const msg of messages) hash.update(msg.role).update(msg.content).update(msg.thinking || '');
+  return hash.digest('hex');
+}
+
+// 0.0.23缺少来源编号时用导入顺序编号。只在本批次内索引旧键，重排后仍须逐条核对原文。
+function legacyImportMatcher(store: MemoDockStore) {
+  const groups = new Map<string, Map<string, string[]>>();
+  const claimed = new Map<string, string>();
+  return (input: UpsertConversationInput, kind: string): boolean => {
+    const prefix = kind === 'custom' ? 'deepseek' : kind;
+    const group = input.platform + ':' + prefix;
+    let index = groups.get(group);
+    if (!index) {
+      index = new Map();
+      const source = new DatabaseSync(store.dbPath, { readOnly: true });
+      try {
+        const rows = source.prepare(`SELECT id,external_id,message_count,substr(preview,1,32) AS start
+          FROM conversations WHERE platform=? AND source_path='' AND external_id GLOB ?`);
+        for (const row of rows.iterate(input.platform, prefix + '-[0-9]*')) {
+          const tail = String(row.external_id).slice(prefix.length + 1);
+          if (!(prefix === 'gemini-takeout' ? /^\d+-/ : /^\d+$/).test(tail)) continue;
+          const key = row.message_count + ':' + row.start;
+          const list = index.get(key) ?? [];
+          list.push(String(row.id));
+          index.set(key, list);
+        }
+      } finally {
+        source.close();
+      }
+      groups.set(group, index);
+    }
+    if (!index.size) return false;
+    const preview = input.messages[0]?.content.replace(/\s+/g, ' ').trim() ?? '';
+    const key = input.messages.length + ':' + [...preview.slice(0, 64)].slice(0, 32).join('');
+    let ids = index.get(key);
+    if (!ids || store.getConversation(makeStableId(input.platform, input.externalId))) return false;
+    // 同一预览对应多条旧记录时，按正文分组一次，避免每次导入都读取整组详情。
+    if (ids.length !== 1) {
+      for (const id of ids) {
+        const old = store.getConversation(id);
+        if (!old) continue;
+        const bucket = key + '\n' + legacyBodyKey(old.messages);
+        const matches = index.get(bucket) ?? [];
+        matches.push(id);
+        index.set(bucket, matches);
+      }
+      ids.length = 0;
+      ids = index.get(key + '\n' + legacyBodyKey(input.messages));
+      if (!ids) return false;
+    }
+    let match: ConversationDetail | undefined;
+    for (const id of ids) {
+      const old = store.getConversation(id);
+      if (!old || old.messages.length !== input.messages.length ||
+          (kind === 'backup' && ((input.url || '') !== old.url || (input.model || '') !== old.model)) ||
+          (input.createdAt && input.createdAt !== old.createdAt) ||
+          (input.workspaceCwd && input.workspaceCwd !== old.workspaceCwd)) continue;
+      const same = input.messages.every((msg, i) => {
+        const prev = old.messages[i];
+        if (prev.role !== msg.role || prev.content !== msg.content || prev.thinking !== (msg.thinking || '') ||
+            (msg.createdAt && prev.createdAt !== msg.createdAt) ||
+            (kind !== 'gemini-takeout' && msg.externalId && prev.externalId !== msg.externalId)) return false;
+        if (kind === 'gemini-takeout') {
+          const number = old.externalId.slice(kind.length + 1).split('-', 1)[0];
+          if (prev.externalId !== msg.role[0] + '-' + number) return false;
+        }
+        const files = msg.attachments ?? [];
+        if (files.length !== prev.attachments.length) return false;
+        return files.every((file, j) => {
+          const prior = prev.attachments[j];
+          const digest = file.dataUrl ? attachmentData(file.dataUrl)?.sha256 :
+            'backupDigest' in file ? file.backupDigest : '';
+          return !!digest && digest === prior.sha256 && file.filename === prior.filename;
+        });
+      });
+      if (!same) continue;
+      if (match) return false;
+      match = old;
+    }
+    if (!match || (claimed.has(match.id) && claimed.get(match.id) !== input.externalId)) return false;
+    claimed.set(match.id, input.externalId);
+    // 磁盘上有同名文件也可能已损坏。沿用原会话编号和本机编辑，由入库流程校验并恢复原件。
+    if (match.attachmentCount) {
+      input.externalId = match.externalId;
+      input.title = match.title;
+      input.updatedAt = match.updatedAt;
+      input.workspaceCwd = match.workspaceCwd;
+      input.url = match.url;
+      input.model = match.model;
+      input.starred = undefined;
+      input.tags = undefined;
+      return false;
+    }
+    return true;
+  };
+}
+
 function parseChatGptExport(
   data: unknown[],
   zipFiles?: Record<string, Uint8Array>
@@ -290,6 +413,7 @@ function parseChatGptExport(
 
     const messages: MessageInput[] = [];
     let model = '';
+    let missingImportFiles = false;
 
     for (const node of orderedNodes) {
       const msg = node.message as Record<string, unknown> | undefined;
@@ -329,6 +453,7 @@ function parseChatGptExport(
                 dataUrl: bytesToDataUrl(matchedAsset.bytes, mimeType),
               });
             } else {
+              missingImportFiles = true;
               textChunks.push('[图片附件]');
             }
           }
@@ -339,7 +464,11 @@ function parseChatGptExport(
         const pointer = item?.id || item?.file_id || item?.asset_pointer;
         if (typeof pointer !== 'string') continue;
         const file = findChatGptAssetInZip(pointer, zipFiles, zipIndex);
-        if (!file || attached.has(file.key)) continue;
+        if (!file) {
+          missingImportFiles = true;
+          continue;
+        }
+        if (attached.has(file.key)) continue;
         const filename = path.posix.basename(String(item.name || item.filename || file.filename).replace(/\\/g, '/'));
         const mimeType = item.mime_type || sniffMimeType(file.bytes, filename, 'application/octet-stream');
         attachments.push({ filename, mimeType, dataUrl: bytesToDataUrl(file.bytes, mimeType) });
@@ -363,13 +492,12 @@ function parseChatGptExport(
 
     if (messages.length === 0) continue;
 
-    const extId = String(conv.id || conv.conversation_id || `chatgpt-${results.length}`);
     const fallbackTitle = messages.find((m) => m.content)?.content.slice(0, 60) || 'ChatGPT对话';
     results.push({
-      externalId: extId,
+      ...importIdentity('chatgpt', 'https://chatgpt.com/c/', conv, conv.id, conv.conversation_id),
       platform: 'chatgpt',
+      ...(missingImportFiles ? { missingImportFiles } : {}),
       title: String(conv.title || fallbackTitle),
-      url: `https://chatgpt.com/c/${extId}`,
       model,
       createdAt: unixToIso(conv.create_time),
       updatedAt: unixToIso(conv.update_time),
@@ -509,7 +637,7 @@ function selectActiveDeepSeekNodes(
   return Object.values(mapping).sort((a, b) => getDeepSeekNodeTime(a) - getDeepSeekNodeTime(b));
 }
 
-function parseDeepSeekExport(data: unknown[]): UpsertConversationInput[] {
+function parseDeepSeekExport(data: unknown[], generic = false): UpsertConversationInput[] {
   const results: UpsertConversationInput[] = [];
 
   for (const item of data) {
@@ -572,13 +700,12 @@ function parseDeepSeekExport(data: unknown[]): UpsertConversationInput[] {
     }
 
     if (messages.length === 0) continue;
-    const extId = String(conv.id || conv.chat_session_id || `deepseek-${results.length}`);
+    const platform = generic ? 'custom' : 'deepseek';
     results.push({
-      externalId: extId,
-      platform: 'deepseek',
+      ...importIdentity(platform, generic ? '' : 'https://chat.deepseek.com/a/chat/s/', conv, conv.id, conv.chat_session_id),
+      platform,
       title: String(conv.title || messages[0].content.slice(0, 60)),
-      url: `https://chat.deepseek.com/a/chat/s/${extId}`,
-      model: String(conv.model || 'deepseek'),
+      model: String(conv.model || (generic ? '' : 'deepseek')),
       createdAt: unixToIso(conv.inserted_at || conv.created_at),
       updatedAt: unixToIso(conv.updated_at || conv.inserted_at),
       messages,
@@ -602,6 +729,7 @@ function parseClaudeExport(
     if (rawMsgs.length === 0) continue;
 
     const messages: MessageInput[] = [];
+    let missingImportFiles = false;
     for (let idx = 0; idx < rawMsgs.length; idx++) {
       const m = rawMsgs[idx];
       const sender = String(m.sender || m.role || '').toLowerCase();
@@ -660,7 +788,10 @@ function parseClaudeExport(
             mimeType,
             dataUrl: bytesToDataUrl(bytes, mimeType),
           });
-        } else if (extracted) {
+        } else {
+          // 文本摘录可供首次导入阅读，不能替代已保存的原件。
+          missingImportFiles = true;
+          if (!extracted) continue;
           const mimeType = String(att.file_type || 'text/plain');
           const bytes = Buffer.from(extracted, 'utf-8');
           attachments.push({
@@ -686,13 +817,12 @@ function parseClaudeExport(
     }
 
     if (messages.length === 0) continue;
-    const extId = String(conv.uuid || conv.id || `claude-${results.length}`);
     const fallbackTitle = messages.find((m) => m.content)?.content.slice(0, 60) || 'Claude对话';
     results.push({
-      externalId: extId,
+      ...importIdentity('claude', 'https://claude.ai/chat/', conv, conv.uuid, conv.id),
       platform: 'claude',
+      ...(missingImportFiles ? { missingImportFiles } : {}),
       title: String(conv.name || conv.title || conv.summary || fallbackTitle),
-      url: `https://claude.ai/chat/${extId}`,
       model: typeof conv.model === 'string' ? conv.model : '',
       createdAt: unixToIso(conv.created_at),
       updatedAt: unixToIso(conv.updated_at || conv.created_at),
@@ -725,14 +855,14 @@ function parseGeminiTakeout(data: unknown[]): UpsertConversationInput[] {
       const time = unixToIso(entry.time);
 
       const messages: MessageInput[] = [];
-      if (prompt) messages.push({ externalId: `u-${i}`, role: 'user', content: prompt, createdAt: time });
-      if (response) messages.push({ externalId: `a-${i}`, role: 'assistant', content: response, createdAt: time });
+      if (prompt) messages.push({ externalId: 'u-0', role: 'user', content: prompt, createdAt: time });
+      if (response) messages.push({ externalId: 'a-0', role: 'assistant', content: response, createdAt: time });
       if (messages.length === 0) continue;
 
       results.push({
-        externalId: `gemini-takeout-${time || i}-${prompt.slice(0, 24)}`,
+        ...importIdentity('gemini-takeout', '', time && prompt ? { time, prompt } : entry),
         platform: 'gemini',
-        title: prompt.slice(0, 80) || 'Gemini对话',
+        title: prompt.slice(0, 80).replace(/[\uD800-\uDBFF]$/, '') || 'Gemini对话',
         url: 'https://gemini.google.com/app',
         model: 'gemini',
         createdAt: time,
@@ -745,20 +875,53 @@ function parseGeminiTakeout(data: unknown[]): UpsertConversationInput[] {
   return results;
 }
 
+// 旧活动键可能只包含问题前缀。核对原文后才能沿用本库会话和原消息编号。
+function matchGeminiTakeout(store: MemoDockStore, input: UpsertConversationInput): void {
+  const first = input.messages[0];
+  const prompt = first.role === 'user' ? first.content : '';
+  const time = input.createdAt;
+  const fallback = input.externalId;
+  let candidates = [fallback];
+  if (time) {
+    const raw = prompt.slice(0, 24);
+    const prefix = raw.replace(/[\uD800-\uDBFF]$/, '');
+    const base = `gemini-takeout-${time}-${prefix}`;
+    candidates = [base.trim()];
+    if (prompt && prompt === prefix) input.externalId = base;
+    if (raw !== prefix) candidates.push(base + '\uFFFD');
+  }
+  for (const candidate of candidates) {
+    const previous = store.getConversation(makeStableId('gemini', candidate))?.messages;
+    if (!previous?.length) continue;
+    if (previous[0].role !== first.role || previous[0].content !== first.content) {
+      if (input.externalId === candidate) input.externalId = fallback;
+      continue;
+    }
+    input.externalId = candidate;
+    for (const [index, message] of input.messages.entries()) {
+      if (previous[index]?.role === message.role) message.externalId = previous[index].externalId;
+    }
+    break;
+  }
+}
+
 function parseMemoDockBackup(
   obj: Record<string, unknown>,
+  summary: ImportSummary,
   zipFiles?: Record<string, Uint8Array>
 ): UpsertConversationInput[] {
   const list = Array.isArray(obj.conversations) ? (obj.conversations as Record<string, unknown>[]) : [];
   const results: UpsertConversationInput[] = [];
   const zipKeys = zipFiles ? Object.keys(zipFiles) : [];
 
-  for (const c of list) {
+  conversation: for (const c of list) {
+    if (!c || typeof c !== 'object') continue;
     const rawMsgs = Array.isArray(c.messages) ? (c.messages as Record<string, unknown>[]) : [];
     const messages: MessageInput[] = [];
 
     for (let idx = 0; idx < rawMsgs.length; idx++) {
       const m = rawMsgs[idx];
+      if (!m || typeof m !== 'object') continue;
       const content = typeof m.content === 'string' ? m.content : '';
       const rawAtts = Array.isArray(m.attachments) ? (m.attachments as Record<string, unknown>[]) : [];
       const attachments: AttachmentInput[] = [];
@@ -784,6 +947,17 @@ function parseMemoDockBackup(
               matched = { key: hitKey, bytes: zipFiles[hitKey] };
             }
           }
+          const expected = typeof a.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(a.sha256) ? a.sha256.toLowerCase() : '';
+          if (matched && expected && createHash('sha256').update(matched.bytes).digest('hex') !== expected) {
+            summary.skipped++;
+            summary.errors.push(`${c.title || '导入对话'}：附件内容与归档摘要不一致：${filename}`);
+            continue conversation;
+          }
+          if (!matched && a.zipPath) {
+            summary.skipped++;
+            summary.errors.push(`${c.title || '导入对话'}：归档缺少附件 ${filename}`);
+            continue conversation;
+          }
           if (matched) {
             mimeType = mimeType || sniffMimeType(matched.bytes, filename);
             dataUrl = bytesToDataUrl(matched.bytes, mimeType);
@@ -795,10 +969,12 @@ function parseMemoDockBackup(
           mimeType: mimeType || 'application/octet-stream',
           ...(dataUrl ? { dataUrl } : {}),
           ...(sourceUrl ? { sourceUrl } : {}),
+          // JSON只携带归档摘要，不把导出时的本机路径当作导入来源。
+          ...(!dataUrl && (a.zipPath || a.localPath) ? { backupDigest: String(a.sha256 || '').toLowerCase() } : {}),
         });
       }
 
-      if (!content && attachments.length === 0) continue;
+      if (!content.trim() && attachments.length === 0) continue;
 
       messages.push({
         externalId: String(m.externalId || idx),
@@ -810,16 +986,20 @@ function parseMemoDockBackup(
       });
     }
 
-    if (messages.length === 0) continue;
+    if (messages.length === 0) {
+      summary.skipped++;
+      summary.errors.push(`${c.title || '导入对话'}: 对话没有有效正文或附件，已跳过。`);
+      continue;
+    }
     results.push({
-      externalId: String(c.externalId || c.id || `backup-${results.length}`),
+      ...importIdentity('backup', '', c, c.externalId, c.id),
       platform: (typeof c.platform === 'string' ? c.platform : 'custom') as PlatformId,
       title: String(c.title || '导入对话'),
       url: typeof c.url === 'string' ? c.url : '',
       model: typeof c.model === 'string' ? c.model : '',
       workspaceCwd: typeof c.workspaceCwd === 'string' ? c.workspaceCwd : '',
-      tags: Array.isArray(c.tags) ? c.tags.map(String) : [],
-      starred: Boolean(c.starred),
+      tags: Array.isArray(c.tags) ? c.tags.map(String) : undefined,
+      starred: typeof c.starred === 'boolean' ? c.starred : undefined,
       createdAt: typeof c.createdAt === 'string' ? c.createdAt : undefined,
       updatedAt: typeof c.updatedAt === 'string' ? c.updatedAt : undefined,
       sourceKind: 'import',
@@ -894,7 +1074,7 @@ export function importBufferIntoStore(
     return summary;
   }
 
-  let conversations: UpsertConversationInput[] = [];
+  let conversations: (UpsertConversationInput & { legacyKind?: string })[] = [];
 
   if (
     hintFormat === 'memodock' ||
@@ -904,7 +1084,7 @@ export function importBufferIntoStore(
       (parsed as Record<string, unknown>).format === 'memodock-backup')
   ) {
     summary.detectedFormat = 'memodock';
-    conversations = parseMemoDockBackup(parsed as Record<string, unknown>, zipFiles);
+    conversations = parseMemoDockBackup(parsed as Record<string, unknown>, summary, zipFiles);
   } else if (Array.isArray(parsed)) {
     const samples = parsed
       .slice(0, 5)
@@ -937,21 +1117,28 @@ export function importBufferIntoStore(
       conversations = parseChatGptExport(parsed, zipFiles);
     } else {
       summary.detectedFormat = 'generic';
-      conversations = parseDeepSeekExport(parsed).map((c) => ({ ...c, platform: 'custom' }));
+      conversations = parseDeepSeekExport(parsed, true);
     }
   } else if (parsed && typeof parsed === 'object') {
     const obj = parsed as Record<string, unknown>;
     if (Array.isArray(obj.conversations)) {
       summary.detectedFormat = 'memodock';
-      conversations = parseMemoDockBackup(obj, zipFiles);
+      conversations = parseMemoDockBackup(obj, summary, zipFiles);
     } else {
       summary.errors.push('不支持的JSON根结构，请确认导出文件来源');
       return summary;
     }
   }
 
-  for (const conv of conversations) {
+  const matchesLegacy = legacyImportMatcher(store);
+  for (const { legacyKind, ...conv } of conversations) {
     try {
+      if (summary.detectedFormat === 'gemini') matchGeminiTakeout(store, conv);
+      if (legacyKind && !(legacyKind === 'gemini-takeout' && conv.createdAt) && matchesLegacy(conv, legacyKind)) {
+        // 已有完全相同的旧记录，保留本机改名、收藏、附件与项目引用。
+        summary.updated++;
+        continue;
+      }
       const res = store.upsertConversation({
         ...conv,
         sourceKind: 'import',

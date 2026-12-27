@@ -249,7 +249,7 @@ func (s *service) conversationRoute(w http.ResponseWriter, route, id string, pat
 				}
 			}
 			opts := M{"maxMessages": integer(q.Get("maxMessages")), "userGoal": q.Get("goal")}
-			if len(selected) > 0 {
+			if q.Has("seqs") {
 				opts["selected"] = selected
 			}
 			return M{"prompt": continuation(conv, opts)["prompt"]}, nil

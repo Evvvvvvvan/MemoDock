@@ -37,6 +37,16 @@ func encodedMemory(raw string) bool {
 	return false
 }
 
+func withoutMemoryBlocks(value string) string {
+	if !strings.ContainsAny(value, "<~`") {
+		return value
+	}
+	for _, pattern := range []string{`(?is)<details\b[^>]*>.*?(?:</details>|$)`, `(?s)\x60{3}.*?(?:\x60{3}|$)`, `(?s)~~~.*?(?:~~~|$)`} {
+		value = memoryRE(pattern).ReplaceAllString(value, " ")
+	}
+	return value
+}
+
 // 检查整条原文再切句，避免截断时丢失凭据前缀。
 func memorySafe(raw, project string, files []string) string {
 	if raw == "" || (len(raw) > 120000 && memoryLen(raw) > 120000) || encodedMemory(raw) {
@@ -46,9 +56,7 @@ func memorySafe(raw, project string, files []string) string {
 	if c["secrets"] != 0 || strings.ContainsAny(value, ":：=") && memoryMatch(`(?i)(?:密钥|令牌|密码|口令|api[_-]?key|access[_-]?token|password)\s*[:：=]`, value) {
 		return ""
 	}
-	for _, pattern := range []string{`(?is)<details\b[^>]*>.*?(?:</details>|$)`, `(?s)\x60{3}.*?(?:\x60{3}|$)`, `(?s)~~~.*?(?:~~~|$)`} {
-		value = memoryRE(pattern).ReplaceAllString(value, " ")
-	}
+	value = withoutMemoryBlocks(value)
 	value = memoryRE(`(^|[^\w.])(?:\.{0,2}/|\\\\|[a-z_.-][\w.-]+/)[^\s"'\x60<>，。；、）)]+`).ReplaceAllString(value, "$1〔目录〕")
 	value = memoryRE(`(?m)^[ \t]*(?:>+|#{1,6}|[-*•])\s*`).ReplaceAllString(value, "")
 	return strings.TrimSpace(strings.ReplaceAll(value, "**", ""))

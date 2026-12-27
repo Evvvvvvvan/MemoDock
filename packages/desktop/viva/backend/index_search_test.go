@@ -72,15 +72,16 @@ func TestDesktopListWindow(t *testing.T) {
 
 func TestSearchLiteral(t *testing.T) {
 	s := newStoreFixture(t)
+	filename := "manual-" + strings.Repeat("a", 72) + ".txt"
 	main, err := s.Upsert(M{"externalId": "one", "platform": "codex", "title": "计划🏖", "tags": []string{"💡"}, "messages": []M{
-		{"role": "user", "content": "C++ 进度 70% 🚀 🎯", "thinking": "テスト_"},
-		{"role": "assistant", "content": "文件", "attachments": []M{{"filename": "📎.txt"}}},
+		{"role": "user", "content": "C++ 进度 70% 🚀 🎯 CAFÉ *?[", "thinking": "テスト_ ДоК"},
+		{"role": "assistant", "content": "文件", "attachments": []M{{"filename": "📎.txt"}, {"filename": filename}, {"filename": "route-test.txt"}}},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Upsert(M{"externalId": "two", "platform": "codex", "title": "其他", "messages": []M{
-		{"role": "user", "content": "Codex 🚀"}, {"role": "assistant", "content": "🎯"},
+		{"role": "user", "content": "Codex 🚀 cafeteria", "attachments": []M{{"filename": "route-testing.txt"}}}, {"role": "assistant", "content": "🎯"},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +91,9 @@ func TestSearchLiteral(t *testing.T) {
 	}{
 		{"🏖", "title", nil}, {"💡", "none", nil}, {"%", "content", []int{0}}, {"_", "content", []int{0}},
 		{"🚀 🎯", "content", []int{0}}, {"テスト", "content", []int{0}}, {"📎", "attachment", []int{1}},
-		{"c++", "content", []int{0}},
+		{"c++", "content", []int{0}}, {filename, "attachment", []int{1}},
+		{"ROUTE-test.txt", "attachment", []int{1}}, {strings.TrimSuffix(filename, ".txt"), "attachment", []int{1}},
+		{"café", "content", []int{0}}, {"док", "content", []int{0}}, {"*?[", "content", []int{0}},
 	} {
 		result, err := s.Search(M{"q": tc.q})
 		items := maps(result["items"])
@@ -102,7 +105,10 @@ func TestSearchLiteral(t *testing.T) {
 			t.Fatalf("%q 定位错误 %v %v", tc.q, seqs, err)
 		}
 	}
-	for q, total := range map[string]int{"  ": 2, "[]": 0, "🚀": 2, "🚀🎯": 0} {
+	for q, total := range map[string]int{
+		"  ": 2, "[]": 0, "🚀": 2, "🚀🎯": 0, filename + " 计划": 1, filename + " 其他": 0,
+		"route test": 2, "route-test.txt 计划": 1, "route-test.txt 其他": 0,
+	} {
 		result, err := s.Search(M{"q": q})
 		if err != nil || result["total"] != total {
 			t.Fatalf("%q 期望%d条，得到%v %v", q, total, result, err)
@@ -110,13 +116,30 @@ func TestSearchLiteral(t *testing.T) {
 	}
 }
 
+func TestSearchMixedLiterals(t *testing.T) {
+	s := newStoreFixture(t)
+	for _, text := range []string{"C++ 编译 🎯 café hello👋", "C# 编译 50% cafeteria hello", "C++ 说明"} {
+		if _, err := s.Upsert(M{"externalId": text, "platform": "codex", "title": "方案", "messages": []M{{"role": "user", "content": text}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, q := range []string{"C++ 编译", "编译 🎯", "CAFÉ 编译", "hello👋", "C++ 🎯"} {
+		result, err := s.Search(M{"q": q})
+		items := maps(result["items"])
+		if err != nil || len(items) != 1 || items[0]["externalId"] != "C++ 编译 🎯 café hello👋" {
+			t.Errorf("%q 组合检索范围错误 %v %v", q, result["total"], err)
+		}
+	}
+}
+
 func TestDesktopAttachmentSearch(t *testing.T) {
 	db := newStoreFixture(t)
-	for _, title := range []string{"Atlas 离线地图 75%_A", "Atlas 75xBA"} {
+	for i, title := range []string{"Atlas 离线地图 75%_A КАРТА", "Atlas 75xBA"} {
+		filename := []string{"RÉSUMÉ_50%[A]*.MD", "RÉSUMÉX50BAx.MD"}[i]
 		_, err := db.Upsert(M{"externalId": title, "platform": "codex", "title": title, "messages": []M{
 			{"role": "user", "content": "测试", "attachments": []M{
 				{"filename": "image.webp", "mimeType": "image/webp"},
-				{"filename": "notes.md", "mimeType": "text/markdown"},
+				{"filename": filename, "mimeType": "text/markdown"},
 			}},
 		}})
 		if err != nil {
@@ -134,6 +157,10 @@ func TestDesktopAttachmentSearch(t *testing.T) {
 		{"WEBP", "image", 0, 2, 2},
 		{"image/webp", "doc", 0, 0, 0},
 		{"text/markdown", "doc", 1, 2, 2},
+		{"RÉSUMÉ_50%[A]*.MD", "doc", 0, 1, 1},
+		{"résumé_50%[a]*.md", "doc", 0, 1, 1},
+		{"résumé", "image", 0, 0, 0},
+		{"карта", "all", 0, 2, 0},
 	} {
 		params := M{"q": tc.q, "kind": tc.kind, "limit": 1, "offset": tc.offset}
 		raw, err := s.invoke(t.Context(), "searchAttachments", []any{params}, nil)

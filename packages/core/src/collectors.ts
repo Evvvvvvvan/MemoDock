@@ -4,9 +4,13 @@ import { execFileSync, fork, type ChildProcess } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { deserialize, serialize } from 'node:v8';
 import zlib from 'node:zlib';
 import { MemoDockStore } from './db.js';
-import { archiveMetadata, type CollectedChat, type SourceScan } from './source-inventory.js';
+import {
+  archiveMetadata, copySourceDatabase, LogGapError, openSourceDatabase, readingSource, readLiveSource, readSourceIndex,
+  type CollectedChat, type SourceRequest, type SourceScan,
+} from './source-inventory.js';
 import { makeStableId } from './stable-id.js';
 import { workBuddyTitle, workBuddyWrapped } from './workbuddy.js';
 import {
@@ -1375,6 +1379,8 @@ function parseCursorComposerObj(
 }
 
 export function parseCursorDb(filePath: string): UpsertConversationInput[] {
+  const isolated = readLiveSource<CollectedChat[]>({ kind: 'cursor', file: filePath });
+  if (isolated) return isolated;
   const results: UpsertConversationInput[] = [];
   const seenIds = new Set<string>();
   const addResult = (conv: UpsertConversationInput | null) => {
@@ -1383,14 +1389,13 @@ export function parseCursorDb(filePath: string): UpsertConversationInput[] {
     results.push(conv);
   };
 
-  let db: DatabaseSync | null = null;
+  const stat = fs.statSync(filePath);
+  const workspaceCwd = readCursorWorkspaceCwd(filePath);
+  const { db, close } = openSourceDatabase(filePath);
   try {
-    const stat = fs.statSync(filePath);
-    const workspaceCwd = readCursorWorkspaceCwd(filePath);
-    db = new DatabaseSync(filePath, { readOnly: true });
     db.exec('PRAGMA busy_timeout = 3000;');
     db.exec('PRAGMA query_only = ON;');
-    db.exec('PRAGMA trusted_schema = OFF;');
+    db.exec('PRAGMA trusted_schema = OFF; BEGIN;');
 
     const tables = new Set(
       (
@@ -1546,7 +1551,7 @@ export function parseCursorDb(filePath: string): UpsertConversationInput[] {
     }
   } finally {
     try {
-      db?.close();
+      close();
     } catch {
       // ignore
     }
@@ -1702,10 +1707,6 @@ export function parseOpenCodeSession(filePath: string): CollectedChat | null {
     updatedAt: toIsoTime(timeObj.updated || obj.updatedAt) || stat.mtime.toISOString(),
     messages: parsed,
   };
-}
-
-class LogGapError extends Error {
-  readonly name = 'LogGapError';
 }
 
 export function decompressZstdFrames(buf: Buffer): string {
@@ -2174,7 +2175,9 @@ function parseMaybeJsonContent(raw: unknown): { content: string; thinking: strin
 }
 
 function parseHermesDb(filePath: string, sourceMtimeMs: number): CollectedChat[] {
-  const db = new DatabaseSync(filePath, { readOnly: true });
+  const isolated = readLiveSource<CollectedChat[]>({ kind: 'hermes', file: filePath, sourceMtimeMs });
+  if (isolated) return isolated;
+  const { db, close } = openSourceDatabase(filePath);
   try {
     db.exec('PRAGMA busy_timeout=3000; PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; BEGIN');
     const columns = (table: string) => new Set(db.prepare('SELECT name FROM pragma_table_info(?)').all(table).map(r => r.name));
@@ -2239,7 +2242,7 @@ function parseHermesDb(filePath: string, sourceMtimeMs: number): CollectedChat[]
     }
     return result;
   } finally {
-    db.close();
+    close();
   }
 }
 
@@ -2316,15 +2319,16 @@ function readZCodeParts(
 }
 
 export function parseZCodeDb(filePath: string): CollectedChat[] {
+  const isolated = readLiveSource<CollectedChat[]>({ kind: 'zcode', file: filePath });
+  if (isolated) return isolated;
   const results: CollectedChat[] = [];
   const stat = fs.statSync(filePath);
-  let db: DatabaseSync | null = null;
+  const { db, close } = openSourceDatabase(filePath);
 
   try {
-    db = new DatabaseSync(filePath, { readOnly: true });
     db.exec('PRAGMA busy_timeout = 3000;');
     db.exec('PRAGMA query_only = ON;');
-    db.exec('PRAGMA trusted_schema = OFF;');
+    db.exec('PRAGMA trusted_schema = OFF; BEGIN;');
 
     const tableRows = db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
@@ -2455,7 +2459,7 @@ export function parseZCodeDb(filePath: string): CollectedChat[] {
     }
   } finally {
     try {
-      db?.close();
+      close();
     } catch {
       // ignore
     }
@@ -2731,10 +2735,10 @@ function findFilesByAgent(roots: ResolvedCollectorRoots): Record<LocalAgentId, (
   };
 }
 
-function getEffectiveFileMtime(agent: LocalAgentId, filePath: string): number {
-  let mtimeMs = fs.statSync(filePath).mtimeMs;
+function getEffectiveFileMtime(agent: LocalAgentId, filePath: string, info = fs.statSync(filePath)): number {
+  let mtimeMs = info.mtimeMs;
   if (agent === 'hermes' || agent === 'zcode' || agent === 'cursor') {
-    const wal = fs.statSync(filePath + '-wal', { throwIfNoEntry: false });
+    const wal = fs.statSync(fs.realpathSync(filePath) + '-wal', { throwIfNoEntry: false });
     if (wal?.isFile()) mtimeMs = Math.max(mtimeMs, wal.mtimeMs);
   }
   if (agent === 'antigravity') {
@@ -2821,7 +2825,7 @@ export function detectLocalAgents(
           const stat = fs.statSync(dbFile);
           if (stat.size <= 0) continue;
           const cached = store?.getSourceScanRecord(dbFile);
-          const modified = getEffectiveFileMtime(agent, dbFile);
+          const modified = getEffectiveFileMtime(agent, dbFile, stat);
           if (cached && Math.abs(cached.mtimeMs - modified) < 1) {
             continue;
           }
@@ -3017,14 +3021,16 @@ function processOneAgentFile(
       syncCodexGroup(source, store, item, scan);
       return false;
     }
-    const mtimeMs = getEffectiveFileMtime(agent, file);
+    const info = fs.statSync(file);
+    const mtimeMs = getEffectiveFileMtime(agent, file, info);
     const cached = store.getSourceScanRecord(file);
     const prevMtime = cached?.mtimeMs ?? store.getSourceMtime(file);
     const database = agent === 'zcode' || agent === 'hermes' || agent === 'cursor';
     const sameTime = prevMtime !== null && (database ? prevMtime === mtimeMs : Math.abs(prevMtime - mtimeMs) < 1);
     const verifyCached = sameTime && scan.needsRead(file) && !scan.rescan &&
       (cached?.status === 'synced' || cached?.status === 'synced-media-v1');
-    const unchanged = !scan.needsRead(file) && sameTime;
+    // 另一个硬链接名下的WAL提交不会改变当前路径的修改时间。
+    const unchanged = !scan.needsRead(file) && sameTime && !(database && info.nlink > 1);
     const partial = cached?.status === 'partial';
     const recheck = unchanged && cached?.status === 'recheck';
     const retryZCode = agent === 'zcode' && cached?.status === 'empty';
@@ -3223,4 +3229,33 @@ export async function syncLocalAgentsAsync(
     results,
     totalSynced: results.reduce((sum, r) => sum + r.synced, 0),
   };
+}
+
+// 仅在独立读取进程中执行固定的收录任务。路径经管道传入，不把来源数据拼入命令行。
+if (readingSource) {
+  try {
+    const task: SourceRequest = deserialize(fs.readFileSync(0));
+    let value;
+    switch (task.kind) {
+      case 'codex':
+      case 'antigravity':
+        value = [...readSourceIndex(task)];
+        break;
+      case 'cursor':
+        value = parseCursorDb(task.file);
+        break;
+      case 'hermes':
+        value = parseHermesDb(task.file, task.sourceMtimeMs);
+        break;
+      case 'zcode':
+        value = parseZCodeDb(task.file);
+        break;
+      case 'snapshot':
+        value = copySourceDatabase(task.file, task.target);
+        break;
+    }
+    fs.writeFileSync(1, serialize({ value }));
+  } catch (err) {
+    fs.writeFileSync(1, serialize({ error: err instanceof Error ? err.message : String(err), gap: err instanceof LogGapError }));
+  }
 }

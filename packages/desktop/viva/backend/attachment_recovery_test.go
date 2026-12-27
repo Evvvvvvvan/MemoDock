@@ -5,13 +5,27 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 )
+
+func fixtureSymlink(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		const privilegeNotHeld = syscall.Errno(1314)
+		if runtime.GOOS == "windows" && errors.Is(err, privilegeNotHeld) {
+			t.Skip("当前 Windows 账号不可创建符号链接", err)
+		}
+		t.Fatal(err)
+	}
+}
 
 func recoveryDigest(data []byte) string {
 	sum := sha256.Sum256(data)
@@ -96,7 +110,7 @@ func TestAttachmentRecoverySurvivesRecollection(t *testing.T) {
 		}
 		dest := str(stored["localPath"])
 		st, err := os.Stat(dest)
-		if err != nil || st.Mode().Perm() != 0600 || st.Size() != int64(len(file)) {
+		if err != nil || !st.Mode().IsRegular() || st.Size() != int64(len(file)) || (runtime.GOOS != "windows" && st.Mode().Perm() != 0600) {
 			t.Fatal("归档原件长度或权限不符", err)
 		}
 		if name != "报告.html" {
@@ -141,9 +155,6 @@ func TestAttachmentRecoveryChecksBeforeWriting(t *testing.T) {
 	if err := os.Mkdir(filepath.Dir(link), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(file, link); err != nil {
-		t.Fatal(err)
-	}
 	bad := []byte("<html>文件头不符</html>")
 	writeCollectFixture(t, file, bad, 1)
 	if s.recoverAttachment(id, file, int64(len(bad)), recoveryDigest(bad)) == nil {
@@ -160,7 +171,13 @@ func TestAttachmentRecoveryChecksBeforeWriting(t *testing.T) {
 	size, digest := int64(buf.Len()), recoveryDigest(buf.Bytes())
 	writeCollectFixture(t, file, buf.Bytes(), 2)
 	writeCollectFixture(t, other, buf.Bytes(), 2)
-	if s.recoverAttachment(id, other, size, digest) == nil || s.recoverAttachment(id, link, size, digest) == nil ||
+	t.Run("symlink", func(t *testing.T) {
+		fixtureSymlink(t, file, link)
+		if s.recoverAttachment(id, link, size, digest) == nil {
+			t.Fatal("不应接受符号链接")
+		}
+	})
+	if s.recoverAttachment(id, other, size, digest) == nil ||
 		s.recoverAttachment(id, file, size+1, digest) == nil || s.recoverAttachment(id, file, size, recoveryDigest(bad)) == nil {
 		t.Fatal("必须核对文件名、路径、长度和摘要")
 	}

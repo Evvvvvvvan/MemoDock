@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -40,32 +41,31 @@ func mergeStorePair(old, next M, web bool) M {
 		item["createdAt"] = storeFirst(str(next["createdAt"]), str(old["createdAt"]))
 	}
 	previous, files := maps(old["attachments"]), maps(next["attachments"])
-	if len(files) == 0 {
-		kept := make([]M, 0, len(previous))
-		for _, file := range previous {
-			kept = append(kept, M{"filename": file["filename"], "mimeType": file["mimeType"], "sourceUrl": file["sourceUrl"], "saved": savedAttachment{file}})
-		}
-		item["attachments"] = kept
-	} else if web && len(previous) > 0 {
-		merged := make([]M, 0, len(files))
-		for i, f := range files {
-			var matched M
-			if source := str(f["sourceUrl"]); source != "" {
-				for _, prev := range previous {
-					if prev["sourceUrl"] == source {
-						matched = prev
-						break
-					}
+	if len(previous) > 0 && (web || len(files) == 0) {
+		// 网页可能分批加载或重排附件。只复用同一来源的原件，没有来源时才核对文件名。
+		merged := make([]M, 0, len(files)+len(previous))
+		used := make([]bool, len(previous))
+		for _, f := range files {
+			source := str(f["sourceUrl"])
+			for i, prev := range previous {
+				if used[i] || str(prev["sourceUrl"]) != source {
+					continue
 				}
-			}
-			if matched == nil && i < len(previous) {
-				matched = previous[i]
-			}
-			if matched != nil {
+				// 无链接且有两份文件内容时由入库摘要判重，不能仅凭同名淘汰另一份。
+				if source == "" && (prev["filename"] != f["filename"] || truth(f["dataUrl"]) && truth(prev["localPath"])) {
+					continue
+				}
+				used[i] = true
 				f = gomaps.Clone(f)
-				f["saved"] = savedAttachment{matched}
+				f["saved"] = savedAttachment{prev}
+				break
 			}
 			merged = append(merged, f)
+		}
+		for i, file := range previous {
+			if !used[i] {
+				merged = append(merged, M{"filename": file["filename"], "mimeType": file["mimeType"], "sourceUrl": file["sourceUrl"], "saved": savedAttachment{file}})
+			}
 		}
 		item["attachments"] = merged
 	}
@@ -209,11 +209,30 @@ func mergeStoreAgent(old, next []M, repeated map[string]bool) []M {
 	return append(result, next[start:]...)
 }
 
-// 网页虚拟滚动可能只保留可见片段。优先对齐开头，再查找最长的中部或末尾重叠。
-func mergeStoreWeb(old, next []M) []M {
-	if len(old) == 0 || len(next) == 0 {
-		return next
+// 旧扩展会把控件名和元素位置记录为消息编号，它们在不同页面片段间并不稳定。
+var webControl = regexp.MustCompile(`(?i)^(?:conversation-turn-[0-9]+|response-(?:assistant|user)|(?:assistant|user|bot|human|ds)-message|chat-message-(?:assistant|user|bot)|(?:send|receive)_message|(?:thread|user)-query|ai-mode-(?:query|response)|model-response)$`)
+
+func webIDs(messages []M, stored bool) []string {
+	ids := make([]string, len(messages))
+	for i, msg := range messages {
+		id := str(msg["externalId"])
+		if id != "" && !(stored && id == strconv.Itoa(i)) && !webControl.MatchString(id) {
+			ids[i] = id
+		}
 	}
+	return ids
+}
+
+type webPlacement struct {
+	prepended, replacedFrom, replacedTo int
+}
+
+// 网页虚拟滚动可能只保留可见片段。优先对齐开头，再查找最长的中部或末尾重叠。
+func mergeStoreWeb(old, next []M) ([]M, webPlacement) {
+	if len(old) == 0 || len(next) == 0 {
+		return next, webPlacement{replacedTo: len(next)}
+	}
+	oldIDs, newIDs := webIDs(old, true), webIDs(next, false)
 	prev := make([]string, len(old))
 	body := make([]string, len(next))
 	for i, r := range old {
@@ -222,15 +241,67 @@ func mergeStoreWeb(old, next []M) []M {
 	for i, r := range next {
 		body[i] = storeNorm(str(r["content"]))
 	}
+	// 库里用序号补齐的空编号和网页重复使用的控件名都不能单独定位一条原话。
+	var repeated map[string]bool
+	sameID := func(i, j int) bool {
+		id := oldIDs[i]
+		if id == "" || id != newIDs[j] {
+			return false
+		}
+		if repeated == nil {
+			repeated = repeatedAgentIDs(old, next)
+		}
+		return !repeated[id]
+	}
+	singleAnchor := func(i, j int) bool {
+		if sameID(i, j) {
+			return true
+		}
+		// 已经核对过正文或流式增长前缀，唯一性要按两次抓取各自的原文判断。
+		return len([]rune(prev[i])) >= 24 &&
+			!slices.Contains(prev[:i], prev[i]) && !slices.Contains(prev[i+1:], prev[i]) &&
+			!slices.Contains(body[:j], body[j]) && !slices.Contains(body[j+1:], body[j])
+	}
 	match := func(i, j int, growing bool) bool {
 		if old[i]["role"] != next[j]["role"] {
 			return false
 		}
-		a, b := prev[i], body[j]
-		if a != "" && b != "" {
-			return a == b || growing && len([]rune(a)) >= 16 && strings.HasPrefix(b, a)
+		if oldIDs[i] != "" && newIDs[j] != "" && oldIDs[i] != newIDs[j] {
+			return false
 		}
-		return a == "" && b == "" && len(maps(old[i]["attachments"])) > 0 && len(maps(next[j]["attachments"])) > 0
+		a, b := prev[i], body[j]
+		// 只发图片时占位文字相同。核对消息编号、图片来源或原件，避免回答沿用另一张图的标记。
+		if a == b && (a == "" || a == "[图片附件]") {
+			before, after := maps(old[i]["attachments"]), maps(next[j]["attachments"])
+			if sameID(i, j) || len(before)+len(after) == 0 {
+				return true
+			}
+			for _, file := range after {
+				source := str(file["sourceUrl"])
+				digest := ""
+				if raw := str(file["dataUrl"]); raw != "" {
+					var err error
+					_, _, digest, err = storeDataURL(raw)
+					if err != nil {
+						return false
+					}
+				}
+				for _, prior := range before {
+					if source != "" && source == prior["sourceUrl"] {
+						return true
+					}
+					if digest != "" && str(prior["localPath"]) != "" {
+						if digest == prior["sha256"] {
+							return true
+						}
+					} else if source == "" && str(prior["sourceUrl"]) == "" && file["filename"] == prior["filename"] {
+						return true
+					}
+				}
+			}
+			return false
+		}
+		return a != "" && (a == b || growing && len([]rune(a)) >= 16 && strings.HasPrefix(b, a))
 	}
 	m, k := len(old), len(next)
 	anchor, overlap := -1, 0
@@ -239,7 +310,9 @@ func mergeStoreWeb(old, next []M) []M {
 		for overlap < min(m, k) && match(overlap, overlap, overlap == m-1 || k < m && overlap == k-1) {
 			overlap++
 		}
-	} else {
+	}
+	// 重复提问可能只在开头碰巧匹配一条，完整的连续片段优先。
+	if overlap < min(m, k) {
 		for i := 1; i < m; i++ {
 			n := min(m-i, k)
 			if n <= overlap {
@@ -252,30 +325,66 @@ func mergeStoreWeb(old, next []M) []M {
 			if j != n {
 				continue
 			}
-			if n >= 2 || k < m && (i == m-1 || k == 1 || len([]rune(prev[i])) >= 8) || len([]rune(prev[i])) >= 24 {
+			if n >= 2 || singleAnchor(i, 0) || k < m && (i == m-1 || k == 1 || len([]rune(prev[i])) >= 8) {
 				anchor, overlap = i, n
 			}
 		}
 	}
-	if anchor < 0 {
-		return next
+	// 首次打开长会话可能只看到中段。上翻时用新窗口的尾部定位旧开头，不凭单条短句拼接。
+	prepended := 0
+	for start := 1; start < k; start++ {
+		n := min(m, k-start)
+		if n <= overlap {
+			break
+		}
+		i := 0
+		for i < n && match(i, start+i, i == m-1) {
+			i++
+		}
+		if i == n && (n >= 2 || singleAnchor(0, start)) {
+			anchor, overlap, prepended = 0, n, start
+			break
+		}
 	}
-	result := make([]M, 0, max(m, k))
+	// 等长窗口只改写中间一条时，末尾连续未变的原话仍有自己的附件和标记。
+	suffix := k
+	if m == k && anchor <= 0 && prepended == 0 {
+		for suffix > overlap && match(suffix-1, suffix-1, false) {
+			suffix--
+		}
+		// 相同尾段前的问题已经变化，只有稳定编号能证明紧跟着的回答仍是同一条。
+		for suffix < k && next[suffix]["role"] == "assistant" && !sameID(suffix, suffix) {
+			suffix++
+		}
+		if suffix == k-1 && !singleAnchor(suffix, suffix) {
+			suffix = k
+		}
+		if suffix < k {
+			anchor = 0
+		}
+	}
+	if anchor < 0 {
+		return next, webPlacement{replacedTo: k}
+	}
+	result := make([]M, 0, max(m+prepended, k+anchor))
+	result = append(result, next[:prepended]...)
 	for _, prev := range old[:anchor] {
 		result = append(result, savedStoreMessage(prev))
 	}
-	for j, msg := range next {
-		if j < overlap {
+	for j, msg := range next[prepended:] {
+		if j < overlap || j >= suffix {
 			msg = mergeStorePair(old[anchor+j], msg, true)
+			msg["externalId"] = storeFirst(newIDs[prepended+j], oldIDs[anchor+j])
 		}
 		result = append(result, msg)
 	}
-	if overlap == k && anchor+k < m {
-		for _, prev := range old[anchor+k:] {
+	if prepended+overlap == k && anchor+overlap < m {
+		for _, prev := range old[anchor+overlap:] {
 			result = append(result, savedStoreMessage(prev))
 		}
+		return result, webPlacement{prepended: prepended}
 	}
-	return result
+	return result, webPlacement{prepended: prepended, replacedFrom: anchor + prepended + overlap, replacedTo: anchor + suffix}
 }
 
 func storeFileExists(path string) bool {
@@ -297,39 +406,55 @@ func attachmentTarget(dir, name, mime, digest string) (string, string) {
 	return name, filepath.Join(dir, "attachments", digest+"."+ext)
 }
 
-func (s *Store) persistAttachment(id, msg, created string, a M, reuse map[string]M) (M, error) {
+func storeDataURL(raw string) (string, []byte, string, error) {
+	header, payload, ok := strings.Cut(strings.TrimPrefix(raw, "data:"), ",")
+	typ, encoded := strings.CutSuffix(header, ";base64")
+	if !ok || strings.Contains(typ, ";") {
+		return "", nil, "", nil
+	}
+	var data []byte
+	var err error
+	if encoded {
+		payload = strings.TrimRight(strings.TrimSpace(payload), "=")
+		data, err = base64.RawStdEncoding.DecodeString(payload)
+	} else {
+		payload, err = url.PathUnescape(payload)
+		data = []byte(payload)
+	}
+	if err != nil {
+		return "", nil, "", err
+	}
+	sum := sha256.Sum256(data)
+	return typ, data, hex.EncodeToString(sum[:]), nil
+}
+
+func (s *Store) persistAttachment(id, msg, created string, a M, reuse map[string]M, restoring bool) (M, error) {
 	name := storeFirst(str(a["filename"]), "attachment")
 	mime := storeFirst(str(a["mimeType"]), "application/octet-stream")
 	source := str(a["sourceUrl"])
 	path, digest, savedID := "", "", ""
 	size := 0
-	if raw := str(a["dataUrl"]); strings.HasPrefix(raw, "data:") {
-		header, payload, ok := strings.Cut(raw[5:], ",")
-		if ok {
-			typ, encoded := strings.CutSuffix(header, ";base64")
-			if !strings.Contains(typ, ";") {
-				mime = storeFirst(typ, mime)
-				var buf []byte
-				var err error
-				if encoded {
-					payload = strings.TrimRight(strings.TrimSpace(payload), "=")
-					buf, err = base64.RawStdEncoding.DecodeString(payload)
-				} else {
-					var decoded string
-					decoded, err = url.PathUnescape(payload)
-					buf = []byte(decoded)
-				}
-				if err != nil {
+	if file, ok := a["staged"].(stagedAttachment); ok {
+		path, digest, size = file.dest, file.digest, file.size
+		// 同名缓存可能已损坏。仅在原件通过备份摘要校验后用完整的临时文件原子替换。
+		if file.verified || !storeFileExists(path) {
+			if err := os.Rename(file.temp, path); err != nil {
+				return nil, err
+			}
+		}
+	} else if raw := str(a["dataUrl"]); strings.HasPrefix(raw, "data:") {
+		typ, buf, sum, err := storeDataURL(raw)
+		if err != nil {
+			return nil, err
+		}
+		if buf != nil {
+			mime = storeFirst(typ, mime)
+			digest = sum
+			size = len(buf)
+			name, path = attachmentTarget(s.Dir, name, mime, digest)
+			if restoring || !storeFileExists(path) {
+				if err := writeAtomic(path, buf); err != nil {
 					return nil, err
-				}
-				sum := sha256.Sum256(buf)
-				digest = hex.EncodeToString(sum[:])
-				size = len(buf)
-				name, path = attachmentTarget(s.Dir, name, mime, digest)
-				if !storeFileExists(path) {
-					if err := writeAtomic(path, buf); err != nil {
-						return nil, err
-					}
 				}
 			}
 		}
@@ -355,6 +480,38 @@ func (s *Store) persistAttachment(id, msg, created string, a M, reuse map[string
 		"sourceUrl": source, "createdAt": created}, nil
 }
 
+// Pi 日志没有新增消息时只补回同一条消息、同名且摘要一致的原件，不重新写入会话。
+func (s *Store) restorePiOriginals(id string, old, incoming []M) error {
+	for i, msg := range incoming {
+		files := maps(msg["attachments"])
+		if len(files) == 0 {
+			continue
+		}
+		index := make(map[[2]string]M)
+		for _, file := range maps(old[i]["attachments"]) {
+			index[[2]string{str(file["filename"]), str(file["sha256"])}] = file
+		}
+		for _, file := range files {
+			staged, ok := file["staged"].(stagedAttachment)
+			if !ok || !staged.verified {
+				continue
+			}
+			target := index[[2]string{str(file["filename"]), staged.digest}]
+			if target == nil {
+				continue
+			}
+			saved, err := s.persistAttachment(id, str(old[i]["id"]), str(old[i]["createdAt"]), file, nil, true)
+			if err != nil {
+				return err
+			}
+			if err := s.Exec("UPDATE attachments SET local_path=?,size_bytes=? WHERE id=?", saved["localPath"], saved["sizeBytes"], target["id"]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (s *Store) Upsert(in M) (M, error) {
 	external := strings.TrimSpace(str(in["externalId"]))
 	if external == "" {
@@ -374,7 +531,7 @@ func (s *Store) Upsert(in M) (M, error) {
 		}
 	}
 	err := s.Transaction(func(tx *Store) error {
-		existing, err := tx.One(`SELECT starred,tags_json,created_at,title,source_path,
+		existing, err := tx.One(`SELECT starred,tags_json,created_at,updated_at,title,source_path,
 			EXISTS(SELECT 1 FROM manual_titles WHERE conversation_id=c.id) AS manual FROM conversations c WHERE id=?`, id)
 		if err != nil {
 			return err
@@ -412,7 +569,7 @@ func (s *Store) Upsert(in M) (M, error) {
 			}
 			if in["sourceKind"] == "import" {
 				if len(old) == len(clean) {
-					return nil
+					return tx.restorePiOriginals(id, old, clean)
 				}
 				in = gomaps.Clone(in)
 				delete(in, "starred")
@@ -422,6 +579,7 @@ func (s *Store) Upsert(in M) (M, error) {
 			}
 		}
 		messages := clean
+		var web webPlacement
 		if len(old) > 0 && !truth(in["forceReplace"]) {
 			switch str(in["sourceKind"]) {
 			case "agent_collector":
@@ -442,7 +600,13 @@ func (s *Store) Upsert(in M) (M, error) {
 					}
 				}
 			case "web_dom":
-				messages = mergeStoreWeb(old, messages)
+				if len(messages) == 0 {
+					if existing == nil {
+						result["id"] = oldID
+					}
+					return nil
+				}
+				messages, web = mergeStoreWeb(old, messages)
 			}
 		}
 		// 纯附件消息插入后序号会变化，按来源标识和时间保留原有的消息 ID。
@@ -472,11 +636,53 @@ func (s *Store) Upsert(in M) (M, error) {
 			}
 		}
 		bySource := map[string]M{}
+		reuseIDs := existing != nil && (in["sourceKind"] == "import" || in["sourceKind"] == "web_dom")
+		reserved := map[string]bool{}
+		var originals map[string]M
+		hadOriginal := false
+		if in["sourceKind"] == "import" && len(old) > 0 {
+			originals = map[string]M{}
+		}
 		for _, msg := range old {
+			if reuseIDs {
+				reserved[str(msg["id"])] = true
+			}
 			for _, a := range maps(msg["attachments"]) {
-				if source := str(a["sourceUrl"]); source != "" && storeFileExists(str(a["localPath"])) {
-					bySource[source] = a
+				source := str(a["sourceUrl"])
+				path := str(a["localPath"])
+				if path != "" {
+					hadOriginal = true
 				}
+				if (source != "" || originals != nil) && storeFileExists(path) {
+					if source != "" {
+						bySource[source] = a
+					}
+					if originals != nil {
+						originals[str(a["sha256"])] = a
+					}
+				}
+			}
+		}
+		if originals != nil && hadOriginal {
+			// 只按同一会话里已登记的摘要复用原件。原包一直缺少的文件不应阻止正常重复导入。
+			const missing = "导入文件缺少附件原件，已保留原对话。请导入包含原件的完整ZIP。"
+			incomplete := truth(in["missingImportFiles"])
+			for _, msg := range messages {
+				for _, file := range maps(msg["attachments"]) {
+					if digest, ok := file["backupDigest"].(string); ok {
+						if originals[digest] == nil {
+							return errors.New(missing)
+						}
+						file["saved"] = savedAttachment{originals[digest]}
+					} else if staged, ok := file["staged"].(stagedAttachment); ok && incomplete {
+						delete(originals, staged.digest)
+					} else if digest, ok := file["extractedDigest"].(string); ok && incomplete {
+						delete(originals, digest)
+					}
+				}
+			}
+			if incomplete && len(originals) > 0 {
+				return errors.New(missing)
 			}
 		}
 		var first, last M
@@ -488,7 +694,7 @@ func (s *Store) Upsert(in M) (M, error) {
 		updated := storeFirst(str(in["updatedAt"]), str(last["createdAt"]), created)
 		title := storeClip(strings.TrimSpace(storeFirst(str(in["title"]), "未命名对话")), 200)
 		moveManualTitle := false
-		if platform == "gemini" && in["sourceKind"] == "web_dom" && (existing != nil || prior != nil) {
+		if in["sourceKind"] == "web_dom" && (existing != nil || prior != nil) {
 			// 临时会话并入正式编号时优先保留手动标题。旧库缺少改名记录，只有网页旧名吻合才允许覆盖。
 			saved, err := tx.One(`SELECT c.id,c.title,m.conversation_id IS NOT NULL AS manual
 				FROM conversations c LEFT JOIN manual_titles m ON m.conversation_id=c.id
@@ -498,9 +704,20 @@ func (s *Store) Upsert(in M) (M, error) {
 			}
 			moveManualTitle = truth(saved["manual"]) && saved["id"] != id
 			last := strings.TrimSpace(str(in["previousWebTitle"]))
-			if truth(saved["manual"]) || last == "" || last != saved["title"] || strings.TrimSpace(str(in["title"])) == "" {
+			if truth(saved["manual"]) || platform == "gemini" && (last == "" || last != saved["title"] || strings.TrimSpace(str(in["title"])) == "") {
 				title = str(saved["title"])
 			}
+		}
+		// 旧版未标记自定义会话改名。正文相同且备份没有更新时，保留本机标题和时间。
+		if in["sourceKind"] == "import" && platform == "custom" && existing != nil &&
+			collectTime(in["updatedAt"]) <= collectTime(existing["updated_at"]) &&
+			slices.EqualFunc(old, messages, func(a, b M) bool {
+				return a["role"] == b["role"] && a["content"] == b["content"] && str(a["thinking"]) == str(b["thinking"])
+			}) {
+			title, updated = str(existing["title"]), str(existing["updated_at"])
+		}
+		if in["sourceKind"] == "import" && truth(existing["manual"]) {
+			title = str(existing["title"])
 		}
 		if in["sourceKind"] == "agent_collector" && existing != nil &&
 			(truth(existing["manual"]) || in["preserveSourceTitle"] == true || existing["source_path"] != in["sourcePath"] && str(existing["source_path"]) != "") {
@@ -554,14 +771,42 @@ func (s *Store) Upsert(in M) (M, error) {
 		}
 		parts := make([]string, 0, len(messages)*2)
 		names := make([]string, 0, count)
+		seenFiles := make(map[string]bool, count)
 		var shifted map[int]M
 		for i, msg := range messages {
 			ex := str(msg["externalId"])
 			pos := strconv.Itoa(i)
 			prev := previous[agentKey(msg)]
+			// 备份和网页局部同步会用序号填补空编号。只从本库同一会话的相同原文取回标记所引用的 ID。
+			oldSeq := i - web.prepended
+			replaced := i >= web.replacedFrom && i < web.replacedTo
+			var saved M
+			if reuseIDs && oldSeq >= 0 && oldSeq < len(old) {
+				saved = old[oldSeq]
+				if web.prepended > 0 && i >= len(clean) && ex == strconv.Itoa(oldSeq) {
+					ex = ""
+				}
+				sameSource := saved["externalId"] == storeFirst(ex, strconv.Itoa(oldSeq))
+				if in["sourceKind"] == "web_dom" && !truth(in["forceReplace"]) {
+					sameSource = !replaced
+				}
+				if sameSource && integer(saved["seq"]) == oldSeq && saved["role"] == msg["role"] &&
+					saved["content"] == str(msg["content"]) && saved["thinking"] == str(msg["thinking"]) {
+					prev = saved
+				}
+			}
 			msgID := str(prev["id"])
 			if msgID == "" {
-				msgID = hash(id + ":" + pos + ":" + ex)[:24]
+				key := id + ":" + pos + ":" + ex
+				// 被替换片段即使序号和文字碰巧相同，也不能重新激活旧的项目决定。
+				if replaced && saved != nil {
+					key += ":" + str(saved["id"])
+				}
+				msgID = hash(key)[:24]
+				// 没有网页编号时，补入的早期消息和已移位的原话可能使用相同的序号。
+				for reserved[msgID] && msgID != saved["id"] {
+					msgID = hash(msgID)[:24]
+				}
 			}
 			at := storeFirst(str(msg["createdAt"]), updated)
 			text, thought := str(msg["content"]), str(msg["thinking"])
@@ -580,15 +825,26 @@ func (s *Store) Upsert(in M) (M, error) {
 				shifted[i] = prev
 			}
 			for _, a := range maps(msg["attachments"]) {
-				rec, err := tx.persistAttachment(id, msgID, at, a, bySource)
+				rec, err := tx.persistAttachment(id, msgID, at, a, bySource, in["sourceKind"] == "import")
 				if err != nil {
 					return err
 				}
+				// 同一消息里的同名同内容原件可能来自不同下载链接，保留本轮较新的链接。
+				fileID := str(rec["id"])
+				if seenFiles[fileID] {
+					continue
+				}
+				seenFiles[fileID] = true
 				if err := tx.Exec(`INSERT INTO attachments (id,conversation_id,message_id,sha256,filename,mime_type,size_bytes,local_path,source_url,created_at)
 					VALUES(?,?,?,?,?,?,?,?,?,?)`, rec["id"], id, msgID, rec["sha256"], rec["filename"], rec["mimeType"], rec["sizeBytes"], rec["localPath"], rec["sourceUrl"], at); err != nil {
 					return err
 				}
 				names = append(names, str(rec["filename"]))
+			}
+		}
+		if len(names) != count {
+			if err := tx.Exec("UPDATE conversations SET attachment_count=? WHERE id=?", len(names), id); err != nil {
+				return err
 			}
 		}
 		if len(shifted) > 0 {

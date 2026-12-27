@@ -1,5 +1,30 @@
 import { tokenizeForFts } from './tokenizer.js';
 
+// 符号、单独的 C++ 等名称以及超过索引长度的标识符，都需要按原文匹配。
+export function useLiteralSearch(q: string): boolean {
+  if (!q) return false;
+  const lower = q.toLowerCase();
+  if (!/\s/.test(q)) {
+    if (/[+#]/.test(q) || /[a-z0-9_]{65}/.test(lower)) return true;
+    // 文件名中的点和连字符需一起匹配，不能把分散在正文中的词拼成附件命中。
+    if (/\S\.[a-z][a-z0-9]{0,9}$/.test(lower)) return true;
+    if (/(?![\x00-\x7f\u3400-\u9fff\uf900-\ufaff])[\p{L}\p{M}\p{So}]/u.test(q)) return true;
+  }
+  return !/[\u3400-\u9fff\uf900-\ufaffa-z0-9]/.test(lower);
+}
+
+// 组合搜索保留每个原文条件，普通词继续用全文索引。纯符号短语按完整输入匹配。
+export function splitSearch(q: string) {
+  if (useLiteralSearch(q)) return { words: '', literals: [q] };
+  const words: string[] = [];
+  const literals = new Set<string>();
+  for (const term of q.split(/\s+/).filter(Boolean)) {
+    if (useLiteralSearch(term)) literals.add(term);
+    else words.push(term);
+  }
+  return { words: words.join(' '), literals: [...literals] };
+}
+
 // 只在问题末句判断具体操作和指标，不把“更多”“今天”等泛词扩展成全库筛选条件。
 const intents = [
   '顶部 顶端 开头 最上面 页首', '底部 末尾 最下面 页尾', '更多 二级菜单 子菜单',

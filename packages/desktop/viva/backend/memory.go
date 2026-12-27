@@ -140,7 +140,7 @@ func (r *Memory) ReadProjectMemory(ctx context.Context, input M) (M, error) {
 	query := strings.TrimSpace(str(input["query"]))
 	weights := map[string]float64{}
 	if query != "" && r.embeddingEnabled(project) {
-		confirmed, err := r.confirmed(ctx, project, "", 160, nil)
+		confirmed, err := r.confirmed(ctx, project, "", 160, nil, false)
 		if err != nil {
 			return nil, err
 		}
@@ -162,26 +162,26 @@ func (r *Memory) ReadProjectMemory(ctx context.Context, input M) (M, error) {
 		}
 	}
 	// 计算向量期间不持有快照，再次核对撤销状态、项目和原文指纹。
-	records, err := r.confirmed(ctx, project, storeClip(strings.ToLower(query), 512), memoryLimit(input["limit"], 12, 1, 50), weights)
+	records, err := r.confirmed(ctx, project, storeClip(strings.ToLower(query), 512), memoryLimit(input["limit"], 12, 1, 50), weights, false)
 	if err != nil {
 		return nil, err
 	}
 	return M{"memories": records}, nil
 }
-func (r *Memory) confirmed(ctx context.Context, project, query string, limit int, weights map[string]float64) ([]M, error) {
+func (r *Memory) confirmed(ctx context.Context, project, query string, limit int, weights map[string]float64, forContext bool) ([]M, error) {
 	out := []M{}
 	err := r.store.View(func(tx *Store) error {
 		scope, err := readRelayScope(tx, M{"project": project}, true)
 		if err != nil {
 			return err
 		}
-		out, err = scope.confirmed(ctx, tx, query, limit, weights)
+		out, err = scope.confirmed(ctx, tx, query, limit, weights, forContext)
 		return err
 	})
 	return out, err
 }
 
-func (s *relayScope) confirmed(ctx context.Context, tx *Store, query string, limit int, weights map[string]float64) ([]M, error) {
+func (s *relayScope) confirmed(ctx context.Context, tx *Store, query string, limit int, weights map[string]float64, forContext bool) ([]M, error) {
 	out := []M{}
 	docs := make([]memoryDoc, 0, len(s.marks))
 	var scores []float64
@@ -203,7 +203,8 @@ func (s *relayScope) confirmed(ctx context.Context, tx *Store, query string, lim
 			return nil, err
 		}
 		summary, _ := maskSecrets(doc.text)
-		if seen[summary] {
+		// 先排除不能进入项目上下文的内容，避免同文备注占用去重键和返回名额。
+		if seen[summary] || forContext && (doc.row["kind"] == "note" || blockedText(summary)) {
 			continue
 		}
 		row := doc.row

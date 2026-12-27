@@ -305,7 +305,7 @@ export async function fetchContinuePrompt(
   const sp = new URLSearchParams();
   if (options?.goal?.trim()) sp.set('goal', options.goal.trim());
   if (options?.maxMessages) sp.set('maxMessages', String(options.maxMessages));
-  if (options?.seqs && options.seqs.length > 0) sp.set('seqs', options.seqs.join(','));
+  if (options?.seqs) sp.set('seqs', options.seqs.join(','));
   const qs = sp.toString();
   const data = await requestJson<{ prompt: string }>(
     `/api/conversations/${encodeURIComponent(id)}/continue-prompt${qs ? `?${qs}` : ''}`

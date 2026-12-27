@@ -3,14 +3,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { makeStableId } from './stable-id.js';
-import { readSourceReport, saveWorkspaces, SourceScan, SOURCE_ARCHIVE_SQL } from './source-inventory.js';
+import { attachmentData, makeStableId } from './stable-id.js';
+import { copySourceDatabase, readSourceReport, saveWorkspaces, SourceScan, SOURCE_ARCHIVE_SQL } from './source-inventory.js';
 import { workBuddyPreview, workBuddyStaleTitle, workBuddyTitle, workBuddyWrapped } from './workbuddy.js';
-import { RELAY_SCHEMA } from './relay.js';
+import { realignRelay, RELAY_SCHEMA } from './relay.js';
 import { buildFtsMatchQuery, extractHighlightSnippet, tokenizeForFts } from './tokenizer.js';
+import { splitSearch, useLiteralSearch } from './memory-search.js';
+import { cleanMessages, mergeWebDomMessages, type InternalAttachmentInput, type InternalMessageInput } from './web-history.js';
 import {
   AgentSyncItem,
-  AttachmentInput,
   AttachmentQueryOptions,
   AttachmentQueryResult,
   AttachmentRecord,
@@ -116,8 +117,60 @@ function escapeSqlLike(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
 }
 
-function normalizeMessageText(text: string): string {
-  return (text || '').replace(/\s+/g, ' ').trim();
+const LITERAL_MESSAGE_SQL = `(m.content GLOB ? OR m.thinking GLOB ? OR EXISTS (
+  SELECT 1 FROM attachments a WHERE a.message_id = m.id AND a.filename GLOB ?))`;
+const LITERAL_CONVERSATION_SQL = `(c.title GLOB ? OR EXISTS (
+  SELECT 1 FROM json_each(CASE WHEN json_valid(c.tags_json) THEN c.tags_json END) WHERE value GLOB ?)
+  OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND ${LITERAL_MESSAGE_SQL}))`;
+
+function needsCasePattern(q: string): boolean {
+  return [...q].some((ch) => ch.charCodeAt(0) > 127 && ch.toUpperCase() !== ch.toLowerCase());
+}
+
+function literalFilter(sql: string, q: string) {
+  if (needsCasePattern(q)) return { sql, pattern: literalPattern(q) };
+  return { sql: sql.replaceAll('GLOB ?', "LIKE ? ESCAPE '\\'"), pattern: '%' + escapeSqlLike(q) + '%' };
+}
+
+// SQLite的lower仅转换ASCII。字符组同时匹配大小写，输入里的通配符只按原字符处理。
+function literalPattern(q: string): string {
+  let pattern = '*';
+  for (const ch of q) {
+    const lower = ch.toLowerCase();
+    const upper = ch.toUpperCase();
+    if ('*?['.includes(ch)) pattern += `[${ch}]`;
+    else if (lower !== upper && [...lower].length === 1 && [...upper].length === 1) pattern += `[${lower}${upper}]`;
+    else pattern += ch;
+  }
+  return pattern + '*';
+}
+
+function conversationSearch(q: string) {
+  const { words, literals } = splitSearch(q);
+  const where: string[] = [];
+  const params: (string | number)[] = [];
+  for (const term of literals) {
+    const { sql, pattern } = literalFilter(LITERAL_CONVERSATION_SQL, term);
+    where.push(sql);
+    params.push(pattern, pattern, pattern, pattern, pattern);
+  }
+  if (words) {
+    where.push('search_fts MATCH ?');
+    params.push(buildFtsMatchQuery(words));
+  }
+  const from = words ? 'search_fts f JOIN conversations c ON c.id = f.conversation_id' : 'conversations c';
+  const rank = words ? 'bm25(search_fts, 0.0, 10.0, 2.0, 4.0) ASC, ' : '';
+  return { from, where, params, rank };
+}
+
+function messageTerms(q: string) {
+  const lower = q.toLowerCase();
+  if (useLiteralSearch(q)) return { terms: [lower], subTerms: [lower] };
+  const terms = lower.split(/\s+/).filter(Boolean);
+  const subTerms = terms.flatMap((term) =>
+    useLiteralSearch(term) ? [term] : term.match(/[\u3400-\u9fff\uf900-\ufaff]+|[a-z0-9_]+/g) || [term]
+  );
+  return { terms, subTerms: [...new Set(subTerms)] };
 }
 
 export function resolveDefaultDataDir(): string {
@@ -137,12 +190,8 @@ function safeParseJson<T>(raw: unknown, fallback: T): T {
   }
 }
 
-interface InternalAttachmentInput extends AttachmentInput {
-  _preserved?: AttachmentRecord;
-}
-
-interface InternalMessageInput extends Omit<MessageInput, 'attachments'> {
-  attachments?: InternalAttachmentInput[];
+function preservedAttachment(a: AttachmentRecord): InternalAttachmentInput {
+  return { filename: a.filename, mimeType: a.mimeType, sourceUrl: a.sourceUrl, _preserved: a };
 }
 
 function toPreserved(m: MessageRecord): InternalMessageInput {
@@ -152,12 +201,7 @@ function toPreserved(m: MessageRecord): InternalMessageInput {
     content: m.content,
     thinking: m.thinking,
     createdAt: m.createdAt,
-    attachments: m.attachments.map((a) => ({
-      filename: a.filename,
-      mimeType: a.mimeType,
-      sourceUrl: a.sourceUrl,
-      _preserved: a,
-    })),
+    attachments: m.attachments.map(preservedAttachment),
   };
 }
 
@@ -194,6 +238,41 @@ function mergeAgentHistory(previous: MessageRecord[], incoming: MessageInput[]):
   while (cursor < previous.length) merged.push(toPreserved(previous[cursor++]));
   return merged;
 }
+
+const ARCHIVE_COLUMNS = {
+  conversations: [
+    'id',
+    'external_id',
+    'platform',
+    'title',
+    'url',
+    'model',
+    'workspace_cwd',
+    'tags_json',
+    'starred',
+    'message_count',
+    'attachment_count',
+    'preview',
+    'created_at',
+    'updated_at',
+    'synced_at',
+    'source_path',
+    'source_mtime_ms',
+  ],
+  messages: ['id', 'conversation_id', 'seq', 'external_id', 'role', 'content', 'thinking', 'created_at'],
+  attachments: [
+    'id',
+    'conversation_id',
+    'message_id',
+    'sha256',
+    'filename',
+    'mime_type',
+    'size_bytes',
+    'local_path',
+    'source_url',
+    'created_at',
+  ],
+};
 
 export class MemoDockStore {
   public readonly dataDir: string;
@@ -318,38 +397,7 @@ export class MemoDockStore {
         existingTables.add('attachments');
       }
 
-      const convCols = [
-        'id',
-        'external_id',
-        'platform',
-        'title',
-        'url',
-        'model',
-        'workspace_cwd',
-        'tags_json',
-        'starred',
-        'message_count',
-        'attachment_count',
-        'preview',
-        'created_at',
-        'updated_at',
-        'synced_at',
-        'source_path',
-        'source_mtime_ms',
-      ];
-      const msgCols = ['id', 'conversation_id', 'seq', 'external_id', 'role', 'content', 'thinking', 'created_at'];
-      const attCols = [
-        'id',
-        'conversation_id',
-        'message_id',
-        'sha256',
-        'filename',
-        'mime_type',
-        'size_bytes',
-        'local_path',
-        'source_url',
-        'created_at',
-      ];
+      const { conversations: convCols, messages: msgCols, attachments: attCols } = ARCHIVE_COLUMNS;
 
       targetDb.exec('PRAGMA foreign_keys = OFF;');
       targetDb.exec('BEGIN');
@@ -929,6 +977,7 @@ export class MemoDockStore {
     messageId: string,
     att: InternalAttachmentInput,
     createdAt: string,
+    restoring: boolean,
     existingBySourceUrl?: Map<string, AttachmentRecord>
   ): AttachmentRecord {
     let sha256 = '';
@@ -938,14 +987,11 @@ export class MemoDockStore {
     let filename = att.filename || 'attachment';
 
     if (att.dataUrl && att.dataUrl.startsWith('data:')) {
-      const match = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(att.dataUrl);
-      if (match) {
-        mimeType = match[1] || mimeType;
-        const isBase64 = Boolean(match[2]);
-        const buf = isBase64
-          ? Buffer.from(match[3], 'base64')
-          : Buffer.from(decodeURIComponent(match[3]), 'utf-8');
-        sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+      const data = attachmentData(att.dataUrl);
+      if (data) {
+        mimeType = data.mimeType || mimeType;
+        const buf = data.bytes;
+        sha256 = data.sha256;
         sizeBytes = buf.length;
         const rawExt = MIME_TO_EXT[mimeType] || path.extname(filename).replace(/^\./, '') || 'bin';
         const ext = sanitizeExtension(rawExt);
@@ -953,8 +999,15 @@ export class MemoDockStore {
           filename = `${filename}.${ext}`;
         }
         const diskFile = path.join(this.attachmentsDir, `${sha256}.${ext}`);
-        if (!fs.existsSync(diskFile)) {
-          fs.writeFileSync(diskFile, buf);
+        if (restoring || !fs.existsSync(diskFile)) {
+          // 文件名来自实际内容摘要。备份恢复时不能仅凭同名文件存在就认定本机原件完好。
+          const tmp = path.join(this.attachmentsDir, '.memodock-' + crypto.randomUUID());
+          try {
+            fs.writeFileSync(tmp, buf, { flag: 'wx', mode: 0o600 });
+            fs.renameSync(tmp, diskFile);
+          } finally {
+            fs.rmSync(tmp, { force: true });
+          }
         }
         localPath = diskFile;
       }
@@ -998,162 +1051,17 @@ export class MemoDockStore {
     };
   }
 
-  private mergeWebDomMessages(
-    existingMessages: MessageRecord[],
-    incomingMessages: MessageInput[]
-  ): InternalMessageInput[] {
-    const M = existingMessages.length;
-    const K = incomingMessages.length;
-    if (M === 0 || K === 0) return incomingMessages;
-
-    const mergeAttachments = (
-      existingAtts: AttachmentRecord[],
-      incomingAtts?: AttachmentInput[]
-    ): InternalAttachmentInput[] | undefined => {
-      if (!incomingAtts || incomingAtts.length === 0) {
-        return existingAtts.length > 0
-          ? existingAtts.map((a) => ({
-              filename: a.filename,
-              mimeType: a.mimeType,
-              sourceUrl: a.sourceUrl,
-              _preserved: a,
-            }))
-          : undefined;
-      }
-      return incomingAtts.map((att, idx) => {
-        if (att.dataUrl) return att;
-        const matched =
-          (att.sourceUrl && existingAtts.find((ea) => ea.sourceUrl && ea.sourceUrl === att.sourceUrl)) ||
-          existingAtts[idx];
-        return matched ? { ...att, _preserved: matched } : att;
-      });
-    };
-
-    const msgMatches = (e: MessageRecord, n: MessageInput, allowStreamingGrowth: boolean): boolean => {
-      if (e.role !== n.role) return false;
-      const ec = normalizeMessageText(e.content);
-      const nc = normalizeMessageText(n.content);
-      if (ec && nc) {
-        if (ec === nc) return true;
-        if (allowStreamingGrowth && ec.length >= 16 && nc.startsWith(ec)) return true;
-        return false;
-      }
-      if (!ec && !nc && e.attachments.length > 0 && (n.attachments?.length || 0) > 0) {
-        return true;
-      }
-      return false;
-    };
-
-    // If incoming starts from message 0
-    if (msgMatches(existingMessages[0], incomingMessages[0], M === 1)) {
-      if (K < M) {
-        // Check if incoming is a strict prefix of existing (page loaded only top half)
-        let isPrefix = true;
-        for (let i = 0; i < K; i++) {
-          if (!msgMatches(existingMessages[i], incomingMessages[i], i === K - 1)) {
-            isPrefix = false;
-            break;
-          }
-        }
-        if (isPrefix) {
-          const merged: InternalMessageInput[] = [];
-          for (let i = 0; i < K; i++) {
-            const e = existingMessages[i];
-            const n = incomingMessages[i];
-            merged.push({
-              ...n,
-              thinking: n.thinking || e.thinking,
-              createdAt: n.createdAt || e.createdAt,
-              attachments: mergeAttachments(e.attachments, n.attachments),
-            });
-          }
-          for (let i = K; i < M; i++) {
-            merged.push(toPreserved(existingMessages[i]));
-          }
-          return merged;
-        }
-      }
-
-      // Growth or same-length update from message 0: preserve persisted attachments & thinking on matching prefix
-      const merged: InternalMessageInput[] = [];
-      let prefixBroken = false;
-      for (let i = 0; i < K; i++) {
-        const n = incomingMessages[i];
-        if (!prefixBroken && i < M && msgMatches(existingMessages[i], n, i === M - 1)) {
-          const e = existingMessages[i];
-          merged.push({
-            ...n,
-            thinking: n.thinking || e.thinking,
-            createdAt: n.createdAt || e.createdAt,
-            attachments: mergeAttachments(e.attachments, n.attachments),
-          });
-        } else {
-          prefixBroken = true;
-          merged.push(n);
-        }
-      }
-      return merged;
+  // 先取得当前写入权再读取旧归档，避免等待期间提交的星标、标签或历史消息被旧快照覆盖。
+  private withArchiveWrite<T>(write: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = write();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
     }
-
-    // Search for a tail/middle overlap anchor > 0 inside existingMessages
-    // (virtual scroll dropped earlier messages from the top of the DOM)
-    let bestAnchor = -1;
-    let bestOverlap = 0;
-
-    for (let anchor = 1; anchor < M; anchor++) {
-      const maxOverlap = Math.min(M - anchor, K);
-      if (maxOverlap <= bestOverlap) continue;
-
-      let allMatch = true;
-      for (let j = 0; j < maxOverlap; j++) {
-        const allowGrowth = anchor + j === M - 1;
-        if (!msgMatches(existingMessages[anchor + j], incomingMessages[j], allowGrowth)) {
-          allMatch = false;
-          break;
-        }
-      }
-      if (!allMatch) continue;
-
-      const anchorTextLen = normalizeMessageText(existingMessages[anchor].content).length;
-      if (K < M) {
-        if (maxOverlap >= 2 || anchor === M - 1 || K === 1 || anchorTextLen >= 8) {
-          bestAnchor = anchor;
-          bestOverlap = maxOverlap;
-        }
-      } else {
-        if (maxOverlap >= 2 || (maxOverlap === 1 && anchorTextLen >= 24)) {
-          bestAnchor = anchor;
-          bestOverlap = maxOverlap;
-        }
-      }
-    }
-
-    if (bestAnchor > 0) {
-      const merged: InternalMessageInput[] = [];
-      for (let i = 0; i < bestAnchor; i++) {
-        merged.push(toPreserved(existingMessages[i]));
-      }
-      for (let j = 0; j < K; j++) {
-        const n = incomingMessages[j];
-        if (bestAnchor + j < M) {
-          const e = existingMessages[bestAnchor + j];
-          merged.push({
-            ...n,
-            thinking: n.thinking || e.thinking,
-            createdAt: n.createdAt || e.createdAt,
-            attachments: mergeAttachments(e.attachments, n.attachments),
-          });
-        } else {
-          merged.push(n);
-        }
-      }
-      for (let i = bestAnchor + K; i < M; i++) {
-        merged.push(toPreserved(existingMessages[i]));
-      }
-      return merged;
-    }
-
-    return incomingMessages;
   }
 
   public upsertConversation(input: UpsertConversationInput): { id: string; created: boolean } {
@@ -1162,151 +1070,204 @@ export class MemoDockStore {
       throw new Error('externalId is required');
     }
     const id = makeStableId(input.platform, externalId);
-    const syncedAt = nowIso();
-    const existing = this.db
-      .prepare('SELECT id, starred, tags_json, created_at FROM conversations WHERE id = ?')
-      .get(id) as { id: string; starred: number; tags_json: string; created_at: string } | undefined;
+    return this.withArchiveWrite(() => {
+      const syncedAt = nowIso();
+      const existing = this.db
+        .prepare('SELECT id, starred, tags_json, created_at FROM conversations WHERE id = ?')
+        .get(id) as { id: string; starred: number; tags_json: string; created_at: string } | undefined;
 
-    // Optional migration from temporary pre-redirect externalId
-    const prevExtId = (input.previousExternalId || '').trim();
-    const prevId =
-      prevExtId && prevExtId !== externalId ? makeStableId(input.platform, prevExtId) : '';
-    const prevExisting = prevId
-      ? (this.db
-          .prepare('SELECT id, starred, tags_json, created_at FROM conversations WHERE id = ?')
-          .get(prevId) as
-          | { id: string; starred: number; tags_json: string; created_at: string }
-          | undefined)
-      : undefined;
+      // Optional migration from temporary pre-redirect externalId
+      const prevExtId = (input.previousExternalId || '').trim();
+      const prevId =
+        prevExtId && prevExtId !== externalId ? makeStableId(input.platform, prevExtId) : '';
+      const prevExisting = prevId
+        ? (this.db
+            .prepare('SELECT id, starred, tags_json, created_at FROM conversations WHERE id = ?')
+            .get(prevId) as
+            | { id: string; starred: number; tags_json: string; created_at: string }
+            | undefined)
+        : undefined;
 
-    const rawCleanMessages = (input.messages || []).filter(
-      (m) => (m.content && m.content.trim().length > 0) || (m.attachments && m.attachments.length > 0)
-    );
+      const rawCleanMessages = cleanMessages(input.messages);
 
-    const existingDetail = existing ? this.getConversation(id) : prevExisting ? this.getConversation(prevId) : null;
+      const existingDetail = existing ? this.getConversation(id) : prevExisting ? this.getConversation(prevId) : null;
 
-    if ((input.platform === 'pi' || input.platform === 'omp') && existingDetail?.messages.some((old, i) => {
-      const next = rawCleanMessages[i];
-      return !next || old.externalId !== next.externalId || old.role !== next.role || old.content !== next.content;
-    })) {
-      throw new Error((input.platform === 'pi' ? 'Pi' : 'oh-my-pi') + ' 会话较旧或正文冲突，已保留原归档');
-    }
-
-    let finalMessages: InternalMessageInput[] = rawCleanMessages;
-    // Non-destructive guard for local agent collectors: if a file has corrupt/partial lines or drops message count sharply, preserve existing complete messages!
-    if (input.sourceKind === 'agent_collector' && !input.forceReplace && existingDetail?.messages.length) {
-      const previous = existingDetail.messages;
-      const hasGap = previous.some((old, i) => old.externalId !== rawCleanMessages[i]?.externalId);
-      if (hasGap || input.parseHadBadLines) {
-        const merged = mergeAgentHistory(previous, rawCleanMessages);
-        if (merged) {
-          finalMessages = merged;
-        } else if (input.parseHadBadLines || rawCleanMessages.length < previous.length) {
-          return { id, created: false };
-        }
+      if ((input.platform === 'pi' || input.platform === 'omp') && existingDetail?.messages.some((old, i) => {
+        const next = rawCleanMessages[i];
+        return !next || old.externalId !== next.externalId || old.role !== next.role || old.content !== next.content;
+      })) {
+        throw new Error((input.platform === 'pi' ? 'Pi' : 'oh-my-pi') + ' 会话较旧或正文冲突，已保留原归档');
       }
-    }
 
-    const existingBySourceUrl = new Map<string, AttachmentRecord>();
-    if (existingDetail) {
-      for (const m of existingDetail.messages) {
-        for (const a of m.attachments) {
-          if (a.sourceUrl && a.localPath && fs.existsSync(a.localPath)) {
-            existingBySourceUrl.set(a.sourceUrl, a);
+      let finalMessages: InternalMessageInput[] = rawCleanMessages;
+      let web: ReturnType<typeof mergeWebDomMessages> | undefined;
+      // Non-destructive guard for local agent collectors: if a file has corrupt/partial lines or drops message count sharply, preserve existing complete messages!
+      if (input.sourceKind === 'agent_collector' && !input.forceReplace && existingDetail?.messages.length) {
+        const previous = existingDetail.messages;
+        const hasGap = previous.some((old, i) => old.externalId !== rawCleanMessages[i]?.externalId);
+        if (hasGap || input.parseHadBadLines) {
+          const merged = mergeAgentHistory(previous, rawCleanMessages);
+          if (merged) {
+            finalMessages = merged;
+          } else if (input.parseHadBadLines || rawCleanMessages.length < previous.length) {
+            return { id, created: false };
           }
         }
       }
-    }
 
-    if (
-      input.sourceKind === 'web_dom' &&
-      !input.forceReplace &&
-      existingDetail &&
-      existingDetail.messages.length > 0 &&
-      rawCleanMessages.length > 0
-    ) {
-      finalMessages = this.mergeWebDomMessages(existingDetail.messages, rawCleanMessages);
-    }
+      const existingBySourceUrl = new Map<string, AttachmentRecord>();
+      const originals = input.sourceKind === 'import' && existingDetail?.attachmentCount
+        ? new Map<string, AttachmentRecord>() : undefined;
+      let hadOriginal = false;
+      if (existingDetail) {
+        for (const m of existingDetail.messages) {
+          for (const a of m.attachments) {
+            if (a.localPath) hadOriginal = true;
+            if ((a.sourceUrl || originals) && a.localPath && fs.existsSync(a.localPath)) {
+              if (a.sourceUrl) existingBySourceUrl.set(a.sourceUrl, a);
+              originals?.set(a.sha256, a);
+            }
+          }
+        }
+      }
+      if (originals && hadOriginal) {
+        // 同一会话的已存原件可以按摘要复用。与新文件无法对应时，整段保留，避免部分覆盖。
+        const missing = '导入文件缺少附件原件，已保留原对话。请导入包含原件的完整ZIP。';
+        const incomplete = 'missingImportFiles' in input && input.missingImportFiles;
+        for (const msg of finalMessages) {
+          for (const file of msg.attachments || []) {
+            if ('backupDigest' in file) {
+              const original = originals.get(String(file.backupDigest));
+              if (!original) throw new Error(missing);
+              file._preserved = original;
+            } else if (incomplete && file.dataUrl) {
+              // 原始导出可能一直缺少某张图片。只要已存的原件都在本次包里，正文仍可更新。
+              const data = file.dataUrl.slice(file.dataUrl.indexOf(',') + 1);
+              originals.delete(crypto.createHash('sha256').update(data, 'base64').digest('hex'));
+            }
+          }
+        }
+        if (incomplete && originals.size) throw new Error(missing);
+      }
 
-    const createdAt =
-      input.createdAt ||
-      existing?.created_at ||
-      prevExisting?.created_at ||
-      finalMessages[0]?.createdAt ||
-      syncedAt;
-    const updatedAt =
-      input.updatedAt || finalMessages[finalMessages.length - 1]?.createdAt || createdAt;
-    let title = (input.title || '未命名对话').trim().slice(0, 200);
-    if (input.platform === 'workbuddy' && input.sourceKind === 'agent_collector' && existingDetail?.title &&
-        !workBuddyStaleTitle(existingDetail.title, existingDetail.messages) &&
-        existingDetail.title !== workBuddyTitle(existingDetail.messages, '', externalId)) {
-      title = existingDetail.title;
-    }
-    let firstPreview = finalMessages[0]?.content?.replace(/\s+/g, ' ').trim().slice(0, 180) || '';
-    if (input.platform === 'workbuddy' && workBuddyWrapped(firstPreview)) {
-      firstPreview = workBuddyPreview(finalMessages);
-    }
+      if (
+        input.sourceKind === 'web_dom' &&
+        !input.forceReplace &&
+        existingDetail &&
+        existingDetail.messages.length > 0
+      ) {
+        if (!rawCleanMessages.length) return { id: existingDetail.id, created: false };
+        web = mergeWebDomMessages(existingDetail.messages.map(toPreserved), rawCleanMessages,
+          raw => attachmentData(raw)?.sha256);
+        finalMessages = web.messages;
+      }
 
-    const prevTags = safeParseJson<string[]>(prevExisting?.tags_json, []);
-    const existingTags = safeParseJson<string[]>(existing?.tags_json, []);
-    const mergedTags = input.tags
-      ? Array.from(new Set([...prevTags, ...input.tags].map((t) => t.trim()).filter(Boolean)))
-      : Array.from(new Set([...existingTags, ...prevTags].map((t) => t.trim()).filter(Boolean)));
-    const starred =
-      input.starred !== undefined
-        ? input.starred
-          ? 1
-          : 0
-        : existing?.starred || prevExisting?.starred
-          ? 1
-          : 0;
+      const createdAt =
+        input.createdAt ||
+        existing?.created_at ||
+        prevExisting?.created_at ||
+        finalMessages[0]?.createdAt ||
+        syncedAt;
+      let updatedAt =
+        input.updatedAt || finalMessages[finalMessages.length - 1]?.createdAt || createdAt;
+      let title = (input.title || '未命名对话').trim().slice(0, 200);
+      // 旧版未标记自定义会话改名。正文相同且备份没有更新时，保留本机标题和时间。
+      if (input.sourceKind === 'import' && input.platform === 'custom' && existingDetail &&
+          !(Date.parse(input.updatedAt || '') > Date.parse(existingDetail.updatedAt)) &&
+          existingDetail.messages.length === finalMessages.length && finalMessages.every((m, i) => {
+            const prior = existingDetail.messages[i];
+            return prior.role === m.role && prior.content === m.content && prior.thinking === (m.thinking || '');
+          })) {
+        title = existingDetail.title;
+        updatedAt = existingDetail.updatedAt;
+      }
+      if (input.platform === 'workbuddy' && input.sourceKind === 'agent_collector' && existingDetail?.title &&
+          !workBuddyStaleTitle(existingDetail.title, existingDetail.messages) &&
+          existingDetail.title !== workBuddyTitle(existingDetail.messages, '', externalId)) {
+        title = existingDetail.title;
+      }
+      let firstPreview = finalMessages[0]?.content?.replace(/\s+/g, ' ').trim().slice(0, 180) || '';
+      if (input.platform === 'workbuddy' && workBuddyWrapped(firstPreview)) {
+        firstPreview = workBuddyPreview(finalMessages);
+      }
 
-    this.db.exec('BEGIN');
-    try {
-      const attachmentRecords: AttachmentRecord[] = [];
+      const prevTags = safeParseJson<string[]>(prevExisting?.tags_json, []);
+      const existingTags = safeParseJson<string[]>(existing?.tags_json, []);
+      const mergedTags = input.tags
+        ? Array.from(new Set([...prevTags, ...input.tags].map((t) => t.trim()).filter(Boolean)))
+        : Array.from(new Set([...existingTags, ...prevTags].map((t) => t.trim()).filter(Boolean)));
+      const starred =
+        input.starred !== undefined
+          ? input.starred
+            ? 1
+            : 0
+          : existing?.starred || prevExisting?.starred
+            ? 1
+            : 0;
+
+      const attachmentRecords = new Map<string, AttachmentRecord>();
       const bodyParts: string[] = [];
       const attachmentNames: string[] = [];
 
+      const prior = existing && (input.sourceKind === 'import' || input.sourceKind === 'web_dom')
+        ? existingDetail?.messages : undefined;
+      const reserved = new Set(prior?.map((m) => m.id));
+      const prepended = web?.prepended ?? 0;
+      const shifted = new Map<number, MessageRecord>();
       const preparedMessages = finalMessages.map((m, idx) => {
-        const msgId = crypto
+        // 备份和网页局部同步会用序号填补空编号，同一条原文需要保留本库中项目标记引用的编号。
+        const oldSeq = idx - prepended;
+        const saved = prior?.[oldSeq];
+        const external = prepended && idx >= rawCleanMessages.length && m.externalId === String(oldSeq) ? '' : m.externalId;
+        const messageExternalId = external || String(idx);
+        // 被替换片段即使序号和文字碰巧相同，也不能重新激活旧的项目决定。
+        const replaced = web && idx >= web.replacedFrom && idx < web.replacedTo;
+        const sameSource = web ? !replaced : saved?.externalId === (external || String(oldSeq));
+        const unchanged = saved && sameSource && saved.seq === oldSeq && saved.role === m.role
+          && saved.content === (m.content || '') && saved.thinking === (m.thinking || '');
+        if (unchanged && prepended) shifted.set(idx, saved);
+        let msgId = unchanged ? saved.id : crypto
           .createHash('sha256')
-          .update(`${id}:${idx}:${m.externalId || ''}`)
+          .update(`${id}:${idx}:${external || ''}` + (replaced && saved ? `:${saved.id}` : ''))
           .digest('hex')
           .slice(0, 24);
+        // 没有网页编号时，补入的早期消息和已移位的原话可能使用相同的序号。
+        while (msgId !== saved?.id && reserved.has(msgId)) {
+          msgId = crypto.createHash('sha256').update(msgId).digest('hex').slice(0, 24);
+        }
         const msgCreatedAt = m.createdAt || updatedAt;
         const msgContent = m.content || '';
         bodyParts.push(msgContent);
         if (m.thinking) {
           bodyParts.push(m.thinking);
         }
-        const savedAtts = (m.attachments || []).map((att) => {
-          const rec = this.persistAttachment(id, msgId, att, msgCreatedAt, existingBySourceUrl);
-          attachmentRecords.push(rec);
+        for (const att of m.attachments || []) {
+          const rec = this.persistAttachment(id, msgId, att, msgCreatedAt, input.sourceKind === 'import', existingBySourceUrl);
+          if (attachmentRecords.has(rec.id)) continue;
+          attachmentRecords.set(rec.id, rec);
           attachmentNames.push(rec.filename);
-          return rec;
-        });
+        }
         return {
           id: msgId,
           seq: idx,
-          externalId: m.externalId || String(idx),
+          externalId: messageExternalId,
           role: m.role,
           content: msgContent,
           thinking: m.thinking || '',
           createdAt: msgCreatedAt,
-          attachments: savedAtts,
         };
       });
 
       this.db.prepare('DELETE FROM attachments WHERE conversation_id = ?').run(id);
       // 在同一事务中核对主键，避免其他进程抢先写入时产生重复索引。
-      const replacing = Boolean(existing || this.db.prepare('SELECT 1 FROM conversations WHERE id = ?').get(id));
-      if (input.sourceKind === 'agent_collector' && existingDetail &&
-          ((existingDetail.sourcePath && existingDetail.sourcePath !== input.sourcePath) ||
+      const replacing = Boolean(existing);
+      if ((input.sourceKind === 'agent_collector' || input.sourceKind === 'import') && existingDetail &&
+          ((input.sourceKind === 'agent_collector' && existingDetail.sourcePath && existingDetail.sourcePath !== input.sourcePath) ||
             this.db.prepare('SELECT 1 FROM manual_titles WHERE conversation_id=?').get(id))) {
         title = existingDetail.title;
       }
       let moveManualTitle = false;
-      if (input.platform === 'gemini' && input.sourceKind === 'web_dom' && (replacing || prevId)) {
+      if (input.sourceKind === 'web_dom' && (replacing || prevId)) {
         // 在写入事务内核对旧名，保护手动改名和从临时编号迁移的标题。
         const saved = this.db.prepare(
           `SELECT c.id,c.title,m.conversation_id IS NOT NULL AS manual
@@ -1316,7 +1277,7 @@ export class MemoDockStore {
         if (saved) {
           moveManualTitle = Boolean(saved.manual) && saved.id !== id;
           const last = typeof input.previousWebTitle === 'string' ? input.previousWebTitle.trim() : '';
-          if (saved.manual || !last || last !== saved.title || !input.title?.trim()) {
+          if (saved.manual || (input.platform === 'gemini' && (!last || last !== saved.title || !input.title?.trim()))) {
             title = saved.title;
           }
         }
@@ -1354,7 +1315,7 @@ export class MemoDockStore {
           JSON.stringify(mergedTags),
           starred,
           preparedMessages.length,
-          attachmentRecords.length,
+          attachmentRecords.size,
           firstPreview,
           createdAt,
           updatedAt,
@@ -1379,12 +1340,13 @@ export class MemoDockStore {
       for (const m of preparedMessages) {
         insertMsg.run(m.id, id, m.seq, m.externalId, m.role, m.content, m.thinking, m.createdAt);
       }
+      if (shifted.size) realignRelay(this.db, id, shifted);
 
       const insertAtt = this.db.prepare(
         `INSERT INTO attachments (id, conversation_id, message_id, sha256, filename, mime_type, size_bytes, local_path, source_url, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
-      for (const a of attachmentRecords) {
+      for (const a of attachmentRecords.values()) {
         insertAtt.run(
           a.id,
           a.conversationId,
@@ -1420,12 +1382,8 @@ export class MemoDockStore {
         this.db.prepare('DELETE FROM conversations WHERE id = ?').run(prevId);
       }
 
-      this.db.exec('COMMIT');
       return { id, created: !replacing };
-    } catch (err) {
-      this.db.exec('ROLLBACK');
-      throw err;
-    }
+    });
   }
 
   public updateConversation(id: string, patch: UpdateConversationPatch): ConversationSummary | null {
@@ -1466,7 +1424,7 @@ export class MemoDockStore {
         this.db
           .prepare(`UPDATE conversations SET ${updates.join(', ')} WHERE id = ?`)
           .run(...params, id);
-        if (patch.title !== undefined && (existing.platform === 'gemini' || PLATFORM_META[existing.platform as PlatformId]?.category === 'agent')) {
+        if (patch.title !== undefined) {
           this.db.prepare('INSERT OR IGNORE INTO manual_titles(conversation_id) VALUES(?)').run(id);
         }
         if (needsFtsRebuild) {
@@ -1510,8 +1468,8 @@ export class MemoDockStore {
   public search(query: SearchQuery = {}): { total: number; items: SearchResultItem[] } {
     const limit = Math.min(Math.max(query.limit ?? 50, 1), 200);
     const offset = Math.max(query.offset ?? 0, 0);
-    const where: string[] = [];
-    const params: (string | number)[] = [];
+    const q = (query.q || '').trim();
+    const { from, where, params, rank } = conversationSearch(q);
 
     if (query.platform && query.platform !== 'all') {
       where.push('c.platform = ?');
@@ -1541,61 +1499,17 @@ export class MemoDockStore {
       params.push(query.to);
     }
 
-    const q = (query.q || '').trim();
-    const ftsQuery = buildFtsMatchQuery(q);
-
-    if (q && ftsQuery) {
-      const whereClause = where.length > 0 ? `AND ${where.join(' AND ')}` : '';
-      const countRow = this.db
-        .prepare(
-          `SELECT COUNT(*) AS cnt
-           FROM search_fts f
-           JOIN conversations c ON c.id = f.conversation_id
-           WHERE search_fts MATCH ? ${whereClause}`
-        )
-        .get(ftsQuery, ...params) as { cnt: number };
-
-      const rows = this.db
-        .prepare(
-          `SELECT c.*, ${SOURCE_ARCHIVE_SQL} AS source_archive, bm25(search_fts, 0.0, 10.0, 2.0, 4.0) AS rank
-           FROM search_fts f
-           JOIN conversations c ON c.id = f.conversation_id
-           WHERE search_fts MATCH ? ${whereClause}
-           ORDER BY rank ASC, c.updated_at DESC
-           LIMIT ? OFFSET ?`
-        )
-        .all(ftsQuery, ...params, limit, offset) as Record<string, unknown>[];
-
-      const items = rows.map((row) => {
-        const base = this.mapSummaryRow(row);
-        const matchInfo = this.findBestSnippet(
-          base.id,
-          base.title,
-          base.preview,
-          base.attachmentCount,
-          q
-        );
-        return {
-          ...base,
-          snippet: matchInfo.snippet || base.preview,
-          matchedField: matchInfo.matchedField,
-        };
-      });
-
-      return { total: Number(countRow?.cnt || 0), items };
-    }
-
     const whereClause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
     const countRow = this.db
-      .prepare(`SELECT COUNT(*) AS cnt FROM conversations c ${whereClause}`)
+      .prepare(`SELECT COUNT(*) AS cnt FROM ${from} ${whereClause}`)
       .get(...params) as { cnt: number };
 
     const rows = this.db
       .prepare(
         `SELECT c.*, ${SOURCE_ARCHIVE_SQL} AS source_archive
-         FROM conversations c
+         FROM ${from}
          ${whereClause}
-         ORDER BY c.updated_at DESC
+         ORDER BY ${rank}c.updated_at DESC, c.rowid ASC
          LIMIT ? OFFSET ?`
       )
       .all(...params, limit, offset) as Record<string, unknown>[];
@@ -1604,6 +1518,9 @@ export class MemoDockStore {
       total: Number(countRow?.cnt || 0),
       items: rows.map((row) => {
         const base = this.mapSummaryRow(row);
+        if (q) {
+          return { ...base, ...this.findBestSnippet(base.id, base.title, base.preview, base.attachmentCount, q) };
+        }
         return {
           ...base,
           snippet: base.preview,
@@ -1645,46 +1562,43 @@ export class MemoDockStore {
     // 1. FTS5 pre-filter across main query & alternatives
     if (cleanQueries.length > 0) {
       const whereClause = where.length > 0 ? `AND ${where.join(' AND ')}` : '';
-      const ftsStmt = this.db.prepare(
-        `SELECT c.id, bm25(search_fts, 0.0, 10.0, 2.0, 4.0) AS rank
-         FROM search_fts f
-         JOIN conversations c ON c.id = f.conversation_id
-         WHERE search_fts MATCH ? ${whereClause}
-         ORDER BY rank ASC, c.updated_at DESC, c.id ASC
-         LIMIT ?`
-      );
+      const findCandidates = (term: string, limit: number) => {
+        const search = conversationSearch(term);
+        return this.db
+          .prepare(`SELECT c.id FROM ${search.from} WHERE ${search.where.join(' AND ')} ${whereClause}
+                    ORDER BY ${search.rank}c.updated_at DESC, c.id ASC LIMIT ?`)
+          .all(...search.params, ...params, limit) as Array<{ id: string }>;
+      };
 
       for (let qi = 0; qi < cleanQueries.length; qi++) {
         const q = cleanQueries[qi];
-        const ftsMatch = buildFtsMatchQuery(q);
-        if (!ftsMatch) continue;
         const weight = qi === 0 ? 1.0 : 0.72;
         try {
-          const rows = ftsStmt.all(ftsMatch, ...params, maxCandidates) as Array<{ id: string; rank: number }>;
+          const rows = findCandidates(q, maxCandidates);
           for (let idx = 0; idx < rows.length; idx++) {
             const r = rows[idx];
             const score = weight * (1 / (idx + 1));
             candidateRank.set(r.id, (candidateRank.get(r.id) || 0) + score);
           }
-        } catch {
+        } catch (err) {
+          if (!(err instanceof Error) || !/fts5: syntax error/i.test(err.message)) throw err;
           // ignore malformed FTS expression on odd punctuation
         }
 
         // Also run per-term OR pre-filter when multi-term AND returns few hits (e.g. mixed phrasing across turns)
-        if (candidateRank.size < 15) {
+        if (candidateRank.size < 15 && !splitSearch(q).literals.length) {
           const parts = q.split(/\s+/).filter((p) => p.length >= 1).slice(0, 6);
           if (parts.length > 1) {
             for (const part of parts) {
-              const partMatch = buildFtsMatchQuery(part);
-              if (!partMatch) continue;
               try {
-                const rows = ftsStmt.all(partMatch, ...params, 25) as Array<{ id: string; rank: number }>;
+                const rows = findCandidates(part, 25);
                 for (let idx = 0; idx < rows.length; idx++) {
                   const r = rows[idx];
                   const score = weight * 0.45 * (1 / (idx + 1));
                   candidateRank.set(r.id, (candidateRank.get(r.id) || 0) + score);
                 }
-              } catch {
+              } catch (err) {
+                if (!(err instanceof Error) || !/fts5: syntax error/i.test(err.message)) throw err;
                 // ignore
               }
             }
@@ -1897,75 +1811,39 @@ export class MemoDockStore {
     attachmentCount: number,
     q: string
   ): { snippet: string; matchedField: 'title' | 'content' | 'attachment' | 'none' } {
-    const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const subTerms = Array.from(
-      new Set(
-        terms.flatMap((t) => {
-          const parts: string[] = [t];
-          for (const m of t.matchAll(/[\u3400-\u9fff\uf900-\ufaff]+|[a-z0-9_]+/gi)) {
-            if (m[0]) parts.push(m[0]);
-          }
-          return parts;
-        })
-      )
-    );
-    const needles = Array.from(new Set([...terms, ...subTerms])).slice(0, 8);
-
-    if (needles.length > 0) {
-      const msgConds: string[] = [];
-      const msgParams: string[] = [conversationId];
-      for (const needle of needles) {
-        const likePat = `%${escapeSqlLike(needle)}%`;
-        msgConds.push("LOWER(content) LIKE ? ESCAPE '\\'");
-        msgParams.push(likePat);
-        msgConds.push("LOWER(thinking) LIKE ? ESCAPE '\\'");
-        msgParams.push(likePat);
+    const { terms, subTerms } = messageTerms(q);
+    const any = [...new Set([...terms, ...subTerms])];
+    // 先核对完整短语，再找同条消息中的全部词。没有完整命中时才退到任一分词。
+    const groups: string[][] = [];
+    if (any.length > 1) {
+      groups.push([q.toLowerCase()]);
+      if (terms.length > 1) groups.push(terms);
+      if (subTerms.length > 1 && subTerms.join(' ') !== terms.join(' ')) groups.push(subTerms);
+    }
+    groups.push(any);
+    const glob = needsCasePattern(q);
+    const op = glob ? 'GLOB ?' : "LIKE ? ESCAPE '\\'";
+    for (const group of groups) {
+      const needles = group.slice(0, 8);
+      const join = group === any ? ' OR ' : ' AND ';
+      const patterns = needles.map((term) => glob ? literalPattern(term) : '%' + escapeSqlLike(term) + '%');
+      const body = needles.map(() => `(content ${op} OR thinking ${op})`).join(join);
+      const hit = this.db
+        .prepare(`SELECT content, thinking FROM messages
+                  WHERE conversation_id = ? AND (${body}) ORDER BY seq ASC LIMIT 1`)
+        .get(conversationId, ...patterns.flatMap((p) => [p, p])) as { content: string; thinking: string } | undefined;
+      if (hit) {
+        const lower = hit.content.toLowerCase();
+        const text = needles.some((term) => lower.includes(term)) ? hit.content : hit.thinking;
+        return { snippet: extractHighlightSnippet(text, q), matchedField: 'content' };
       }
-
-      const hitMsg = this.db
-        .prepare(
-          `SELECT content, thinking FROM messages
-           WHERE conversation_id = ? AND (${msgConds.join(' OR ')})
-           ORDER BY seq ASC
-           LIMIT 1`
-        )
-        .get(...msgParams) as { content?: string; thinking?: string } | undefined;
-
-      if (hitMsg) {
-        const lowerContent = (hitMsg.content || '').toLowerCase();
-        if (needles.some((t) => lowerContent.includes(t))) {
-          return {
-            snippet: extractHighlightSnippet(hitMsg.content || '', q),
-            matchedField: 'content',
-          };
-        }
-        if (hitMsg.thinking) {
-          return {
-            snippet: extractHighlightSnippet(hitMsg.thinking, q),
-            matchedField: 'content',
-          };
-        }
-      }
-
       if (attachmentCount > 0) {
-        const attConds: string[] = [];
-        const attParams: string[] = [conversationId];
-        for (const needle of needles) {
-          attConds.push("LOWER(filename) LIKE ? ESCAPE '\\'");
-          attParams.push(`%${escapeSqlLike(needle)}%`);
-        }
-        const hitAtt = this.db
-          .prepare(
-            `SELECT filename FROM attachments
-             WHERE conversation_id = ? AND (${attConds.join(' OR ')})
-             LIMIT 1`
-          )
-          .get(...attParams) as { filename?: string } | undefined;
-        if (hitAtt?.filename) {
-          return {
-            snippet: `附件命中：${hitAtt.filename}`,
-            matchedField: 'attachment',
-          };
+        const files = needles.map(() => `filename ${op}`).join(join);
+        const attachment = this.db
+          .prepare(`SELECT filename FROM attachments WHERE conversation_id = ? AND (${files}) LIMIT 1`)
+          .get(conversationId, ...patterns) as { filename: string } | undefined;
+        if (attachment?.filename) {
+          return { snippet: `附件命中：${attachment.filename}`, matchedField: 'attachment' };
         }
       }
     }
@@ -1985,19 +1863,15 @@ export class MemoDockStore {
   public findMatchingMessages(conversationId: string, q: string): number[] {
     const cleaned = (q || '').trim().toLowerCase();
     if (!cleaned) return [];
+    if (useLiteralSearch(cleaned)) {
+      const { sql, pattern } = literalFilter(LITERAL_MESSAGE_SQL, q.trim());
+      const hits = this.db
+        .prepare('SELECT seq FROM messages m WHERE conversation_id = ? AND ' + sql + ' ORDER BY seq')
+        .all(conversationId, pattern, pattern, pattern) as Array<{ seq: number }>;
+      return hits.map((row) => row.seq);
+    }
 
-    const terms = cleaned.split(/\s+/).filter(Boolean);
-    const subTerms = Array.from(
-      new Set(
-        terms.flatMap((t) => {
-          const out: string[] = [];
-          for (const m of t.matchAll(/[\u3400-\u9fff\uf900-\ufaff]+|[a-z0-9_]+/gi)) {
-            if (m[0]) out.push(m[0]);
-          }
-          return out.length > 0 ? out : [t];
-        })
-      )
-    );
+    const { terms, subTerms } = messageTerms(cleaned);
 
     const msgRows = this.db
       .prepare('SELECT id, seq, content, thinking FROM messages WHERE conversation_id = ? ORDER BY seq ASC')
@@ -2116,9 +1990,9 @@ export class MemoDockStore {
     const params: (string | number)[] = [];
 
     if (q) {
-      const like = `%${escapeSqlLike(q.toLowerCase())}%`;
-      where.push("(LOWER(a.filename) LIKE ? ESCAPE '\\' OR LOWER(a.mime_type) LIKE ? ESCAPE '\\')");
-      params.push(like, like);
+      const { sql, pattern } = literalFilter('(a.filename GLOB ? OR a.mime_type GLOB ?)', q);
+      where.push(sql);
+      params.push(pattern, pattern);
     }
 
     if (kind === 'image') {
@@ -2445,28 +2319,31 @@ export class MemoDockStore {
   }
 
   public cleanupOrphanAttachments(): OrphanCleanupResult {
-    const scan = this.scanAttachmentFiles();
-    let removedFiles = 0;
-    let freedBytes = 0;
-    const errors: string[] = [];
+    // 扫描引用和移除文件共用写事务，不能清理另一进程正在登记的原件。
+    return this.withArchiveWrite(() => {
+      const scan = this.scanAttachmentFiles();
+      let removedFiles = 0;
+      let freedBytes = 0;
+      const errors: string[] = [];
 
-    for (const file of scan.diskFiles) {
-      if (!file.isOrphan) continue;
-      try {
-        fs.unlinkSync(file.fullPath);
-        removedFiles += 1;
-        freedBytes += file.sizeBytes;
-      } catch (err) {
-        errors.push(`${file.name}: ${err instanceof Error ? err.message : String(err)}`);
+      for (const file of scan.diskFiles) {
+        if (!file.isOrphan) continue;
+        try {
+          fs.unlinkSync(file.fullPath);
+          removedFiles += 1;
+          freedBytes += file.sizeBytes;
+        } catch (err) {
+          errors.push(`${file.name}: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
-    }
 
-    return {
-      removedFiles,
-      freedBytes,
-      remainingFiles: scan.diskFiles.length - removedFiles,
-      errors,
-    };
+      return {
+        removedFiles,
+        freedBytes,
+        remainingFiles: scan.diskFiles.length - removedFiles,
+        errors,
+      };
+    });
   }
 
   private rebuildConversationFts(id: string): void {
@@ -2583,15 +2460,56 @@ export class MemoDockStore {
       throw new Error('备份文件无效或为空');
     }
 
+    const stagingDir = fs.mkdtempSync(path.join(this.dataDir, '.restore-'));
+    try {
+      const stagingPath = this.stageBackup(realCandidate, stagingDir);
+      const preRestore = this.createVacuumBackupWithPrefix('pre-restore');
+      this.db.close();
+      try {
+        // 最后一个连接关闭后 SQLite 会清理日志。仍有读者时不能拆散它正在读取的文件。
+        for (const suffix of ['-wal', '-shm', '-journal']) {
+          if (!fs.existsSync(this.dbPath + suffix)) {
+            // ignore
+            continue;
+          }
+          throw new Error('当前归档仍在使用，请稍后重试');
+        }
+        fs.renameSync(stagingPath, this.dbPath);
+        this.db = this.openConfiguredDb();
+        this.integrityStatus = 'ok';
+      } catch (err) {
+        try {
+          this.db = this.openConfiguredDb();
+        } catch {
+          // ignore secondary recovery error
+        }
+        throw err;
+      }
+      return {
+        ok: true,
+        restoredFrom: trimmed,
+        preRestoreBackup: preRestore.path,
+        stats: this.getStats(),
+      };
+    } finally {
+      try {
+        fs.rmSync(stagingDir, { recursive: true });
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+        // ignore
+      }
+    }
+  }
+
+  private stageBackup(realCandidate: string, stagingDir: string): string {
+    const stagingPath = path.join(stagingDir, 'memodock.db');
+    copySourceDatabase(realCandidate, stagingPath);
+
     let verifyDb: DatabaseSync | null = null;
     try {
-      verifyDb = new DatabaseSync(realCandidate, { readOnly: true });
+      verifyDb = new DatabaseSync(stagingPath, { readOnly: true });
       verifyDb.exec('PRAGMA query_only = ON;');
       verifyDb.exec('PRAGMA trusted_schema = OFF;');
-      const check = verifyDb.prepare('PRAGMA quick_check(1)').get() as { quick_check?: string } | undefined;
-      if (check?.quick_check !== 'ok') {
-        throw new Error(`备份库完整性校验失败：${check?.quick_check || 'unknown'}`);
-      }
       const tables = new Set(
         (
           verifyDb
@@ -2599,10 +2517,11 @@ export class MemoDockStore {
             .all() as { name: string }[]
         ).map((r) => r.name)
       );
-      for (const reqTable of ['conversations', 'messages', 'attachments']) {
+      for (const [reqTable, columns] of Object.entries(ARCHIVE_COLUMNS)) {
         if (!tables.has(reqTable)) {
           throw new Error(`备份库缺少必要数据表：${reqTable}`);
         }
+        verifyDb.prepare(`SELECT ${columns.join(', ')} FROM ${reqTable} LIMIT 0`).get();
       }
     } finally {
       try {
@@ -2612,54 +2531,20 @@ export class MemoDockStore {
       }
     }
 
-    const preRestore = this.createVacuumBackupWithPrefix('pre-restore');
-    const stagingPath = path.join(
-      this.dataDir,
-      `.restore-${process.pid}-${Date.now()}-${crypto.randomBytes(2).toString('hex')}.db`
-    );
-    fs.copyFileSync(realCandidate, stagingPath);
-
+    // 迁移与索引重建只在暂存库完成，失败时当前连接和搜索结果继续可用。
+    const staged = new MemoDockStore(stagingDir);
     try {
-      this.db.close();
-      for (const suffix of ['-wal', '-shm']) {
-        const sidecar = `${this.dbPath}${suffix}`;
-        if (fs.existsSync(sidecar)) {
-          try {
-            fs.unlinkSync(sidecar);
-          } catch {
-            // ignore
-          }
-        }
+      staged.db.prepare('SELECT agent,source_path,conversation_id,archive_state,reason FROM source_inventory LIMIT 0').get();
+      staged.db.prepare("SELECT conversation_id,title_tokens,body_tokens,attachment_tokens FROM search_fts WHERE search_fts MATCH 'memodock' LIMIT 0").get();
+      const report = staged.diagnose();
+      if (report.quickCheck !== 'ok' || report.integrityStatus !== 'ok') {
+        throw new Error(`备份库完整性校验失败：${report.quickCheck}`);
       }
-      fs.renameSync(stagingPath, this.dbPath);
-      this.db = this.openWithSelfHeal();
-      this.initSchema(this.db);
-      if (!this.diagnose().ftsConsistent) {
-        this.rebuildSearchIndex();
-      }
-    } catch (err) {
-      if (fs.existsSync(stagingPath)) {
-        try {
-          fs.unlinkSync(stagingPath);
-        } catch {
-          // ignore
-        }
-      }
-      try {
-        this.db = this.openWithSelfHeal();
-        this.initSchema(this.db);
-      } catch {
-        // ignore secondary recovery error
-      }
-      throw err;
+      if (!report.ftsConsistent) staged.rebuildSearchIndex();
+    } finally {
+      staged.close();
     }
-
-    return {
-      ok: true,
-      restoredFrom: trimmed,
-      preRestoreBackup: preRestore.path,
-      stats: this.getStats(),
-    };
+    return stagingPath;
   }
 
   public getStats(): StatsSummary {

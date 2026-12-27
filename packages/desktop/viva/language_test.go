@@ -31,6 +31,26 @@ func TestDesktopLanguage(t *testing.T) {
 	}
 }
 
+func TestImportProblemKeepsFileNames(t *testing.T) {
+	defer useEnglish.Store(useEnglish.Load())
+	for zh, en := range map[string]string{
+		"个人：附件: 导入文件缺少附件原件，已保留原对话。请导入包含原件的完整ZIP。": "个人：附件: Some attachment files are missing. The saved chat was kept. Import a complete ZIP with the original files.",
+		"个人：记录: 对话没有有效正文或附件，已跳过。":                 "个人：记录: Skipped a chat with no message text or attachments.",
+
+		"地图：一: 归档缺少附件 资料：图.txt":    "地图：一: Missing attachment · 资料：图.txt",
+		"地图：二: 附件内容与归档摘要不一致：图.txt": "地图：二: Attachment checksum mismatch · 图.txt",
+	} {
+		useEnglish.Store(false)
+		if got := importProblem(zh); got != zh {
+			t.Errorf("中文原名被改变 %q", got)
+		}
+		useEnglish.Store(true)
+		if got := importProblem(zh); got != en {
+			t.Errorf("英文提示或原名不符 %q", got)
+		}
+	}
+}
+
 func TestEnglishPlaceholders(t *testing.T) {
 	fields := regexp.MustCompile(`%[-+ #0-9.]*[a-zA-Z%]`)
 	for zh, en := range englishText {

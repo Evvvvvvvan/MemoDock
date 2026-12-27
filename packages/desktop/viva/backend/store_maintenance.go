@@ -343,6 +343,13 @@ func (s *Store) Restore(filename string) (M, error) {
 	if _, err = staged.Query("SELECT id,conversation_id,seq,external_id,role,content,thinking,created_at FROM messages LIMIT 0"); err != nil {
 		return nil, err
 	}
+	// 索引行数一致也可能缺少检索字段，先确认来源状态和全文搜索都能读取。
+	if _, err = staged.Query("SELECT agent,source_path,conversation_id,archive_state,reason FROM source_inventory LIMIT 0"); err != nil {
+		return nil, err
+	}
+	if _, err = staged.Query("SELECT conversation_id,title_tokens,body_tokens,attachment_tokens FROM search_fts WHERE search_fts MATCH 'memodock' LIMIT 0"); err != nil {
+		return nil, err
+	}
 	counts, err := staged.indexCounts()
 	if err != nil {
 		return nil, err

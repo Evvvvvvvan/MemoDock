@@ -93,7 +93,7 @@ export function buildContinuationPrompt(
   conv: ConversationDetail,
   options?: { maxMessages?: number; maxChars?: number; userGoal?: string; selectedSeqs?: number[] }
 ): string {
-  const wanted = options?.selectedSeqs?.length ? new Set(options.selectedSeqs) : null;
+  const wanted = options?.selectedSeqs ? new Set(options.selectedSeqs) : null;
   return formatContinuation(conv, {
     ...options,
     workspaceCwd: conv.workspaceCwd,

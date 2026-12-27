@@ -226,7 +226,11 @@ func collectStat(agent, path string) (fs.FileInfo, float64, error) {
 	case "antigravity":
 		other = filepath.Join(filepath.Dir(path), "transcript_full.jsonl")
 	case "cursor", "zcode", "hermes":
-		other = path + "-wal"
+		source, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return nil, 0, err
+		}
+		other = source + "-wal"
 	}
 	if other != "" {
 		if info, e := os.Stat(other); e == nil && info.ModTime().After(modified) {
@@ -442,6 +446,14 @@ func (s *Store) collectOne(agent, path string, retry bool, scan *sourceScan) (in
 	// 数据库可以在同一毫秒内连续提交仅归档状态不同的事务，不能丢掉WAL的亚毫秒变化。
 	if databaseAgent(agent) {
 		same = prev != nil && num(prev) == mtime
+		// 另一个硬链接名下的WAL提交不会改变当前路径的修改时间。
+		if same {
+			linked, e := sourceHasLinks(path, info)
+			if e != nil {
+				return 0, false, false, e
+			}
+			same = !linked
+		}
 	}
 	// 同一路径在归档、取消归档后可能复用旧时间戳，已离开上轮清单的文件必须重读。
 	verifyCached := same && scan.needsRead(path) && !scan.rescan && (cached["status"] == "synced" || cached["status"] == mediaSynced)

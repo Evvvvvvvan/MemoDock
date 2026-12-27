@@ -1,4 +1,6 @@
-import { buildSnippetAroundQuery } from '../shared/formatters';
+import { useLiteralSearch } from '../../../core/src/memory-search';
+import { mergeWebDomMessages } from '../../../core/src/web-history';
+import { buildSnippetAroundQuery, hashString } from '../shared/formatters';
 import {
   DEFAULT_EXTENSION_SETTINGS,
   ExtensionSettings,
@@ -13,6 +15,7 @@ const SETTINGS_KEY = 'memodock_settings';
 const AUTH_TOKEN_KEY = 'memodock_auth_token';
 const PENDING_QUEUE_KEY = 'memodock_pending_queue';
 const SNAPSHOTS_KEY = 'memodock_local_snapshots';
+const GEMINI_TITLES_KEY = 'memodock_gemini_titles';
 
 const MAX_LOCAL_SNAPSHOTS = 150;
 const MAX_PENDING_ITEMS = 80;
@@ -104,25 +107,34 @@ export async function updateSettings(patch: Partial<ExtensionSettings>): Promise
   };
 }
 
-export async function getPendingQueue(): Promise<Record<string, PendingSyncItem>> {
+// 只改星标的操作不携带正文，重连后不应把旧快照覆盖回桌面。
+type PendingStar = Pick<PendingSyncItem, 'key' | 'queuedAt' | 'retryCount'> & { remoteId: string; starred: boolean };
+type PendingQueue = Record<string, PendingSyncItem | PendingStar>;
+
+export async function getPendingQueue(): Promise<PendingQueue> {
   const data = await chrome.storage.local.get(PENDING_QUEUE_KEY);
-  return (data[PENDING_QUEUE_KEY] || {}) as Record<string, PendingSyncItem>;
+  return (data[PENDING_QUEUE_KEY] || {}) as PendingQueue;
 }
 
-export async function savePendingQueue(queue: Record<string, PendingSyncItem>): Promise<void> {
+export async function savePendingQueue(queue: PendingQueue): Promise<number> {
   // Enforce bounded LRU queue size
   const entries = Object.entries(queue);
-  if (entries.length > MAX_PENDING_ITEMS) {
+  if (entries.length > MAX_LOCAL_SNAPSHOTS) {
     entries.sort((a, b) => (b[1].queuedAt || '').localeCompare(a[1].queuedAt || ''));
-    queue = Object.fromEntries(entries.slice(0, MAX_PENDING_ITEMS));
+    // 星标只占用快照对应的名额，不能挤掉尚未送达的聊天正文。
+    let stars = 0;
+    queue = Object.fromEntries(entries.filter(([, item]) =>
+      'payload' in item || ++stars <= MAX_LOCAL_SNAPSHOTS
+    ));
   }
   await chrome.storage.local.set({ [PENDING_QUEUE_KEY]: queue });
+  return Object.keys(queue).length;
 }
 
 export async function enqueuePendingSync(
   payload: UpsertConversationInput,
   lastError?: string
-): Promise<number> {
+): Promise<number | null> {
   const key = makeConversationKey(payload.platform, payload.externalId);
   const queue = await getPendingQueue();
 
@@ -135,6 +147,10 @@ export async function enqueuePendingSync(
   }
 
   const prev = queue[key];
+  // 队满时仍允许更新原对话或迁移临时编号，不能静默淘汰尚未送达的正文和附件。
+  if ((!prev || !('payload' in prev)) && Object.values(queue).filter((item) => 'payload' in item).length >= MAX_PENDING_ITEMS) {
+    return null;
+  }
   queue[key] = {
     key,
     payload,
@@ -143,24 +159,24 @@ export async function enqueuePendingSync(
     lastError,
   };
   try {
-    await savePendingQueue(queue);
-  } catch {
+    return await savePendingQueue(queue);
+  } catch (error) {
+    if (!/quota/i.test(String(error))) throw error;
     // Quota fallback: strip heavy base64 attachments from queued payload so text is never lost
+    // 补送时可重试加载网络来源，没有可用链接的原件不能只保留文件名。
     const slimPayload: UpsertConversationInput = {
       ...payload,
       messages: payload.messages.map((m) => ({
         ...m,
-        attachments: m.attachments?.map((a) => ({
-          filename: a.filename,
-          mimeType: a.mimeType,
-          sourceUrl: a.sourceUrl,
-        })),
+        attachments: m.attachments?.map((a) => {
+          if (!a.sourceUrl || !/^https?:\/\//i.test(a.sourceUrl)) return a;
+          return { filename: a.filename, mimeType: a.mimeType, sourceUrl: a.sourceUrl };
+        }),
       })),
     };
     queue[key].payload = slimPayload;
-    await savePendingQueue(queue);
+    return savePendingQueue(queue);
   }
-  return Object.keys(queue).length;
 }
 
 export async function removePendingSync(key: string): Promise<number> {
@@ -172,23 +188,67 @@ export async function removePendingSync(key: string): Promise<number> {
   return Object.keys(queue).length;
 }
 
-export async function updatePendingSyncStar(key: string, starred: boolean): Promise<void> {
+export async function updatePendingSyncStar(key: string, starred: boolean, remoteId?: string): Promise<void> {
   const queue = await getPendingQueue();
-  if (queue[key]) {
-    queue[key] = {
-      ...queue[key],
-      payload: {
-        ...queue[key].payload,
-        starred,
-      },
-    };
-    await savePendingQueue(queue);
+  const item = queue[key];
+  if (item && 'payload' in item) {
+    item.payload.starred = starred;
+  } else if (remoteId) {
+    queue[key] = { key, remoteId, starred, queuedAt: new Date().toISOString(), retryCount: 0 };
+  } else if (item) {
+    delete queue[key];
+  } else {
+    return;
   }
+  await savePendingQueue(queue);
+}
+
+// 标题回执不依赖离线正文是否放得下。存储暂时拒写时，当前后台仍能核对刚送达的标题。
+let deliveredTitles: Map<string, string> | undefined;
+
+async function geminiTitles(): Promise<Map<string, string>> {
+  if (deliveredTitles) return deliveredTitles;
+  const data = await chrome.storage.local.get(GEMINI_TITLES_KEY);
+  return deliveredTitles ??= new Map(Object.entries(data[GEMINI_TITLES_KEY] || {}));
+}
+
+export async function lastGeminiTitle(keys: string[]): Promise<string | undefined> {
+  const titles = await geminiTitles();
+  for (const key of keys) {
+    if (titles.has(key)) return titles.get(key);
+  }
+  // 兼容只有搜索快照的旧扩展。
+  const snapshots = await getLocalSnapshots();
+  const saved = keys.map(key => snapshots[key]).find(Boolean);
+  return saved?.pendingSync ? saved.previousWebTitle : saved?.remoteId ? saved.title : undefined;
 }
 
 export async function getLocalSnapshots(): Promise<Record<string, LocalSnapshotRecord>> {
   const data = await chrome.storage.local.get(SNAPSHOTS_KEY);
   return (data[SNAPSHOTS_KEY] || {}) as Record<string, LocalSnapshotRecord>;
+}
+
+// Keep only the most recent MAX_LOCAL_SNAPSHOTS entries
+async function writeSnapshots(
+  snapshots: Record<string, LocalSnapshotRecord>,
+  receipt: Record<string, Record<string, string>>,
+  current?: string
+): Promise<void> {
+  const entries = Object.entries(snapshots);
+  const removable = entries.filter(([id, snap]) => id !== current && !snap.pendingSync)
+    .sort(([, a], [, b]) => (a.syncedAt || '').localeCompare(b.syncedAt || ''));
+  let trim = entries.length - MAX_LOCAL_SNAPSHOTS;
+  for (;;) {
+    // 只淘汰已经送达的旧缓存。整批写入失败时，浏览器仍持有原快照和待发队列。
+    for (const [id] of removable.splice(0, Math.max(trim, 0))) delete snapshots[id];
+    try {
+      await chrome.storage.local.set({ [SNAPSHOTS_KEY]: snapshots, ...receipt });
+      return;
+    } catch (error) {
+      if (!/quota/i.test(String(error)) || !removable.length) throw error;
+      trim = Math.max(1, trim * 2);
+    }
+  }
 }
 
 export async function upsertLocalSnapshot(
@@ -211,22 +271,28 @@ export async function upsertLocalSnapshot(
 
   const now = new Date().toISOString();
 
+  // 离线检索保留已见过的网页片段。合并结果仅写入快照，不能用于补送正文。
+  const saved = existing || migratedFrom;
   // Strip heavy base64 dataUrls in local search cache to stay lightweight
-  const compactMessages = payload.messages.map((m) => ({
+  const compact = payload.messages.map((m) => ({
     ...m,
     attachments: m.attachments?.map((a) => ({
       filename: a.filename,
       mimeType: a.mimeType,
       sourceUrl: a.sourceUrl,
+      // 纯图片没有链接时只保留短指纹，避免同名图片在离线搜索里串到另一问。
+      ...(!a.sourceUrl && a.dataUrl && (!m.content || m.content === '[图片附件]') ? { _imageKey: hashString(a.dataUrl) } : {}),
     })),
   }));
+  const compactMessages = saved?.messages?.length && (!payload.sourceKind || payload.sourceKind === 'web_dom')
+    ? mergeWebDomMessages(saved.messages, compact).messages : compact;
 
-  const attachmentCount = payload.messages.reduce(
+  const attachmentCount = compactMessages.reduce(
     (sum, m) => sum + (m.attachments?.length || 0),
     0
   );
   const firstText =
-    payload.messages.find((m) => m.content && m.content.trim().length > 0)?.content || '';
+    compactMessages.find((m) => m.content && m.content.trim().length > 0)?.content || '';
   const preview = firstText.replace(/\s+/g, ' ').trim().slice(0, 180);
 
   const starred =
@@ -264,14 +330,32 @@ export async function upsertLocalSnapshot(
 
   snapshots[key] = record;
 
-  // Keep only the most recent MAX_LOCAL_SNAPSHOTS entries
-  const entries = Object.entries(snapshots);
-  if (entries.length > MAX_LOCAL_SNAPSHOTS) {
-    entries.sort((a, b) => (b[1].updatedAt || '').localeCompare(a[1].updatedAt || ''));
-    const trimmed = Object.fromEntries(entries.slice(0, MAX_LOCAL_SNAPSHOTS));
-    await chrome.storage.local.set({ [SNAPSHOTS_KEY]: trimmed });
-  } else {
-    await chrome.storage.local.set({ [SNAPSHOTS_KEY]: snapshots });
+  const receipt: Record<string, Record<string, string>> = {};
+  if (!meta.pendingSync && payload.platform === 'gemini' && payload.title?.trim()) {
+    const titles = await geminiTitles();
+    if (payload.previousExternalId) titles.delete(makeConversationKey('gemini', payload.previousExternalId));
+    titles.delete(key);
+    titles.set(key, payload.title.trim());
+    if (titles.size > MAX_LOCAL_SNAPSHOTS) titles.delete(titles.keys().next().value!);
+    receipt[GEMINI_TITLES_KEY] = Object.fromEntries(titles);
+  }
+
+  try {
+    await writeSnapshots(snapshots, receipt, key);
+  } catch (cacheError) {
+    if (receipt[GEMINI_TITLES_KEY]) {
+      try {
+        await chrome.storage.local.set(receipt);
+      } catch (error) {
+        if (!/quota/i.test(String(error))) throw error;
+        // 剩余空间连标题都放不下时，释放本条已经送达的旧正文，再原子保存回执。
+        const prior = await getLocalSnapshots();
+        delete prior[key];
+        if (migratedFrom) delete prior[migratedFrom.id];
+        await writeSnapshots(prior, receipt);
+      }
+    }
+    throw cacheError;
   }
 
   return record;
@@ -334,7 +418,7 @@ export async function toggleLocalSnapshotStar(
   const nextStarred = !Boolean(snap.starred);
   const updated = await setLocalSnapshotStar(snap.id, nextStarred);
   if (!updated) return { ok: false };
-  await updatePendingSyncStar(snap.id, nextStarred);
+  await updatePendingSyncStar(snap.id, nextStarred, snap.remoteId);
   return { ok: true, starred: nextStarred, key: snap.id };
 }
 
@@ -352,18 +436,15 @@ export async function searchLocalSnapshots(query: {
   }
 
   const trimmedQ = (query.q || '').trim();
-  const terms = trimmedQ
-    ? trimmedQ
-        .toLowerCase()
-        .split(/\s+/)
-        .filter(Boolean)
-    : [];
+  const terms = useLiteralSearch(trimmedQ)
+    ? [trimmedQ.toLowerCase()]
+    : trimmedQ.toLowerCase().split(/\s+/).filter(Boolean);
 
   const matched: {
     snap: LocalSnapshotRecord;
     score: number;
     snippet: string;
-    matchedField: 'title' | 'content' | 'none';
+    matchedField: SearchResultItem['matchedField'];
   }[] = [];
 
   for (const snap of snapshots) {
@@ -391,11 +472,17 @@ export async function searchLocalSnapshots(query: {
       .join('\n');
     const bodyLower = fullBody.toLowerCase();
 
-    const allHit = terms.every((t) => titleLower.includes(t) || bodyLower.includes(t));
+    const names = snap.messages.flatMap((m) => (m.attachments || []).map((a) => a.filename || ''));
+    const nameText = names.join('\n').toLowerCase();
+    const tagText = (snap.tags || []).join('\n').toLowerCase();
+    const allHit = terms.every((t) =>
+      titleLower.includes(t) || bodyLower.includes(t) || nameText.includes(t) || tagText.includes(t)
+    );
     if (!allHit) continue;
 
     let score = 0;
     let titleHit = false;
+    let bodyHit = false;
     for (const t of terms) {
       if (titleLower.includes(t)) {
         score += 5;
@@ -403,14 +490,19 @@ export async function searchLocalSnapshots(query: {
       }
       if (bodyLower.includes(t)) {
         score += 2;
+        bodyHit = true;
       }
+      if (nameText.includes(t)) score += 4;
+      if (tagText.includes(t)) score += 5;
     }
 
+    const file = names.find((name) => terms.some((t) => name.toLowerCase().includes(t)));
+    const source = bodyHit ? fullBody : file || (titleHit ? snap.title : snap.preview);
     matched.push({
       snap,
       score,
-      snippet: buildSnippetAroundQuery(fullBody || snap.preview, trimmedQ),
-      matchedField: titleHit ? 'title' : 'content',
+      snippet: buildSnippetAroundQuery(source, trimmedQ),
+      matchedField: bodyHit ? 'content' : file ? 'attachment' : titleHit ? 'title' : 'none',
     });
   }
 

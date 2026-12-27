@@ -135,10 +135,10 @@ class MemoDockContentSync {
 
     // Check if explicit/current conversation ID changed on SPA route switch
     const nextConvId = this.safeGetConversationId();
-    if (nextConvId !== this.lastConvId) {
+    if (adapterChanged || nextConvId !== this.lastConvId) {
       this.lastConvId = nextConvId;
       this.lastContentHash = '';
-      if (this.adapter.platform === 'gemini') this.lastTitle = '';
+      this.lastTitle = '';
       this.lastSyncState = this.isCurrentPlatformPaused() ? 'paused' : 'idle';
       this.lastMessageCount = 0;
       this.lastSyncedAt = undefined;
@@ -354,17 +354,18 @@ class MemoDockContentSync {
     firstUserFingerprint: string;
   } | null> {
     if (!this.adapter) return null;
-    const geminiPath = this.adapter.platform === 'gemini' ? window.location.pathname : '';
-    const messages = await this.adapter.extractMessages(document);
+    const adapter = this.adapter;
+    const href = window.location.href;
+    const urlObj = new URL(href);
+    const explicitId = adapter.getExplicitConversationId(urlObj, document);
+    const messages = await adapter.extractMessages(document);
     // 提取附件期间可能已经切换会话，避免把上一页的正文和新标题一起保存。
-    if (geminiPath && window.location.pathname !== geminiPath) {
-      if (this.isAutoSyncActive()) this.scheduleSync(DEBOUNCE_QUIET_MS);
+    if (this.adapter !== adapter || window.location.href !== href || this.safeGetExplicitConversationId() !== explicitId) {
+      if (this.adapter && this.isAutoSyncActive()) this.scheduleSync(DEBOUNCE_QUIET_MS);
       return null;
     }
     if (!messages || messages.length === 0) return null;
 
-    const urlObj = new URL(window.location.href);
-    const explicitId = this.adapter.getExplicitConversationId(urlObj, document);
     const hasExplicitId = Boolean(explicitId);
     const firstUserFingerprint = computeFirstUserFingerprint(messages);
 
@@ -412,10 +413,14 @@ class MemoDockContentSync {
       title: payload.title,
       model: payload.model || '',
       messages: payload.messages.map((m: MessageInput) => ({
+        i: m.externalId || '',
         r: m.role,
         c: m.content,
         t: m.thinking || '',
-        a: m.attachments?.map((att) => att.sourceUrl || att.filename || '').join('|') || '',
+        // 原件可能晚于链接和文件名加载，摘要参与判断，避免把整段图片内容再拼进快照。
+        a: m.attachments?.map((att) => [
+          att.sourceUrl, att.filename, att.mimeType, att.dataUrl && hashString(att.dataUrl),
+        ]),
       })),
     };
     return hashString(JSON.stringify(compact));
@@ -508,8 +513,17 @@ class MemoDockContentSync {
         payload,
       } as BackgroundRequest)) as SyncResponse | undefined;
 
-      if (payload.platform === 'gemini' && this.lastConvId !== payload.externalId) {
-        if (this.isAutoSyncActive()) this.scheduleSync(DEBOUNCE_QUIET_MS);
+      // 临时编号的成功记录仍用于正式编号迁移，但旧请求的结果不能改写新会话的状态。
+      if (resp?.ok && !hasExplicitId && this.adapter?.platform === payload.platform) {
+        this.lastFallbackSync = {
+          platform: payload.platform,
+          externalId: payload.externalId,
+          firstUserFingerprint,
+          syncedAtMs: Date.now(),
+        };
+      }
+      if (this.adapter?.platform !== payload.platform || this.lastConvId !== payload.externalId || window.location.href !== payload.url) {
+        if (this.adapter && this.isAutoSyncActive()) this.scheduleSync(DEBOUNCE_QUIET_MS);
         return;
       }
 
@@ -519,37 +533,25 @@ class MemoDockContentSync {
         this.lastPendingCount = resp.pendingCount || 0;
         this.lastSyncState = resp.status === 'synced' ? 'synced' : 'cached';
 
-        if (!hasExplicitId) {
-          this.lastFallbackSync = {
-            platform: payload.platform,
-            externalId: payload.externalId,
-            firstUserFingerprint,
-            syncedAtMs: Date.now(),
-          };
-        } else if (
+        if (hasExplicitId && (
           payload.previousExternalId ||
           (this.lastFallbackSync && this.lastFallbackSync.firstUserFingerprint !== firstUserFingerprint)
-        ) {
+        )) {
           this.lastFallbackSync = null;
         }
 
-        this.refreshPillStatus(
-          resp.authRequired ? ui('pairAndCache') : undefined
-        );
+        this.refreshPillStatus(resp.cacheWarning || (resp.authRequired ? ui('pairAndCache') : undefined));
         if (manual) {
-          this.pill?.showToast(
-            resp.status === 'synced'
-              ? ui('syncedCount', payload.messages.length)
-              : resp.authRequired
-                ? ui('pairCacheHelp')
-                : ui('desktopOffline')
-          );
+          const notice = resp.status === 'synced'
+            ? ui('syncedCount', payload.messages.length)
+            : resp.authRequired ? ui('pairCacheHelp') : ui('desktopOffline');
+          this.pill?.showToast(resp.cacheWarning || notice);
         }
       } else {
         this.lastSyncState = 'error';
         this.refreshPillStatus(resp?.error || ui('syncFailed'));
         if (manual) {
-          this.pill?.showToast(ui('syncTryAgain'));
+          this.pill?.showToast(resp?.status === 'error' && resp.error ? resp.error : ui('syncTryAgain'));
         }
       }
     } catch {
@@ -649,19 +651,29 @@ class MemoDockContentSync {
   }
 
   private async insertContinuePrompt(): Promise<boolean> {
+    const adapter = this.adapter;
+    if (!adapter) return false;
+    const href = window.location.href;
+    const id = this.safeGetConversationId();
+    const samePage = () => this.adapter === adapter && window.location.href === href && this.safeGetConversationId() === id;
+    const emptyChat = () => !this.safeGetExplicitConversationId() && !this.lastMessageCount && !adapter.isStreaming(document);
     const extracted = await this.extractPayload();
+    if (!samePage()) return false;
     let prompt = '';
     let sourceLabel = ui('currentChat');
 
     if (extracted) {
       prompt = buildContinuationPromptFromConversation(extracted.payload);
-    } else {
+    } else if (emptyChat()) {
       // On an empty new-chat page, automatically pull the latest MemoDock conversation for 1-click continuation!
       try {
         const latest = (await chrome.runtime.sendMessage({
           type: 'GET_LATEST_CONTINUATION_PROMPT',
         } as BackgroundRequest)) as { ok?: boolean; prompt?: string; title?: string } | undefined;
         if (latest?.ok && latest.prompt) {
+          // 等待本机返回时，网页可能已切到另一段对话，或在原地址加载出了消息。
+          if (!samePage() || !emptyChat() || await this.extractPayload()) return false;
+          if (!samePage()) return false;
           prompt = latest.prompt;
           sourceLabel = latest.title ? `「${latest.title.slice(0, 16)}」` : ui('recentChat');
         }
@@ -675,7 +687,7 @@ class MemoDockContentSync {
       return false;
     }
 
-    const res = insertTextIntoAiComposer(prompt, this.adapter);
+    const res = insertTextIntoAiComposer(prompt, adapter);
     if (res.ok && res.inserted) {
       this.pill?.showToast(ui('insertedFrom', sourceLabel));
       return true;

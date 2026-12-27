@@ -12,6 +12,7 @@ export async function buildBackend(outdir) {
       'relay-worker': './relay-worker.ts',
       'recall-worker': '../../packages/core/src/recall-worker.ts',
       'dsh-reader': '../../packages/core/src/dsh-reader.ts',
+      'sqlite-reader': '../../packages/core/src/collectors.ts',
     },
     alias: { '@memodock/core': '../../packages/core/src/index.ts' },
     platform: 'node',

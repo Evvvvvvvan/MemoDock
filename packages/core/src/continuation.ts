@@ -3,6 +3,20 @@ import { PLATFORM_META, type MessageInput, type UpsertConversationInput } from '
 type Turn = Pick<MessageInput, 'role' | 'content'>;
 type Conversation = Pick<UpsertConversationInput, 'platform' | 'title' | 'url' | 'model' | 'updatedAt' | 'messages'>;
 
+export function redactSecrets(text: string) {
+  let secrets = 0;
+  function hideSecret() {
+    secrets++;
+    return '〔已遮盖〕';
+  }
+  const value = text
+    .replace(/-----BEGIN [^\r\n-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^\r\n-]*PRIVATE KEY-----|$)/g, hideSecret)
+    .replace(/(?:\b(?:bearer\s+|(?:[a-z0-9_-]*[_-])?(?:api[_-]?key|access[_-]?token|token|authorization|password|secret)["']?\s*[:=]\s*["']?(?:bearer\s+|basic\s+)?)|(?:密钥|令牌|密码|口令)\s*[:：=]\s*)[^\s"'，,;；}]+/gi, hideSecret)
+    .replace(/\b(?:sk-|ghp_|github_pat_|xox[baprs]-|AKIA)[\w-]{12,}/g, hideSecret)
+    .replace(/([a-z][\w+.-]*:\/\/)[^/\s@]+:[^/\s@]+@/gi, (_, prefix) => prefix + hideSecret() + '@');
+  return { value, secrets };
+}
+
 export function clipTurn(text: string, limit: number): string {
   if (text.length <= limit) return text;
   const marker = '\n…（中间已截断）…\n';
@@ -33,7 +47,9 @@ export function formatContinuation(
     start--;
   }
   if (start === selected.length && start > 0 && budget > overhead) start--;
-  const turns = selected.slice(start);
+  // 先遮盖完整字段再分配截断预算，避免截去凭据前缀后留下末尾片段。
+  const protect = (text: string) => redactSecrets(text).value;
+  const turns = selected.slice(start).map((m) => ({ role: m.role, content: protect(m.content) }));
 
   // 短消息原样保留，剩余字符平分给长消息。页眉和用户填写的目标不占摘录预算。
   let available = budget - turns.length * overhead;
@@ -55,14 +71,14 @@ export function formatContinuation(
     start ? `${start}条较早消息因长度限制省略` : '',
     truncated ? `${truncated}条已截断` : '',
   ].filter(Boolean).join('，');
-  const goal = options.userGoal?.trim();
+  const goal = protect(options.userGoal?.trim() || '');
   const header = [
     '下面是我此前在另一个AI平台上的历史对话上下文（由MemoDock记忆坞整理）。请先完整理解背景、已确认结论与约束，再接着继续协助我：',
-    `- **来源平台**：${meta.name}${conv.model ? ` (${conv.model})` : ''}`,
-    `- **对话标题**：${conv.title || '未命名对话'}`,
-    `- **更新时间**：${conv.updatedAt || new Date().toISOString()}`,
-    options.workspaceCwd ? `- **工作目录**：\`${options.workspaceCwd}\`` : '',
-    conv.url ? `- **原始链接**：${conv.url}` : '',
+    `- **来源平台**：${meta.name}${conv.model ? ` (${protect(conv.model)})` : ''}`,
+    `- **对话标题**：${protect(conv.title || '未命名对话')}`,
+    `- **更新时间**：${protect(conv.updatedAt || new Date().toISOString())}`,
+    options.workspaceCwd ? `- **工作目录**：\`${protect(options.workspaceCwd)}\`` : '',
+    conv.url ? `- **原始链接**：${protect(conv.url)}` : '',
     `- **历史轮次**：共${conv.messages.length}条消息（以下附${range}）`,
   ].filter(Boolean).join('\n');
   const footer = goal

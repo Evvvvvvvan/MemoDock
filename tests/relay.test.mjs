@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
 import path from 'node:path';
-import { MemoDockStore } from '@memodock/core';
+import { exportConversationsZip, importBufferIntoStore, MemoDockStore } from '@memodock/core';
 import { runRelay, proposeProjectMemory, readProjectMemory } from '../packages/core/dist/relay.js';
 import { rankMemory } from '../packages/core/dist/memory-search.js';
 import { composeRelay, privacyDefault, recentContext, scrub } from '../packages/core/dist/relay-format.js';
@@ -31,6 +31,180 @@ function setup(t) {
   }).id;
   return { store, project, other, write, load, memory, propose };
 }
+
+test('Gemini活动重排保留已确认的决定，同一时间同前缀的不同提问不互相覆盖', (t) => {
+  const { store, load, memory } = setup(t);
+  const time = '2026-08-15T04:34:27.000Z';
+  const prefix = 'a'.repeat(23);
+  const west = prefix + '📁west';
+  const east = prefix + '📁east';
+  const entry = (prompt, text) => ({ header: 'Gemini Apps', title: 'Prompted ' + prompt, time, safeHtmlItem: [{ html: text }] });
+  const { id } = store.upsertConversation({
+    externalId: 'gemini-takeout-' + time + '-' + prefix, platform: 'gemini', title: 'west',
+    messages: [
+      { externalId: 'u-7', role: 'user', content: west, createdAt: time },
+      { externalId: 'a-7', role: 'assistant', content: 'west answer', createdAt: time },
+    ],
+  });
+  const read = rows => importBufferIntoStore(store, Buffer.from(JSON.stringify(rows)), 'activity.json');
+  load({ type: 'attach', conversationId: id });
+  for (const ref of load().entries) load({ type: 'mark', ref, kind: 'decision', summary: ref.content });
+  const rows = [entry(east, 'east answer'), entry(west, 'west answer')];
+  assert.equal(read(rows).imported, 1);
+  assert.equal(read(rows.reverse()).updated, 2);
+  assert.equal(memory().length, 2);
+  assert.equal(store.getConversation(id).messages[0].content, west);
+  assert.equal(read([entry(west, 'changed answer')]).updated, 1);
+  assert.equal(memory().length, 1);
+  assert.equal(read([entry('', 'only alpha'), entry('', 'only beta')]).imported, 2);
+  assert.equal(store.getStats().totalConversations, 4);
+});
+
+test('网页控件重新编号或切换成真实消息编号时，历史、原件和标记跟随同一条原话', (t) => {
+  const { store, load, memory, project } = setup(t);
+  const window = (start, end, stable) => Array.from({ length: end - start }, (_, j) => ({
+    role: (start + j) % 2 ? 'assistant' : 'user', content: '原文' + (start + j),
+    externalId: stable ? 'id-' + (start + j) : 'conversation-turn-' + j,
+  }));
+  const save = messages => store.getConversation(store.upsertConversation({
+    platform: 'chatgpt', sourceKind: 'web_dom', externalId: 'web', workspaceCwd: project, title: '网页', messages,
+  }).id);
+  const messages = window(0, 8, false);
+  for (const i of [0, 4]) messages[i].attachments = [{ filename: i + '.txt', dataUrl: 'data:text/plain;base64,YWJj' }];
+  const saved = save(messages);
+  const ref = load().entries.find(e => e.seq === 4);
+  load({ type: 'mark', ref, kind: 'decision', summary: '原件' });
+  for (const stable of [false, true, false]) {
+    const updated = save(window(4, 10, stable));
+    assert.equal(updated.messages.length, 10);
+    assert.equal(updated.attachmentCount, 2);
+    assert.equal(updated.messages[4].id, saved.messages[4].id);
+    assert.equal(fs.readFileSync(updated.messages[4].attachments[0].localPath, 'utf8'), 'abc');
+    assert.equal(memory().length, 1);
+  }
+  assert.equal(store.getConversation(saved.id).messages[4].externalId, 'id-4');
+});
+
+test('不同问题的相同回复不能复用旧原件、思考和已确认标记', (t) => {
+  const { store, load, memory, project } = setup(t);
+  const template = '我没有找到足够的信息，请补充具体情况后再试一次。';
+  for (const [i, externalId] of ['response-assistant', 'conversation-turn-1', undefined, '1', undefined, undefined].entries()) {
+    const sync = (question, first) => store.getConversation(store.upsertConversation({
+      platform: 'chatgpt', sourceKind: 'web_dom', externalId: 'pair-' + i, workspaceCwd: project, title: '对照',
+      messages: [i < 4 ? { role: 'user', content: question } : {
+        role: 'user', content: '[图片附件]', attachments: [{
+          filename: 'image.png', ...(i === 4 ? { sourceUrl: 'https://example.invalid/' + question } : { dataUrl: 'data:image/png,' + question }),
+        }],
+      }, {
+        role: 'assistant', content: i < 2 ? 'OK' : template,
+        externalId: i === 3 && !first ? '3' : externalId,
+        ...(first && i !== 3 ? { attachments: [{ filename: 'A.txt' }] } : {}),
+        ...(first && i === 0 ? { thinking: '仅限A' } : {}),
+      }],
+    }).id);
+    const old = sync('A', true);
+    const ref = load().entries.find(e => e.conversationId === old.id && e.seq === 1);
+    load({ type: 'mark', ref, kind: 'decision', summary: '适用A' });
+    assert.equal(memory().length, 1);
+    if (i >= 4) {
+      assert.equal(sync('A', false).messages[1].attachments.length, 1);
+      assert.equal(memory().length, 1);
+    }
+    for (const question of ['B', 'C']) {
+      const updated = sync(question, false);
+      if (i >= 4) assert.equal(updated.messages[0].attachments.length, 1);
+      const answer = updated.messages[1];
+      assert.equal(answer.attachments.length, 0);
+      assert.equal(answer.thinking, '');
+      assert.notEqual(answer.id, old.messages[1].id);
+      assert.equal(memory().length, 0);
+    }
+  }
+});
+
+test('网页局部加载时已确认的原话仍可检索', (t) => {
+  const { store, load, memory } = setup(t);
+  const messages = ['问题一', '回答一', '问题二', '回答二'].map((content, i) => ({
+    role: i % 2 ? 'assistant' : 'user', content,
+  }));
+  const sync = visible => store.upsertConversation({
+    platform: 'gemini', externalId: 'thread', sourceKind: 'web_dom', title: '会话', messages: visible,
+  });
+  load({ type: 'attach', conversationId: sync(messages).id });
+  const refs = load().entries;
+  for (const ref of refs) load({ type: 'mark', ref, kind: 'decision', summary: ref.content });
+  for (const visible of [messages.slice(2), messages.slice(0, 2), messages]) {
+    sync(visible);
+    assert.equal(load().invalid, 0);
+    assert.equal(memory().length, 4);
+  }
+});
+
+test('网页局部加载时向前补齐两次，标记、进度和待审核记忆仍指向原话', (t) => {
+  const { store, load, memory, propose } = setup(t);
+  const turns = ['问题一', '回答一', '问题二', '回答二', '原决定', '新决定', '补充', '依据'].map((content, i) => ({
+    role: i % 2 ? 'assistant' : 'user', content,
+  }));
+  const sync = messages => store.upsertConversation({
+    platform: 'gemini', sourceKind: 'web_dom', externalId: 'scroll-up', title: '项目讨论', messages,
+  });
+  const original = turns.slice(4);
+  original[2] = { ...original[2], thinking: '补充的依据', attachments: [{ filename: 'proof.txt' }] };
+  const id = sync(original).id;
+  const board = load({ type: 'attach', conversationId: id });
+  const [first, next, pending] = [...board.entries].sort((a, b) => a.seq - b.seq);
+  for (const ref of [first, next]) load({ type: 'mark', ref, kind: 'decision', summary: ref.content });
+  load({ type: 'retire', ref: first, replacement: next });
+  load({ type: 'save', refs: [next], goal: '保留进度' });
+  const candidate = propose(pending, '待核实');
+  const numbered = turns.map((m, i) => ({ ...m, externalId: 'turn-' + i }));
+  for (const visible of [numbered.slice(2, 6), turns.slice(0, 4), numbered, turns]) {
+    sync(visible);
+    const current = load();
+    assert.equal(current.invalid, 0);
+    assert.equal(current.saved.length, 1);
+    assert.equal(current.entries.some((e) => e.fresh), false);
+    assert.deepEqual(memory().map((m) => m.summary), ['新决定']);
+    assert.equal(propose(current.entries.find((e) => e.content === '补充'), '待核实'), candidate);
+  }
+  assert.deepEqual(store.getConversation(id).messages.map((m) => m.externalId), numbered.map((m) => m.externalId));
+  load({ type: 'review', ids: [candidate], approve: true });
+  assert.deepEqual(memory().map((m) => m.seq).sort(), [5, 6]);
+  sync(turns.map((m, i) => i === 5 ? { ...m, content: '真正改写的决定' } : m));
+  assert.deepEqual(memory().map((m) => m.seq), [6]);
+  const tail = store.getConversation(id).messages[6];
+  assert.equal(tail.id, pending.id);
+  assert.equal(tail.thinking, original[2].thinking);
+  assert.equal(tail.attachments[0].filename, 'proof.txt');
+});
+
+test('恢复快照再导入完整ZIP时保留已确认决定，实际改写的原话仍会失效', (t) => {
+  const { store, project, load, memory } = setup(t);
+  const { id } = store.upsertConversation({
+    platform: 'codex', externalId: 'sample', workspaceCwd: project, title: '报表',
+    messages: [{ role: 'user', content: '按地区展示' }],
+  });
+  const [ref] = load().entries;
+  load({ type: 'mark', ref, kind: 'decision', summary: '按地区展示' });
+  load({ type: 'save', refs: [ref], goal: '完成报表' });
+  const backup = store.createSnapshotBackup();
+  const zip = Buffer.from(exportConversationsZip(store.getAllConversations()));
+  store.restoreBackup(path.basename(backup.path));
+  for (let i = 0; i < 2; i++) {
+    assert.equal(importBufferIntoStore(store, zip, 'data.zip').updated, 1);
+    const board = load();
+    assert.equal(board.invalid, 0);
+    assert.equal(board.saved[0].stamp, ref.stamp);
+    assert.equal(board.entries[0].stamp, ref.stamp);
+    assert.deepEqual(memory().map(m => m.summary), ['按地区展示']);
+  }
+  const chat = store.getConversation(id);
+  chat.messages[0].content = '按来源展示';
+  const edited = Buffer.from(exportConversationsZip([chat]));
+  assert.equal(importBufferIntoStore(store, edited, 'edit.zip').updated, 1);
+  assert.equal(memory().length, 0);
+  assert.equal(load().invalid, 1);
+});
 
 test('关联目录按同一项目检索和审核，移出后标记仍属于原目录', (t) => {
   const { store, project, other, write, load, memory, propose } = setup(t);

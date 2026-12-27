@@ -1241,11 +1241,13 @@ export function createMemoDockServer(
             ? Math.min(Math.max(Number(maxMessagesParam) || 12, 2), 100)
             : undefined;
           const seqsParam = urlObj.searchParams.get('seqs');
-          const selectedSeqs = seqsParam
+          const selectedSeqs = seqsParam !== null
             ? seqsParam
                 .split(',')
-                .map((s) => Number(s.trim()))
-                .filter((n) => Number.isInteger(n) && n >= 0)
+                .map((s) => s.trim())
+                .filter((s) => /^\+?\d+$/.test(s))
+                .map(Number)
+                .filter(Number.isSafeInteger)
             : undefined;
           const prompt = buildContinuationPrompt(conv, { userGoal, maxMessages, selectedSeqs });
           sendJson(res, 200, { prompt });

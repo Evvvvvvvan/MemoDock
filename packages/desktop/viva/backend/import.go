@@ -35,6 +35,7 @@ func importPrefix(text string, units int) string {
 type importAssets struct {
 	ctx     context.Context
 	dir     string
+	staged  []string
 	entries []*zip.File
 	exact   map[string]*zip.File
 	names   map[string]*zip.File
@@ -212,6 +213,24 @@ func importMime(data []byte, name, fallback string) string {
 	return pickText(fallback, "application/octet-stream")
 }
 
+// 原件先留在数据目录，等到会话写事务内再放入附件目录，避免被并发清理当成孤立文件。
+type stagedAttachment struct {
+	temp, dest, digest string
+	size               int
+	verified           bool
+}
+
+func (assets *importAssets) discardStaged() error {
+	var err error
+	for _, path := range assets.staged {
+		if e := os.Remove(path); e != nil && !os.IsNotExist(e) {
+			err = errors.Join(err, e)
+		}
+	}
+	assets.staged = nil
+	return err
+}
+
 func (assets *importAssets) importAsset(file *zip.File, name, mime, fallback, hashExpected string) (M, error) {
 	// 仅解压实际被消息引用的附件，永远不把 ZIP 内给出的路径作为本机路径打开。
 	const limit = 200 << 20
@@ -232,11 +251,11 @@ func (assets *importAssets) importAsset(file *zip.File, name, mime, fallback, ha
 		mime = importMime(header, name, fallback)
 	}
 	// 边解压边核对摘要，避免同一条消息的多个附件及其Base64副本同时驻留内存。
-	tmp, err := os.CreateTemp(filepath.Join(assets.dir, "attachments"), ".memodock-*")
+	tmp, err := os.CreateTemp(assets.dir, ".memodock-import-*")
 	if err != nil {
 		return nil, err
 	}
-	defer os.Remove(tmp.Name())
+	assets.staged = append(assets.staged, tmp.Name())
 	sum := sha256.New()
 	n, err := io.Copy(zipContextWriter{assets.ctx, io.MultiWriter(tmp, sum)}, io.LimitReader(reader, limit+1))
 	if err = errors.Join(err, tmp.Close()); err != nil {
@@ -246,25 +265,32 @@ func (assets *importAssets) importAsset(file *zip.File, name, mime, fallback, ha
 		return nil, errors.New("单个附件超过 200 MiB")
 	}
 	digest := hex.EncodeToString(sum.Sum(nil))
-	if zipDigest.MatchString(hashExpected) && !strings.EqualFold(digest, hashExpected) {
-		return nil, errors.New("附件内容与归档摘要不一致")
+	verified := zipDigest.MatchString(hashExpected)
+	if verified && !strings.EqualFold(digest, hashExpected) {
+		return nil, fmt.Errorf("附件内容与归档摘要不一致：%s", name)
 	}
 	name, dest := attachmentTarget(assets.dir, name, mime, digest)
-	if !storeFileExists(dest) {
-		if err := os.Rename(tmp.Name(), dest); err != nil {
-			return nil, err
-		}
-	}
-	return M{"filename": name, "mimeType": mime, "saved": savedAttachment{M{
-		"localPath": dest, "sha256": digest, "sizeBytes": n, "mimeType": mime,
-	}}}, nil
+	return M{"filename": name, "mimeType": mime, "staged": stagedAttachment{tmp.Name(), dest, digest, int(n), verified}}, nil
 }
 
 func importDataURL(name, mime string, data []byte) M {
 	return M{"filename": name, "mimeType": mime, "dataUrl": "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)}
 }
 
-func (assets *importAssets) backup(c M, i int) (M, error) {
+// 没有来源编号时按原始记录去重。jsonText会按键排序，分片顺序和跳过的记录不能改变归属。
+func importIdentity(kind, base string, c M, values ...any) (string, string) {
+	for _, value := range values {
+		if id := strings.TrimSpace(collectID(value)); id != "" {
+			if base == "" {
+				return id, ""
+			}
+			return id, base + id
+		}
+	}
+	return kind + "-" + StableID(kind, jsonText(c)), ""
+}
+
+func (assets *importAssets) backup(c M) (M, error) {
 	var messages []M
 	for j, m := range maps(c["messages"]) {
 		var files []M
@@ -282,6 +308,9 @@ func (assets *importAssets) backup(c M, i int) (M, error) {
 				}
 			} else if assets != nil && str(a["zipPath"]) != "" {
 				return nil, fmt.Errorf("归档缺少附件 %s", name)
+			} else if str(a["zipPath"]) != "" || str(a["localPath"]) != "" {
+				// JSON里的路径只能说明导出时有原件，不能在导入端按该路径读取。
+				file["backupDigest"] = strings.ToLower(str(a["sha256"]))
 			}
 			if src := str(a["sourceUrl"]); src != "" {
 				file["sourceUrl"] = src
@@ -292,7 +321,7 @@ func (assets *importAssets) backup(c M, i int) (M, error) {
 		if role != "assistant" && role != "system" {
 			role = "user"
 		}
-		if str(m["content"]) == "" && len(files) == 0 {
+		if strings.TrimSpace(str(m["content"])) == "" && len(files) == 0 {
 			continue
 		}
 		item := collectMessage(collectID(m["externalId"], j), role, str(m["content"]), str(m["thinking"]), str(m["createdAt"]))
@@ -301,10 +330,20 @@ func (assets *importAssets) backup(c M, i int) (M, error) {
 		}
 		messages = append(messages, item)
 	}
-	return M{"externalId": collectID(c["externalId"], c["id"], fmt.Sprintf("backup-%d", i)),
+	if len(messages) == 0 {
+		return nil, errors.New("对话没有有效正文或附件，已跳过。")
+	}
+	id, _ := importIdentity("backup", "", c, c["externalId"], c["id"])
+	input := M{"externalId": id,
 		"platform": pickText(c["platform"], "custom"), "title": pickText(c["title"], "导入对话"), "url": str(c["url"]), "model": str(c["model"]),
-		"workspaceCwd": str(c["workspaceCwd"]), "tags": texts(c["tags"]), "starred": truth(c["starred"]),
-		"createdAt": str(c["createdAt"]), "updatedAt": str(c["updatedAt"]), "messages": messages}, nil
+		"workspaceCwd": str(c["workspaceCwd"]), "createdAt": str(c["createdAt"]), "updatedAt": str(c["updatedAt"]), "messages": messages}
+	if _, ok := c["tags"].([]any); ok {
+		input["tags"] = texts(c["tags"])
+	}
+	if starred, ok := c["starred"].(bool); ok {
+		input["starred"] = starred
+	}
+	return input, nil
 }
 
 // 元数据与消息分开解码，保留每个 mapping 的原始节点顺序，并限制同时驻留的对话数量。
@@ -414,6 +453,172 @@ func importDetect(c M, detected string) string {
 	return detected
 }
 
+// 旧导出缺少来源编号时，序号只用于缩小候选，不能单独证明是同一条记录。
+func legacyImportPrefix(format string, row, input M) string {
+	switch format {
+	case "memodock":
+		if collectID(row["externalId"], row["id"]) == "" {
+			return "backup"
+		}
+	case "generic":
+		if collectID(row["id"], row["chat_session_id"]) == "" {
+			return "deepseek"
+		}
+	case "gemini":
+		if str(input["createdAt"]) == "" {
+			return "gemini-takeout"
+		}
+	case "chatgpt", "claude", "deepseek":
+		if str(input["url"]) == "" {
+			return format
+		}
+	}
+	return ""
+}
+
+func sameLegacyImport(old, input M, prefix string) bool {
+	prev, messages := maps(old["messages"]), maps(input["messages"])
+	if prefix == "backup" && (str(input["url"]) != str(old["url"]) || str(input["model"]) != str(old["model"])) {
+		return false
+	}
+	if len(prev) != len(messages) || str(input["createdAt"]) != "" && input["createdAt"] != old["createdAt"] ||
+		str(input["workspaceCwd"]) != "" && input["workspaceCwd"] != old["workspaceCwd"] {
+		return false
+	}
+	for i, msg := range messages {
+		saved := prev[i]
+		if saved["role"] != msg["role"] || saved["content"] != msg["content"] || str(saved["thinking"]) != str(msg["thinking"]) ||
+			str(msg["createdAt"]) != "" && msg["createdAt"] != saved["createdAt"] ||
+			prefix != "gemini-takeout" && str(msg["externalId"]) != "" && msg["externalId"] != saved["externalId"] {
+			return false
+		}
+		if prefix == "gemini-takeout" {
+			index, _, _ := strings.Cut(strings.TrimPrefix(str(old["externalId"]), prefix+"-"), "-")
+			if str(saved["externalId"]) != str(msg["role"])[:1]+"-"+index {
+				return false
+			}
+		}
+		files, originals := maps(msg["attachments"]), maps(saved["attachments"])
+		if len(files) != len(originals) {
+			return false
+		}
+		for j, file := range files {
+			digest := str(file["backupDigest"])
+			if staged, ok := file["staged"].(stagedAttachment); ok {
+				digest = staged.digest
+			} else if raw := str(file["dataUrl"]); raw != "" {
+				var err error
+				_, _, digest, err = storeDataURL(raw)
+				if err != nil {
+					return false
+				}
+			}
+			if digest == "" || digest != originals[j]["sha256"] || file["filename"] != originals[j]["filename"] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func legacyBodyKey(messages []M) string {
+	sum := sha256.New()
+	for _, msg := range messages {
+		io.WriteString(sum, str(msg["role"]))
+		io.WriteString(sum, str(msg["content"]))
+		io.WriteString(sum, str(msg["thinking"]))
+	}
+	return hex.EncodeToString(sum.Sum(nil))
+}
+
+type legacyImports struct {
+	groups  map[string]map[string][]string
+	claimed map[string]string
+}
+
+func (index *legacyImports) matches(s *Store, prefix string, input M) (bool, error) {
+	platform, external := str(input["platform"]), str(input["externalId"])
+	group := platform + ":" + prefix
+	ids := index.groups[group]
+	if ids == nil {
+		rows, err := s.Query(`SELECT id,external_id,message_count,substr(preview,1,32) AS start
+			FROM conversations WHERE platform=? AND source_path='' AND external_id GLOB ?`, platform, prefix+"-[0-9]*")
+		if err != nil {
+			return false, err
+		}
+		ids = map[string][]string{}
+		for _, row := range rows {
+			tail := strings.TrimPrefix(str(row["external_id"]), prefix+"-")
+			if prefix == "gemini-takeout" {
+				tail, _, _ = strings.Cut(tail, "-")
+			}
+			if _, err := strconv.Atoi(tail); err != nil {
+				continue
+			}
+			key := strconv.Itoa(integer(row["message_count"])) + ":" + str(row["start"])
+			ids[key] = append(ids[key], str(row["id"]))
+		}
+		index.groups[group] = ids
+	}
+	if len(ids) == 0 {
+		return false, nil
+	}
+	msgs := maps(input["messages"])
+	preview := []rune(storeNorm(str(msgs[0]["content"])))
+	key := strconv.Itoa(len(msgs)) + ":" + string(preview[:min(32, len(preview))])
+	candidates, exists := ids[key]
+	if !exists {
+		return false, nil
+	}
+	if row, err := s.One("SELECT 1 FROM conversations WHERE id=?", StableID(platform, external)); err != nil || row != nil {
+		return false, err
+	}
+	// 同一预览对应多条旧记录时，按正文分组一次，避免每次导入都读取整组详情。
+	if len(candidates) != 1 {
+		for _, id := range candidates {
+			old, err := s.Conversation(id)
+			if err != nil {
+				return false, err
+			}
+			if old != nil {
+				bucket := key + "\n" + legacyBodyKey(maps(old["messages"]))
+				ids[bucket] = append(ids[bucket], id)
+			}
+		}
+		ids[key] = nil
+		candidates = ids[key+"\n"+legacyBodyKey(msgs)]
+	}
+	var match M
+	for _, id := range candidates {
+		old, err := s.Conversation(id)
+		if err != nil {
+			return false, err
+		}
+		if old == nil || !sameLegacyImport(old, input, prefix) {
+			continue
+		}
+		if match != nil {
+			return false, nil
+		}
+		match = old
+	}
+	id := str(match["id"])
+	if match == nil || index.claimed[id] != "" && index.claimed[id] != external {
+		return false, nil
+	}
+	index.claimed[id] = external
+	// 磁盘上有同名文件也可能已损坏。沿用原会话编号和本机编辑，由入库流程校验并恢复原件。
+	if integer(match["attachmentCount"]) > 0 {
+		for _, key := range []string{"externalId", "title", "updatedAt", "workspaceCwd", "url", "model"} {
+			input[key] = match[key]
+		}
+		delete(input, "starred")
+		delete(input, "tags")
+		return false, nil
+	}
+	return true, nil
+}
+
 func (s *Store) Import(name, format string, data []byte) (M, error) {
 	zipped := strings.HasSuffix(strings.ToLower(name), ".zip") || bytes.HasPrefix(data, []byte("PK\x03\x04"))
 	return s.importReader(context.Background(), format, bytes.NewReader(data), int64(len(data)), zipped)
@@ -508,9 +713,12 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 		format = detected
 	}
 	summary["detectedFormat"] = format
-	count := 0
+	legacy := legacyImports{groups: map[string]map[string][]string{}, claimed: map[string]string{}}
 	problems := []string{}
-	_, err = walk(func(i int, raw json.RawMessage) error {
+	_, err = walk(func(i int, raw json.RawMessage) (entryErr error) {
+		if assets != nil {
+			defer func() { entryErr = errors.Join(entryErr, assets.discardStaged()) }()
+		}
 		var c M
 		if json.Unmarshal(raw, &c) != nil || c == nil {
 			return nil
@@ -519,21 +727,31 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 		var parseErr error
 		switch format {
 		case "memodock":
-			input, parseErr = assets.backup(c, count)
+			input, parseErr = assets.backup(c)
 		case "claude":
-			input, parseErr = assets.claude(c, count)
+			input, parseErr = assets.claude(c)
 		case "gemini":
-			input = importGemini(c, i)
+			input, parseErr = s.importGemini(c)
 		case "chatgpt":
-			input, parseErr = assets.chatGPTEntry(c, raw, count)
+			input, parseErr = assets.chatGPTEntry(c, raw)
 		default:
-			input = importDeepSeek(c, raw, count, format == "generic")
+			input = importDeepSeek(c, raw, format == "generic")
 		}
 		if parseErr == nil && len(maps(input["messages"])) == 0 {
 			return nil
 		}
 		if parseErr == nil {
-			count++
+			if prefix := legacyImportPrefix(format, c, input); prefix != "" {
+				matched, err := legacy.matches(s, prefix, input)
+				if err != nil {
+					return err
+				}
+				if matched {
+					// 同一旧记录已经完整保存，保留本机标题、收藏、附件及项目引用。
+					summary["updated"] = integer(summary["updated"]) + 1
+					return nil
+				}
+			}
 			input["sourceKind"] = "import"
 			input["forceReplace"] = true
 			var result M

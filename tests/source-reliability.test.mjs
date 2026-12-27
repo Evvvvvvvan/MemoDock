@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -27,6 +28,362 @@ function fixture() {
 function lines(...rows) {
   return rows.map((row) => JSON.stringify(row)).join('\n') + '\n';
 }
+
+it('外部WAL来源只读时不创建或改写日志和共享索引，也不返回过期状态', () => {
+  const home = fixture();
+  const dir = path.join(home, 'sessions');
+  const file = path.join(dir, 'entry.jsonl');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(file, lines(
+    { type: 'session_meta', payload: { id: 'external' } },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '外部来源' }] } },
+  ));
+  const seed = path.join(home, 'original.sqlite');
+  const writer = new DatabaseSync(seed);
+  writer.exec('PRAGMA page_size=1024; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE threads(id TEXT, archived INTEGER, rollout_path TEXT); CREATE TABLE notes(body BLOB)');
+  writer.prepare('INSERT INTO threads VALUES(?,0,?)').run('external', file);
+  writer.exec('PRAGMA wal_checkpoint(TRUNCATE); BEGIN; UPDATE threads SET archived=1; INSERT INTO notes VALUES(zeroblob(5242880)); COMMIT');
+  const main = fs.readFileSync(seed);
+  const wal = fs.readFileSync(seed + '-wal');
+  const shm = fs.readFileSync(seed + '-shm');
+  writer.close();
+  assert.ok(shm.length >= 65536);
+  const cold = fs.readFileSync(seed);
+  const store = new MemoDockStore(path.join(home, 'archive'));
+  const index = path.join(home, 'state_5.sqlite');
+  try {
+    for (const [name, files, required] of [
+      ['cold', [cold], true],
+      ['empty-wal', [cold, Buffer.alloc(0)], true],
+      ['missing', [main, wal], false],
+      ['empty', [main, wal, Buffer.alloc(0)], false],
+      ['short', [main, wal, shm.subarray(0, 128)], false],
+      ['truncated', [main, wal, shm.subarray(0, 32768)], false],
+      ['complete', [main, wal, shm], true],
+    ]) {
+      const names = ['', '-wal', '-shm'].map(suffix => index + suffix);
+      files.forEach((bytes, i) => fs.writeFileSync(names[i], bytes));
+      const before = fs.readdirSync(home).sort();
+      const result = syncLocalAgents(store, { only: ['codex'], roots: { codexSessionsDir: dir }, rescan: true });
+      const errors = result.results.find(item => item.agent === 'codex').errors;
+      if (required) assert.deepEqual(errors, [], name);
+      assert.equal(store.search({ platform: 'codex' }).items[0].sourceArchive, 'archived', name);
+      assert.deepEqual(fs.readdirSync(home).sort(), before, name);
+      files.forEach((bytes, i) => {
+        assert.ok(fs.readFileSync(names[i]).equals(bytes), name);
+        fs.renameSync(names[i], names[i] + '.' + name);
+      });
+    }
+  } finally {
+    store.close();
+  }
+});
+
+// 观察进程只读文件。不能在写连接的进程里自行打开并关闭这些文件，以免干扰 SQLite 的锁。
+function sourceBytes(file) {
+  return execFileSync(process.execPath, ['-e', `
+    const fs = require('node:fs');
+    const { createHash } = require('node:crypto');
+    for (const suffix of ['', '-wal', '-shm']) {
+      const name = process.argv[1] + suffix;
+      let bytes;
+      try {
+        bytes = fs.readFileSync(name);
+      } catch (err) {
+        // Windows 写事务可能独占 120 到 127 的锁区，仍须比较全部读标记和索引内容。
+        if (process.platform !== 'win32' || suffix !== '-shm' || err.code !== 'EBUSY') throw err;
+        const fd = fs.openSync(name, 'r');
+        try {
+          bytes = Buffer.alloc(fs.fstatSync(fd).size);
+          if (fs.readSync(fd, bytes, 0, 120, 0) !== 120 ||
+              fs.readSync(fd, bytes, 128, bytes.length - 128, 128) !== bytes.length - 128) throw err;
+          console.log('locked');
+        } finally {
+          fs.closeSync(fd);
+        }
+      }
+      console.log(suffix, bytes.length, createHash('sha256').update(bytes).digest('hex'));
+    }
+  `, file], { encoding: 'utf8', windowsHide: true });
+}
+
+function assertWriterBusy(index) {
+  execFileSync(process.execPath, ['--no-warnings', '-e', `
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(process.argv[1]);
+    try {
+      require('node:assert/strict').throws(() => db.exec('BEGIN IMMEDIATE'), { errcode: 5 });
+    } finally {
+      db.close();
+    }
+  `, index], { windowsHide: true });
+}
+
+it('同进程WAL与回滚日志读取均不能释放其他连接的写锁', () => {
+  const home = fixture();
+  const index = path.join(home, 'state_5.sqlite');
+  const writer = new DatabaseSync(index);
+  const store = new MemoDockStore(path.join(home, 'archive'));
+  const dir = path.join(home, 'sessions');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'demo.jsonl'), lines(
+    { type: 'session_meta', payload: { id: 'busy' } },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '写入锁' }] } },
+  ));
+  try {
+    writer.exec('CREATE TABLE threads(id TEXT, archived INTEGER, rollout_path TEXT)');
+    for (const mode of ['DELETE', 'WAL']) {
+      writer.exec('PRAGMA journal_mode=' + mode);
+      for (const changed of [false, true]) {
+        writer.exec('BEGIN IMMEDIATE');
+        if (changed) writer.exec("INSERT INTO threads VALUES('other',1,'pending.jsonl')");
+        assertWriterBusy(index);
+        const summary = syncLocalAgents(store, { roots: { codexSessionsDir: dir }, only: ['codex'] });
+        assert.deepEqual(summary.results.find(r => r.agent === 'codex').errors, []);
+        assertWriterBusy(index);
+        writer.exec('ROLLBACK');
+      }
+    }
+  } finally {
+    writer.close();
+    store.close();
+  }
+});
+
+it('同进程WAL写入时同步仅看已提交状态，保留原始索引和写锁', () => {
+  const home = fixture();
+  const dir = path.join(home, 'sessions');
+  fs.mkdirSync(dir);
+  const file = path.join(dir, 'sample.jsonl');
+  fs.writeFileSync(file, lines(
+    { type: 'session_meta', payload: { id: 'live' } },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '同进程索引' }] } },
+  ));
+  const index = path.join(home, 'state_5.sqlite');
+  const writer = new DatabaseSync(index);
+  const store = new MemoDockStore(path.join(home, 'archive'));
+  try {
+    writer.exec('PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE threads(id TEXT, archived INTEGER, rollout_path TEXT)');
+    writer.prepare('INSERT INTO threads VALUES(?,0,?)').run('live', file);
+    const sync = (state, rescan = false) => {
+      const before = sourceBytes(index);
+      const summary = syncLocalAgents(store, { roots: { codexSessionsDir: dir }, only: ['codex'], rescan });
+      assert.deepEqual(summary.results.find(r => r.agent === 'codex').errors, []);
+      assert.equal(store.search({ platform: 'codex' }).items[0].sourceArchive, state);
+      assert.equal(sourceBytes(index), before);
+    };
+    sync('active');
+    writer.exec('PRAGMA wal_checkpoint(TRUNCATE); BEGIN IMMEDIATE; UPDATE threads SET archived=1');
+    sync('active', true);
+    assertWriterBusy(index);
+    writer.exec('COMMIT');
+    sync('archived');
+    writer.exec('BEGIN IMMEDIATE; UPDATE threads SET archived=0');
+    sync('archived');
+    writer.exec('ROLLBACK');
+    assert.ok(!sourceBytes(index).includes('locked'));
+    sync('archived', true);
+    writer.exec('UPDATE threads SET archived=0');
+    sync('active');
+    assert.equal(writer.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get().busy, 0);
+  } finally {
+    writer.close();
+    store.close();
+  }
+});
+
+it('同进程WAL备份读取已提交内容，保留写入中的事务和原文件', () => {
+  const target = new MemoDockStore(fixture());
+  const file = path.join(target.backupsDir, '快照 #1%.db');
+  const seed = target.createSnapshotBackup();
+  fs.copyFileSync(seed.path, file);
+  const writer = new DatabaseSync(file);
+  try {
+    writer.exec('PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE note(value); PRAGMA wal_checkpoint(TRUNCATE)');
+    writer.exec("INSERT INTO note VALUES('committed'); BEGIN IMMEDIATE; UPDATE note SET value='pending'");
+    const before = sourceBytes(file);
+    assert.equal(target.restoreBackup(path.basename(file)).ok, true);
+    assert.equal(sourceBytes(file), before);
+    assertWriterBusy(file);
+    const restored = new DatabaseSync(target.dbPath, { readOnly: true });
+    try {
+      assert.equal(restored.prepare('SELECT value FROM note').get().value, 'committed');
+    } finally {
+      restored.close();
+    }
+    writer.exec('ROLLBACK');
+    const unlocked = sourceBytes(file);
+    assert.ok(!unlocked.includes('locked'));
+    assert.equal(target.restoreBackup(path.basename(file)).ok, true);
+    assert.equal(sourceBytes(file), unlocked);
+    assert.ok(!fs.readdirSync(target.dataDir).some(name => name.startsWith('.restore-')));
+  } finally {
+    writer.close();
+    target.close();
+  }
+});
+
+it('同进程WAL主库有硬链接时不把缺少日志的副本当成最新会话', () => {
+  const home = fixture();
+  const source = path.join(home, 'records.db');
+  const link = path.join(home, 'state.db');
+  const store = new MemoDockStore(path.join(home, 'archive'));
+  const writer = new DatabaseSync(source);
+  const sync = (rescan = false) => syncLocalAgents(store, {
+    roots: { hermesDbPath: link }, only: ['hermes'], rescan,
+  }).results.find(row => row.agent === 'hermes');
+  try {
+    writer.exec(`PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+      CREATE TABLE sessions(id TEXT PRIMARY KEY,started_at REAL,archived INTEGER);
+      CREATE TABLE messages(id INTEGER PRIMARY KEY,session_id TEXT,role TEXT,content TEXT,timestamp REAL);
+      INSERT INTO sessions VALUES('one',1,0);
+      INSERT INTO messages VALUES(1,'one','user','初稿',1);
+      PRAGMA wal_checkpoint(TRUNCATE)`);
+    fs.symlinkSync(source, link, 'file');
+    assert.deepEqual(sync().errors, []);
+    const id = store.search({ platform: 'hermes' }).items[0].id;
+    fs.unlinkSync(link);
+    fs.linkSync(source, link);
+    writer.exec("BEGIN; UPDATE sessions SET archived=1; UPDATE messages SET content='定稿'; COMMIT");
+    const before = sourceBytes(source);
+    for (const rescan of [false, true]) {
+      assert.match(sync(rescan).errors.join(' '), /硬链接/);
+      assert.equal(store.getConversation(id).messages[0].content, '初稿');
+      assert.equal(sourceBytes(source), before);
+      assert.equal(fs.existsSync(link + '-wal'), false);
+      assert.equal(fs.existsSync(link + '-shm'), false);
+    }
+    fs.unlinkSync(link);
+    fs.symlinkSync(source, link, 'file');
+    assert.deepEqual(sync().errors, []);
+    assert.equal(store.getConversation(id).messages[0].content, '定稿');
+    assert.equal(store.search({ platform: 'hermes' }).items[0].sourceArchive, 'archived');
+  } finally {
+    writer.close();
+    store.close();
+  }
+});
+
+it('同进程WAL通过文件链接同步时跟随真实日志，保留原会话', () => {
+  const home = fixture();
+  const file = path.join(home, '聊天原库 #%.db');
+  const link = path.join(home, 'state.db');
+  const writer = new DatabaseSync(file);
+  const store = new MemoDockStore(path.join(home, 'archive'));
+  try {
+    fs.symlinkSync(path.basename(file), link, 'file');
+    writer.exec(`PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+      CREATE TABLE sessions(id TEXT PRIMARY KEY,started_at REAL,archived INTEGER);
+      CREATE TABLE messages(id INTEGER PRIMARY KEY,session_id TEXT,role TEXT,content TEXT,timestamp REAL);
+      INSERT INTO sessions VALUES('one',1,0);
+      INSERT INTO messages VALUES(1,'one','user','初稿',1);
+      PRAGMA wal_checkpoint(TRUNCATE)`);
+    const sync = (content, state) => {
+      const before = sourceBytes(file);
+      const result = syncLocalAgents(store, { roots: { hermesDbPath: link }, only: ['hermes'] });
+      assert.deepEqual(result.results.find(r => r.agent === 'hermes').errors, []);
+      const rows = store.search({ platform: 'hermes' }).items;
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].sourceArchive, state);
+      assert.equal(store.getConversation(rows[0].id).messages[0].content, content);
+      assert.equal(sourceBytes(file), before);
+      assert.equal(fs.existsSync(link + '-wal'), false);
+      assert.equal(fs.existsSync(link + '-shm'), false);
+      return rows[0].id;
+    };
+    const id = sync('初稿', 'active');
+    writer.exec("BEGIN; UPDATE sessions SET archived=1; UPDATE messages SET content='定稿'; COMMIT");
+    assert.equal(sync('定稿', 'archived'), id);
+  } finally {
+    writer.close();
+    store.close();
+  }
+});
+
+it('同进程WAL会话解析失败保留原文，恢复后自动重试并清除缺口', async () => {
+  const home = fixture();
+  const file = path.join(home, 'state.db');
+  const store = new MemoDockStore(path.join(home, 'archive'));
+  const writer = new DatabaseSync(file);
+  try {
+    writer.exec(`PRAGMA journal_mode=WAL;
+      CREATE TABLE sessions(id TEXT PRIMARY KEY,started_at REAL);
+      CREATE TABLE messages(id INTEGER PRIMARY KEY,session_id TEXT,role TEXT,content TEXT,timestamp REAL);
+      INSERT INTO sessions VALUES('one',1);
+      INSERT INTO messages VALUES(1,'one','user','',1);
+      PRAGMA wal_checkpoint(TRUNCATE)`);
+    const sync = async (content, expected, gaps, rescan) => {
+      writer.prepare('UPDATE messages SET content=?').run(content);
+      const before = sourceBytes(file);
+      const result = await syncLocalAgentsAsync(store, { roots: { hermesDbPath: file }, only: ['hermes'], rescan });
+      assert.equal(sourceBytes(file), before);
+      assert.equal(result.results.find(r => r.agent === 'hermes').errors.length, gaps);
+      assert.equal(store.getSourceHealth().find(r => r.agent === 'hermes').suspectedGaps, gaps);
+      const rows = store.search({ platform: 'hermes' }).items;
+      assert.equal(rows.length, 1);
+      assert.ok(store.getConversation(rows[0].id).messages[0].content === expected);
+    };
+    await sync('保留原话', '保留原话', 0, true);
+    await sync('\0json:{}', '保留原话', 1, true);
+    const recovered = '重试成功' + 'x'.repeat(1024 * 1024);
+    await sync(recovered, recovered, 0, false);
+  } finally {
+    writer.close();
+    store.close();
+  }
+});
+
+it('Codex索引不可读时只保留同一日志同一会话的已知状态，恢复后校准', () => {
+  const home = fixture();
+  const dir = path.join(home, 'sessions');
+  fs.mkdirSync(dir);
+  const file = path.join(dir, 'first.jsonl');
+  const write = (name, id) => fs.writeFileSync(name, lines(
+    { type: 'session_meta', payload: { id } },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '样本' }] } },
+  ));
+  write(file, 'first');
+  const index = path.join(home, 'state_5.sqlite');
+  const create = (archived) => {
+    const db = new DatabaseSync(index);
+    try {
+      db.exec('CREATE TABLE threads(id TEXT, archived INTEGER, rollout_path TEXT)');
+      if (archived) db.prepare('INSERT INTO threads VALUES(?,1,?)').run('first', file);
+    } finally {
+      db.close();
+    }
+  };
+  const store = new MemoDockStore(path.join(home, 'archive'));
+  const check = (rescan, warnings, expected) => {
+    const result = syncLocalAgents(store, { only: ['codex'], roots: { codexSessionsDir: dir }, rescan });
+    const item = result.results.find(row => row.agent === 'codex');
+    assert.equal(item.errors.length, warnings);
+    if (warnings) assert.match(item.errors[0], /Codex index/);
+    const rows = store.search({ platform: 'codex' }).items;
+    for (const [id, state] of Object.entries(expected)) {
+      assert.equal(rows.find(row => row.externalId === id)?.sourceArchive, state, id);
+    }
+  };
+  try {
+    create(true);
+    check(false, 0, { first: 'archived' });
+    fs.renameSync(index, index + '.prior');
+    fs.mkdirSync(index);
+    check(false, 1, { first: 'archived' });
+    fs.renameSync(index, index + '.directory');
+    fs.writeFileSync(index, 'index being rebuilt');
+    check(false, 1, { first: 'archived' });
+    write(path.join(dir, 'second.jsonl'), 'second');
+    check(true, 1, { first: 'archived', second: 'unknown' });
+    write(file, 'replacement');
+    check(true, 1, { replacement: 'unknown' });
+    fs.renameSync(index, index + '.unreadable');
+    create(false);
+    check(false, 0, { replacement: 'active', second: 'active' });
+  } finally {
+    store.close();
+  }
+});
 
 for (const mode of ['定时全量', '单来源']) {
   it(`关闭服务等待${mode}同步完成归档和健康记录，拒绝新任务`, async (t) => {
@@ -81,7 +438,8 @@ it('反重力按全部工作区归属，索引单独变化和旧缓存也能识�
   store.upsertConversation({ ...input, title: '保留标题', workspaceCwd: other });
   store.setSourceScanMtime(file, input.sourceMtimeMs, 'recheck');
   const db = new DatabaseSync(store.dbPath);
-  const index = new DatabaseSync(path.join(root, 'antigravity', 'conversation_summaries.db'));
+  const sourceFile = path.join(root, 'antigravity', 'conversation_summaries.db');
+  const index = new DatabaseSync(sourceFile);
   t.after(() => { db.close(); index.close(); });
   index.exec('CREATE TABLE conversation_summaries(conversation_id TEXT PRIMARY KEY,workspace_uris TEXT,app_data_dir TEXT)');
   const sync = (cwd, folders) => {
@@ -93,13 +451,24 @@ it('反重力按全部工作区归属，索引单独变化和旧缓存也能识�
     assert.deepEqual(db.prepare('SELECT folder FROM conversation_folders ORDER BY folder').all().map(r => r.folder), folders.sort());
   };
   sync('', [project, other]);
+  index.exec('PRAGMA journal_mode=WAL');
   const update = folders => index.prepare("INSERT OR REPLACE INTO conversation_summaries VALUES('dual',?,'antigravity')")
     .run(JSON.stringify(folders.map(p => pathToFileURL(p).href)));
   update([project]);
+  const before = sourceBytes(sourceFile);
   sync(project, []);
+  assert.equal(sourceBytes(sourceFile), before);
   update([other, project]);
   sync('', [project, other]);
   sync('', [project, other]);
+  for (const invalid of ['null', '{}', JSON.stringify([pathToFileURL(other).href, 'https://example.invalid/project'])]) {
+    update([project]);
+    sync(project, []);
+    index.prepare('UPDATE conversation_summaries SET workspace_uris=?').run(invalid);
+    sync('', []);
+  }
+  update([other]);
+  sync(other, []);
 });
 
 it('只从系统工作区元数据补齐旧归档，保留既有标题和手动归属', (t) => {

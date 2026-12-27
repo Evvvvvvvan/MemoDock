@@ -1,3 +1,47 @@
+## MemoDock 0.0.24
+
+**[Mac ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-macos-arm64.zip) · [Windows EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-windows-x64.exe)** · [Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-macos-arm64.dmg) · [Windows installer / 安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-windows-x64.zip) · [Chrome / Edge 1.2.8](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-browser-extension.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/SHA256SUMS.txt)
+
+### 中文 · 找回长对话的前文，用备份补回附件
+
+#### ✨ 新增功能
+
+- **用完整备份补回附件** 如果以前保存的文件丢失或损坏，重新导入带原件的记忆坞ZIP。文件内容与备份记录一致时，记忆坞会把它补回原消息。重新导入后，点开已确认的决定仍能跳到原文。
+- **看清网页对话有没有保存** 扩展会区分「已同步到桌面」和「已加入待同步队列」。离线搜索缓存写不下时会单独提示。待发队列已满时会提醒你打开记忆坞，先同步再重试，保留之前未发出的内容。
+
+#### 🎨 体验优化
+
+- **从搜索结果直接回到原话** 搜C++、带重音的文件名或一长串编号时，摘要会优先显示完整匹配。点开结果，更容易找到提到它的那句话或附件。
+- **续聊时保留输入框里的草稿** 切换对话或输入框里已有草稿时，扩展会留住你写的内容。网页只接收了部分文字时，不再提示已完整填入。若提示已复制，可从剪贴板粘贴全文。
+
+#### 🐛 问题修复
+
+- **修复滚动网页后早期消息消失的问题** 网页分段加载时，记忆坞会用两次都能看到的消息对齐前后文。不同问题或不同图片得到同一句回复时，不会再把旧回答的附件、思考过程和决定套到新问题上。
+- **Gemini标题能跟上网页改名** [#13](https://github.com/Evvvvvvvan/MemoDock/issues/13) 即使浏览器缓存写满过，扩展也会用上次成功同步的标题核对旧记录。你在桌面端手动改过的名字会保留。网页相关修复请同时更新扩展到**1.2.8**，再刷新已打开的页面。
+- **重导无编号的旧对话时保留收藏和标签** [#15](https://github.com/Evvvvvvvan/MemoDock/issues/15) 即使导出顺序变了，只要能通过原文和附件认出同一条旧记录，重导就不会多出一份。遇到缺件或空白记录，会保留已有对话，继续导入其他完整记录。已有的重复记录不会自动删除。
+- **来源归档状态能跟上客户端** [#16](https://github.com/Evvvvvvvan/MemoDock/issues/16) 通过文件链接读取正在使用的会话库时，能看到刚提交的变化。遇到多个硬链接、无法核实最新内容时，会提示改用原路径或独立副本。Windows上查阅项目记忆时，桌面端也能继续保存对话。
+
+### English · Keep earlier messages, restore files and preserve decisions
+
+#### ✨ New Features
+
+- **Recover a missing or damaged attachment** Import a MemoDock ZIP that contains the original file. MemoDock checks the contents and puts the file back on the right message. Confirmed decisions still point to the original text.
+- **See where your chat was saved** The extension tells you whether a chat reached the desktop or is waiting to sync. It reports a full offline search cache separately. If the queue fills up, earlier chats stay queued. Open MemoDock, let them sync, then retry.
+
+#### 🎨 Improvements
+
+- **Find the message behind a search result** Search for C++, an accented filename or a long identifier. Previews favor complete matches and take you to the message or attachment that matched.
+- **Keep your own draft when continuing a chat** If you switch conversations or the editor already contains text, the extension leaves your draft in place. It checks whether the site accepted the full text. If you see a clipboard confirmation, paste the complete draft from there.
+
+#### 🐛 Bug Fixes
+
+- **Keep earlier messages as you scroll** MemoDock uses matching messages to join overlapping sections of long chats. If two questions or images get the same reply, the new answer no longer inherits the old answer’s files, reasoning or confirmed decisions.
+- **Keep Gemini titles up to date** [#13](https://github.com/Evvvvvvvan/MemoDock/issues/13) After a browser cache fills up, the next sync can still check the last title that reached the desktop. Manual renames are preserved. For the web fixes, update the extension to **1.2.8** and refresh existing tabs.
+- **Keep stars and tags when importing older chats again** [#15](https://github.com/Evvvvvvvan/MemoDock/issues/15) MemoDock checks messages and attachments when a file has no chat IDs or the rows have moved. A unique match keeps the original record, stars and tags instead of adding a duplicate. Incomplete entries leave saved chats intact. Other entries still import. Existing duplicates are left alone.
+- **Catch up with your agent’s archive status** [#16](https://github.com/Evvvvvvvan/MemoDock/issues/16) When a database path is a symbolic link, MemoDock can read recent commits from the original location. It warns you if multiple hard links make the latest changes uncertain and suggests using the original path or a separate copy. On Windows, you can look up project memory while the desktop keeps saving chats.
+
+感谢Alicecs888提供Windows兼容性修复和测试。Thanks to Alicecs888 for the Windows fixes and tests in [PR #25](https://github.com/Evvvvvvvan/MemoDock/pull/25).
+
 ## MemoDock 0.0.23
 
 **[Mac ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.23/MemoDock-0.0.23-macos-arm64.zip) · [Windows EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.23/MemoDock-0.0.23-windows-x64.exe)** · [Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.23/MemoDock-0.0.23-macos-arm64.dmg) · [Windows installer / 安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.23/MemoDock-0.0.23-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.23/MemoDock-0.0.23-windows-x64.zip) · [Chrome / Edge 1.2.7](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.23/MemoDock-0.0.23-browser-extension.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.23/SHA256SUMS.txt)

@@ -75,6 +75,7 @@ interface PanelState {
   platform: PlatformId | 'all';
   starredOnly: boolean;
   loading: boolean;
+  searchFailed: boolean;
   settingsOpen: boolean;
   items: SearchResultItem[];
   total: number;
@@ -99,6 +100,7 @@ const state: PanelState = {
   platform: 'all',
   starredOnly: false,
   loading: true,
+  searchFailed: false,
   settingsOpen: false,
   items: [],
   total: 0,
@@ -120,6 +122,10 @@ function isPairingNeeded(): boolean {
   );
 }
 
+// 列表、阅读器和设置刷新可并行。各自只接受最近一次操作的结果，包括错误和加载状态。
+let searchRevision = 0;
+let detailRevision = 0;
+let refreshRevision = 0;
 let searchDebounce: number | null = null;
 let toastTimer: number | null = null;
 
@@ -590,6 +596,13 @@ function renderResults(): void {
     return;
   }
 
+  if (state.searchFailed) {
+    summaryEl.textContent = ui('searchFailed');
+    sourceEl.textContent = '';
+    listEl.replaceChildren();
+    return;
+  }
+
   summaryEl.textContent = state.query.trim()
     ? ui('matches', state.total)
     : ui('chats', state.total);
@@ -676,6 +689,7 @@ function syncViewVisibility(): void {
 
 function closeDetailView(): void {
   state.viewMode = 'list';
+  state.detailLoading = false;
   state.detail = null;
   state.detailError = '';
   syncViewVisibility();
@@ -855,6 +869,7 @@ function renderDetailView(): void {
 }
 
 async function openConversationDetail(id: string, isLocalOnly: boolean): Promise<void> {
+  const revision = ++detailRevision;
   const authToken = state.settings.authToken;
   const listEl = document.getElementById('result-list');
   if (listEl) {
@@ -868,33 +883,28 @@ async function openConversationDetail(id: string, isLocalOnly: boolean): Promise
   syncViewVisibility();
   renderDetailView();
 
-  try {
-    const res = await sendBg<ConversationDetailResponse>({
-      type: 'GET_CONVERSATION_DETAIL',
-      id,
-      isLocalOnly,
-    });
-    if (authToken !== state.settings.authToken || state.viewMode !== 'detail') return;
-    if (res?.authRequired) {
-      state.authRequired = true;
-      state.health.online = true;
-      state.health.pairingRequired = true;
-      state.health.authenticated = false;
-      updateHeaderAndSettings();
-    }
-    if (res?.ok && res.conversation) {
-      state.detail = res.conversation;
-      state.detailApiBase = res.apiBase || '';
-      state.detailIsLocalOnly = !res.online || Boolean(res.conversation.isLocalOnly);
-    } else {
-      state.detailError = res?.error || ui('detailMissing');
-    }
-  } catch {
-    state.detailError = ui('detailFailed');
-  } finally {
-    state.detailLoading = false;
-    renderDetailView();
+  const res = await sendBg<ConversationDetailResponse>({
+    type: 'GET_CONVERSATION_DETAIL',
+    id,
+    isLocalOnly,
+  }).catch(() => null);
+  if (revision !== detailRevision || authToken !== state.settings.authToken || state.viewMode !== 'detail') return;
+  if (res?.authRequired) {
+    state.authRequired = true;
+    state.health.online = true;
+    state.health.pairingRequired = true;
+    state.health.authenticated = false;
+    updateHeaderAndSettings();
   }
+  if (res?.ok && res.conversation) {
+    state.detail = res.conversation;
+    state.detailApiBase = res.apiBase || '';
+    state.detailIsLocalOnly = !res.online || Boolean(res.conversation.isLocalOnly);
+  } else {
+    state.detailError = res ? res.error || ui('detailMissing') : ui('detailFailed');
+  }
+  state.detailLoading = false;
+  renderDetailView();
 }
 
 async function toggleStarById(id: string, isLocalOnly: boolean): Promise<boolean | null> {
@@ -902,7 +912,7 @@ async function toggleStarById(id: string, isLocalOnly: boolean): Promise<boolean
     type: 'TOGGLE_CONVERSATION_STAR',
     id,
     isLocalOnly,
-  });
+  }).catch(() => null);
   if (res?.authRequired) {
     state.authRequired = true;
     state.health.online = true;
@@ -916,12 +926,9 @@ async function toggleStarById(id: string, isLocalOnly: boolean): Promise<boolean
   }
 
   // Update cached list items
-  for (const it of state.items) {
-    if (it.id === id) {
-      it.starred = res.starred;
-    }
-  }
-  if (state.starredOnly && !res.starred) {
+  const item = state.items.find((it) => it.id === id);
+  if (item) item.starred = res.starred;
+  if (item && state.starredOnly && !res.starred) {
     state.items = state.items.filter((it) => it.id !== id);
     state.total = Math.max(0, state.total - 1);
   }
@@ -934,20 +941,26 @@ async function toggleStarById(id: string, isLocalOnly: boolean): Promise<boolean
 }
 
 async function runSearch(): Promise<void> {
+  if (searchDebounce !== null) {
+    window.clearTimeout(searchDebounce);
+    searchDebounce = null;
+  }
+  const revision = ++searchRevision;
   const authToken = state.settings.authToken;
   state.loading = true;
   renderResults();
-  try {
-    const res = await sendBg<SearchResponse>({
-      type: 'SEARCH_CONVERSATIONS',
-      query: {
-        q: state.query,
-        platform: state.platform,
-        starred: state.starredOnly || undefined,
-        limit: 60,
-      },
-    });
-    if (authToken !== state.settings.authToken) return;
+  const res = await sendBg<SearchResponse>({
+    type: 'SEARCH_CONVERSATIONS',
+    query: {
+      q: state.query,
+      platform: state.platform,
+      starred: state.starredOnly || undefined,
+      limit: 60,
+    },
+  }).catch(() => null);
+  if (revision !== searchRevision || authToken !== state.settings.authToken) return;
+  state.searchFailed = !Array.isArray(res?.items);
+  if (res && !state.searchFailed) {
     state.health.online = res.online;
     state.health.pendingCount = res.pendingCount;
     state.authRequired = Boolean(res.authRequired);
@@ -961,23 +974,23 @@ async function runSearch(): Promise<void> {
       state.health.port = res.port;
       state.settings.port = res.port;
     }
-    state.items = res.items || [];
+    state.items = res.items;
     state.total = res.total ?? state.items.length;
     if (res.byPlatform) {
       state.byPlatform = res.byPlatform;
     }
-  } catch {
+  } else {
     state.items = [];
     state.total = 0;
-  } finally {
-    state.loading = false;
-    updateHeaderAndSettings();
-    renderPlatformChips();
-    renderResults();
   }
+  state.loading = false;
+  updateHeaderAndSettings();
+  renderPlatformChips();
+  renderResults();
 }
 
 async function refreshAll(): Promise<void> {
+  const revision = ++refreshRevision;
   const [settings, health, tabStatus] = await Promise.all([
     sendBg<ExtensionSettings>({ type: 'GET_SETTINGS' }).catch(() => ({
       ...DEFAULT_EXTENSION_SETTINGS,
@@ -986,6 +999,7 @@ async function refreshAll(): Promise<void> {
     sendBg<HealthResponse>({ type: 'HEALTH_CHECK' }).catch(() => state.health),
     sendBg<CurrentTabStatus>({ type: 'GET_ACTIVE_TAB_STATUS' }).catch(() => state.tabStatus),
   ]);
+  if (revision !== refreshRevision) return;
   state.settings = {
     ...DEFAULT_EXTENSION_SETTINGS,
     ...settings,
@@ -1271,6 +1285,8 @@ function bindShellEvents(): void {
   });
 
   searchInput?.addEventListener('input', () => {
+    // 等待输入停顿时，旧查询也不能再更新列表。
+    searchRevision++;
     state.query = searchInput.value;
     searchClear?.classList.toggle('hidden', state.query.length === 0);
     if (searchDebounce !== null) window.clearTimeout(searchDebounce);

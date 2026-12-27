@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import { describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { MemoDockStore, createMemoDockServer } from '@memodock/core';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -28,6 +31,314 @@ function readPngDimensions(filePath) {
 }
 
 describe('Browser Extension Manifest, Build Artifacts & DOM-to-Markdown Suite', () => {
+  it('多标签并发暂存不丢对话，重试与新消息交叠时保留最新内容和星标', async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'memodock-extension-'));
+    const store = new MemoDockStore(path.join(dir, 'data'));
+    store.saveConfig({ autoSyncAgents: false });
+    const server = createMemoDockServer(store, { port: 0, homeDir: dir });
+    t.after(async () => {
+      await server.close();
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+    const port = await server.ready;
+    const state = { memodock_settings: { port } };
+    let listener;
+    // 仅替代浏览器事件和存储边界，按值复制每次读取的快照。后台脚本、配对校验和写库使用实际实现。
+    const event = { addListener() {} };
+    const chrome = {
+      runtime: {
+        id: 'test', getURL: (name) => 'chrome-extension://test/' + name, onInstalled: event, onStartup: event,
+        onMessage: { addListener(fn) { listener = fn; } },
+      },
+      alarms: { onAlarm: event }, tabs: { onUpdated: event }, i18n: { getMessage: (key) => key },
+      action: { async setBadgeText() {}, async setBadgeBackgroundColor() {} },
+      storage: { local: {
+        async get(keys) {
+          return structuredClone(Object.fromEntries([keys].flat().map((k) => [k, state[k]])));
+        },
+        async set(values) {
+          await new Promise((resolve) => setImmediate(resolve));
+          Object.assign(state, structuredClone(values));
+        },
+      } },
+    };
+    const started = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    let pause = false;
+    const request = async (url, options) => {
+      assert.ok(url.startsWith('http://127.0.0.1:' + port + '/'));
+      if (pause && url.endsWith('/upsert')) {
+        pause = false;
+        started.resolve(JSON.parse(options.body).externalId);
+        await release.promise;
+      }
+      return fetch(url, { ...options, headers: { ...options.headers, Origin: 'chrome-extension://test' } });
+    };
+    const startBackground = () => vm.runInNewContext(fs.readFileSync(path.join(EXT_DIST, 'background.js'), 'utf8'), {
+      chrome, fetch: request, setTimeout, clearTimeout, AbortController, URL, URLSearchParams,
+    });
+    startBackground();
+    const sender = { id: 'test', url: chrome.runtime.getURL('panel.html') };
+    const send = (input) => new Promise((resolve) => listener(input, sender, resolve));
+    const sync = (externalId, content = '初稿') => send({
+      type: 'SYNC_CONVERSATION',
+      payload: {
+        platform: 'chatgpt', externalId, title: '样本', tags: ['离线资料'],
+        messages: [{ role: 'user', content, attachments: [{ filename: externalId + '.txt' }] }],
+      },
+    });
+    const ids = ['map', 'design', 'route', 'atlas', 'tiles', 'plan'];
+    const responses = await Promise.all(ids.map((id) => sync(id)));
+    assert.ok(responses.every((r) => r.status === 'cached'));
+    assert.equal(Object.keys(state.memodock_pending_queue).length, ids.length);
+    assert.equal(Object.keys(state.memodock_local_snapshots).length, ids.length);
+    const find = (q) => send({ type: 'SEARCH_CONVERSATIONS', query: { q } });
+    const hit = await find('plan.txt');
+    assert.equal(hit.total, 1);
+    assert.equal(hit.items[0].matchedField, 'attachment');
+    assert.ok(hit.items[0].snippet.includes('plan.txt'));
+    assert.equal((await find('离线资料')).total, ids.length);
+    const star = await send({ type: 'TOGGLE_CONVERSATION_STAR', id: hit.items[0].id, isLocalOnly: true });
+    assert.equal(star.starred, true);
+    await sync('plan', '待重试');
+    state.memodock_auth_token = server.authToken;
+    pause = true;
+    const drain = send({ type: 'FLUSH_QUEUE' });
+    const first = await Promise.race([started.promise, drain.then(() => assert.fail('未执行重试'))]);
+    const update = sync(first, '最终稿');
+    await new Promise((resolve) => setImmediate(resolve));
+    release.resolve();
+    const [retry, latest] = await Promise.all([drain, update]);
+    assert.equal(retry.flushed, ids.length);
+    assert.equal(latest.status, 'synced');
+    assert.equal(Object.keys(state.memodock_pending_queue).length, 0);
+    const saved = store.getAllConversations();
+    assert.equal(saved.length, ids.length);
+    assert.equal(saved.find((c) => c.externalId === 'plan').starred, true);
+    assert.equal(saved.find((c) => c.externalId === first).messages[0].content, '最终稿');
+    assert.equal(state.memodock_local_snapshots['chatgpt:' + first].messages[0].content, '最终稿');
+
+    const synced = saved.find((c) => c.externalId === 'map');
+    const toggle = () => send({ type: 'TOGGLE_CONVERSATION_STAR', id: synced.id });
+    delete state.memodock_auth_token;
+    assert.equal((await toggle()).starred, true);
+    const denied = await send({ type: 'FLUSH_QUEUE' });
+    assert.equal(denied.authRequired, true);
+    assert.equal(denied.remaining, 1);
+    store.upsertConversation({
+      platform: 'chatgpt', externalId: 'map', title: '桌面标题',
+      messages: [{ role: 'user', content: '桌面上的新原文' }],
+    });
+    state.memodock_auth_token = server.authToken;
+    assert.equal((await send({ type: 'FLUSH_QUEUE' })).remaining, 0);
+    const current = store.getConversation(synced.id);
+    assert.equal(current.starred, true);
+    assert.equal(current.title, '桌面标题');
+    assert.equal(current.messages[0].content, '桌面上的新原文');
+
+    delete state.memodock_auth_token;
+    await Promise.all([toggle(), toggle()]);
+    assert.equal(state.memodock_pending_queue['chatgpt:map'].starred, true);
+    store.deleteConversation(synced.id);
+    state.memodock_auth_token = server.authToken;
+    assert.equal((await send({ type: 'FLUSH_QUEUE' })).remaining, 0);
+    assert.equal(store.getConversation(synced.id), null);
+
+    // 第一次联网之前，网页隐藏的消息和附件只能从待送达的正文恢复。
+    delete state.memodock_auth_token;
+    const windowSync = (externalId, messages, previousExternalId) => send({
+      type: 'SYNC_CONVERSATION',
+      payload: { platform: 'chatgpt', externalId, previousExternalId, title: '长对话', messages },
+    });
+    const turns = ['第一问', '第一答', '第二问', '第二答', '第三问', '第三答'].map((content, i) => ({
+      role: i % 2 ? 'assistant' : 'user', content,
+    }));
+    const file = { filename: 'draft.txt', mimeType: 'text/plain', dataUrl: 'data:text/plain;base64,YWJj' };
+    const original = structuredClone(turns);
+    original[2].attachments = [file];
+    original[3].thinking = '第二答思考';
+    assert.equal((await windowSync('temp', original)).status, 'cached');
+    await windowSync('final', turns.slice(2, 4), 'temp');
+    const pendingWindow = () => state.memodock_pending_queue['chatgpt:final'].payload;
+    assert.equal(pendingWindow().messages.length, 6);
+    assert.equal(pendingWindow().previousExternalId, 'temp');
+    assert.equal(state.memodock_pending_queue['chatgpt:temp'], undefined);
+    assert.equal((await windowSync('final', [{ role: 'assistant', content: '  ' }])).status, 'error');
+    await windowSync('final', turns.slice(0, 2));
+    const withNameOnly = structuredClone(turns);
+    withNameOnly[2].attachments = [{ filename: file.filename }];
+    await windowSync('final', withNameOnly);
+    assert.equal(pendingWindow().messages[2].attachments[0].dataUrl, file.dataUrl);
+    assert.equal(state.memodock_local_snapshots['chatgpt:final'].messageCount, 6);
+    assert.equal(state.memodock_local_snapshots['chatgpt:final'].messages[2].attachments[0].dataUrl, undefined);
+    state.memodock_auth_token = server.authToken;
+    const next = { role: 'user', content: '第四问' };
+    const posted = await windowSync('final', [...turns.slice(4), next]);
+    assert.equal(posted.status, 'synced');
+    const received = store.getConversation(posted.remoteId);
+    assert.deepEqual(received.messages.map((m) => m.content), [...turns, next].map((m) => m.content));
+    assert.equal(received.messages[3].thinking, original[3].thinking);
+    assert.equal(fs.readFileSync(received.messages[2].attachments[0].localPath, 'utf8'), 'abc');
+    assert.equal(state.memodock_pending_queue['chatgpt:final'], undefined);
+
+    delete state.memodock_auth_token;
+    await windowSync('older', original.slice(2));
+    await windowSync('older', turns.slice(0, 4));
+    const older = state.memodock_pending_queue['chatgpt:older'].payload.messages;
+    assert.deepEqual(older.map((m) => m.content), turns.map((m) => m.content));
+    assert.equal(older[2].attachments[0].dataUrl, file.dataUrl);
+    state.memodock_auth_token = server.authToken;
+    const delivered = await windowSync('older', turns.slice(0, 4));
+    const history = store.getConversation(delivered.remoteId).messages;
+    assert.deepEqual(history.map((m) => m.content), turns.map((m) => m.content));
+    assert.equal(history[3].thinking, original[3].thinking);
+    assert.equal(fs.readFileSync(history[2].attachments[0].localPath, 'utf8'), 'abc');
+
+    // 滚动后关闭桌面端仍能搜索整段，本地快照里的旧原文不能跟着重试发回桌面。
+    assert.equal((await windowSync('older', turns.slice(4))).status, 'synced');
+    delete state.memodock_auth_token;
+    const cached = () => state.memodock_local_snapshots['chatgpt:older'];
+    assert.equal(cached().messageCount, 6);
+    assert.equal(cached().attachmentCount, 1);
+    assert.equal(cached().preview, turns[0].content);
+    assert.equal(cached().messages[2].attachments[0].dataUrl, undefined);
+    for (const q of [turns[0].content, file.filename, original[3].thinking]) {
+      assert.ok((await find(q)).items.some((m) => m.id === delivered.remoteId));
+    }
+    assert.equal((await windowSync('older', turns.slice(4))).status, 'cached');
+    assert.equal(state.memodock_pending_queue['chatgpt:older'].payload.messages.length, 2);
+    assert.equal(cached().messageCount, 6);
+    const localEdit = structuredClone(turns);
+    localEdit[0].content = '桌面端后来补录的第一问';
+    store.upsertConversation({ platform: 'chatgpt', externalId: 'older', title: '长对话', messages: localEdit });
+    state.memodock_auth_token = server.authToken;
+    assert.equal((await send({ type: 'FLUSH_QUEUE' })).remaining, 0);
+    assert.equal(store.getConversation(delivered.remoteId).messages[0].content, localEdit[0].content);
+    assert.equal(cached().messageCount, 6);
+
+    // 搜索缓存不保存图片正文。换了一张同名图片时，不能把上一次回答的思考或附件带过去。
+    const image = (body, first = false) => windowSync('image', [
+      { role: 'user', content: '[图片附件]', attachments: [{ filename: 'image.png', dataUrl: 'data:image/png,' + body }] },
+      { role: 'assistant', content: 'OK', ...(first ? { thinking: '仅限A', attachments: [file] } : {}) },
+    ]);
+    const imageCache = () => state.memodock_local_snapshots['chatgpt:image'].messages;
+    assert.equal((await image('A', true)).status, 'synced');
+    await image('A');
+    assert.equal(imageCache()[0].attachments[0].dataUrl, undefined);
+    assert.equal(imageCache()[1].thinking, '仅限A');
+    assert.equal(imageCache()[1].attachments.length, 1);
+    const changed = await image('B');
+    for (const messages of [store.getConversation(changed.remoteId).messages, imageCache()]) {
+      assert.equal(messages[0].attachments.length, 1);
+      assert.ok(!messages[1].thinking);
+      assert.equal(messages[1].attachments?.length ?? 0, 0);
+    }
+
+    // 模拟浏览器写入中断。未成功写入的更新不能挤掉已排队的原件。
+    delete state.memodock_auth_token;
+    await windowSync('storage', original);
+    const persist = chrome.storage.local.set;
+    let failure = 'Storage write interrupted';
+    chrome.storage.local.set = async (values) => {
+      if (failure && values.memodock_pending_queue) {
+        const reason = failure;
+        failure = '';
+        throw new Error(reason);
+      }
+      // 浏览器空间只够保留一份正文。桌面确认送达后应先释放队列里的副本。
+      const snapshot = values.memodock_local_snapshots?.['chatgpt:storage'];
+      if (snapshot && !snapshot.pendingSync && state.memodock_pending_queue['chatgpt:storage']) {
+        throw new Error('QUOTA_BYTES quota exceeded');
+      }
+      await persist(values);
+    };
+    const pendingOriginal = () => state.memodock_pending_queue['chatgpt:storage'].payload.messages[2].attachments[0];
+    assert.equal((await windowSync('storage', turns.slice(4))).ok, false);
+    assert.equal(pendingOriginal().dataUrl, file.dataUrl);
+    failure = 'QUOTA_BYTES quota exceeded';
+    const linked = { ...file, sourceUrl: 'https://example.invalid/other.txt', filename: 'other.txt' };
+    const withFile = [...turns.slice(4), { ...next, attachments: [linked] }];
+    assert.equal((await windowSync('storage', withFile)).status, 'cached');
+    assert.equal(pendingOriginal().dataUrl, file.dataUrl);
+    const pendingLink = state.memodock_pending_queue['chatgpt:storage'].payload.messages.at(-1).attachments[0];
+    assert.equal(pendingLink.sourceUrl, linked.sourceUrl);
+    assert.equal(pendingLink.dataUrl, undefined);
+    state.memodock_auth_token = server.authToken;
+    assert.equal((await send({ type: 'FLUSH_QUEUE' })).remaining, 0);
+    chrome.storage.local.set = persist;
+    const restored = store.getAllConversations().find((c) => c.externalId === 'storage');
+    assert.equal(fs.readFileSync(restored.messages[2].attachments[0].localPath, 'utf8'), 'abc');
+
+    // 桌面提交后的搜索快照可能超出浏览器容量。重启后台后仍要用已送达的标题核对。
+    const gemini = (title, messages = turns.slice(2)) => send({
+      type: 'SYNC_CONVERSATION', payload: { platform: 'gemini', externalId: 'quota', title, messages },
+    });
+    const firstTitle = await gemini('A', turns.slice(0, 4));
+    assert.equal(firstTitle.status, 'synced');
+    chrome.storage.local.set = async values => {
+      if (values.memodock_local_snapshots) throw new Error('Resource::kQuotaBytes quota exceeded');
+      await persist(values);
+    };
+    const accepted = await gemini('B');
+    assert.equal(accepted.ok, true);
+    assert.equal(accepted.status, 'synced');
+    assert.equal(accepted.cacheWarning, 'syncedWithoutCache');
+    assert.equal(store.getConversation(firstTitle.remoteId).title, 'B');
+    assert.equal(state.memodock_pending_queue['gemini:quota'], undefined);
+    delete state.memodock_auth_token;
+    const queuedOnly = await sync('saved-offline');
+    assert.equal(queuedOnly.status, 'cached');
+    assert.equal(queuedOnly.cacheWarning, 'queuedWithoutCache');
+    assert.ok(state.memodock_pending_queue['chatgpt:saved-offline'].payload.messages.length);
+    state.memodock_auth_token = server.authToken;
+    chrome.storage.local.set = persist;
+    startBackground();
+    assert.equal((await send({ type: 'FLUSH_QUEUE' })).remaining, 0);
+    assert.equal((await gemini('C')).status, 'synced');
+    assert.equal(store.getConversation(firstTitle.remoteId).title, 'C');
+    // 完整快照和单独的标题都放不下时，已送达的旧缓存可以腾出空间。
+    const capacity = Buffer.byteLength(JSON.stringify(state)) + 5;
+    chrome.storage.local.set = async values => {
+      if (Buffer.byteLength(JSON.stringify({ ...state, ...values })) > capacity) throw new Error('QUOTA_BYTES quota exceeded');
+      await persist(values);
+    };
+    assert.equal((await gemini('更长的新标题', [...turns, { role: 'user', content: '追加'.repeat(2000) }])).ok, true);
+    chrome.storage.local.set = persist;
+    startBackground();
+    assert.equal((await gemini('恢复空间')).status, 'synced');
+    assert.equal(store.getConversation(firstTitle.remoteId).title, '恢复空间');
+    store.updateConversation(firstTitle.remoteId, { title: '手动名' });
+    await gemini('D');
+    assert.equal(store.getConversation(firstTitle.remoteId).title, '手动名');
+
+    delete state.memodock_auth_token;
+    for (let i = 0; i < 80; i++) await sync('offline-' + i);
+    const queued = Object.keys(state.memodock_pending_queue);
+    assert.equal(queued.length, 80);
+    const separate = saved.find((c) => c.externalId === 'design');
+    await send({ type: 'TOGGLE_CONVERSATION_STAR', id: separate.id });
+    assert.ok(queued.every((key) => state.memodock_pending_queue[key]?.payload));
+    assert.equal(state.memodock_pending_queue['chatgpt:design'].starred, true);
+    const overflow = await sync('offline-80');
+    assert.equal(overflow.ok, false);
+    assert.equal(overflow.status, 'error');
+    assert.equal(overflow.pendingCount, 81);
+    assert.equal(overflow.error, 'queueFull');
+    assert.ok(queued.every((key) => state.memodock_pending_queue[key]?.payload));
+    assert.equal(state.memodock_local_snapshots['chatgpt:offline-80'], undefined);
+    assert.equal((await sync('offline-0', '满队列时仍可更新')).status, 'cached');
+    assert.equal((await windowSync('permanent', turns, 'offline-1')).status, 'cached');
+    assert.equal(state.memodock_pending_queue['chatgpt:offline-1'], undefined);
+    state.memodock_auth_token = server.authToken;
+    assert.equal((await send({ type: 'FLUSH_QUEUE' })).remaining, 0);
+    const recovered = store.getAllConversations();
+    assert.equal(recovered.filter((m) => m.externalId.startsWith('offline-')).length, 79);
+    assert.equal(recovered.find((m) => m.externalId === 'offline-0').messages[0].content, '满队列时仍可更新');
+    assert.equal(recovered.find((m) => m.externalId === 'permanent').messages.length, turns.length);
+    assert.equal((await sync('offline-80')).status, 'synced');
+  });
+
   it('扩展面板随包携带与桌面端一致的平台图标，离线可用', () => {
     const sources = path.join(EXT_ROOT, '..', 'shared', 'platforms');
     const assets = path.join(EXT_DIST, 'platforms');

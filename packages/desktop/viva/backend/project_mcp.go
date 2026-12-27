@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
+	"regexp"
 	"strings"
 	"sync"
 )
@@ -180,11 +180,11 @@ func (r *Memory) projectTool(ctx context.Context, project, name string, input M)
 		}
 		return r.ProposeProjectMemory(args)
 	case "read_project_memory":
-		rows, e := r.confirmed(ctx, project, storeClip(strings.ToLower(strings.TrimSpace(str(args["query"]))), 512), memoryLimit(args["limit"], 12, 1, 50), nil)
+		rows, e := r.confirmed(ctx, project, storeClip(strings.ToLower(strings.TrimSpace(str(args["query"]))), 512), memoryLimit(args["limit"], 12, 1, 50), nil, true)
 		if e != nil {
 			return nil, e
 		}
-		return M{"memories": slices.DeleteFunc(rows, func(row M) bool { return blockedText(str(row["summary"])) || row["kind"] == "note" })}, nil
+		return M{"memories": rows}, nil
 	}
 	return nil, errContextProject
 }
@@ -194,37 +194,53 @@ func (r *Memory) projectEvidence(ctx context.Context, project, q string, limit i
 	if q == "" {
 		return nil, errors.New("请输入检索词")
 	}
+	needle, err := regexp.Compile("(?i)" + regexp.QuoteMeta(q))
+	if err != nil {
+		return nil, err
+	}
 	result := []M{}
-	err := r.store.View(func(tx *Store) error {
+	err = r.store.View(func(tx *Store) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		scope, e := readRelayScope(tx, M{"project": project}, true)
 		if e != nil {
 			return e
 		}
 		// 在SQL阶段先限制会话，避免把其他项目的文本、计数或命中位置送给调用者。
-		rows, e := tx.Query(`SELECT m.seq,m.role,m.conversation_id conversationId,m.created_at createdAt,m.content
+		query := `SELECT m.seq,m.role,m.conversation_id conversationId,m.created_at createdAt,m.content
 			FROM messages m JOIN conversations c ON c.id=m.conversation_id
 			WHERE c.id IN (SELECT value FROM json_each(?)) AND c.external_id NOT LIKE 'memodock-exchange-%'
 			AND m.role IN ('user','assistant')
-			AND length(CAST(m.content AS BLOB))<=32000 AND instr(lower(m.content),?)>0 ORDER BY m.created_at DESC,m.seq DESC,m.id LIMIT ?`, scope.ids, strings.ToLower(q), limit*5)
-		if e != nil {
-			return e
+			AND length(CAST(m.content AS BLOB))<=32000`
+		args := []any{scope.ids}
+		// SQLite的lower仅处理ASCII，有非ASCII大小写的词需要按原文匹配。
+		if needsCasePattern(q) {
+			query += " AND m.content GLOB ?"
+			args = append(args, literalPattern(q))
+		} else {
+			query += " AND instr(lower(m.content),?)>0"
+			args = append(args, strings.ToLower(q))
 		}
-		for _, row := range rows {
+		// 代码块、敏感内容等被排除后仍须继续查找，只有可交付的原文才占名额。
+		return tx.eachRow(query+" ORDER BY m.created_at DESC,m.seq DESC,m.id", args, func(row M) (bool, error) {
 			if err := ctx.Err(); err != nil {
-				return err
+				return false, err
 			}
-			v := memorySafe(str(row["content"]), project, nil)
+			raw := str(row["content"])
+			// 命中只在代码块内时无需继续处理。其余消息仍对完整原文进行敏感信息检查。
+			if text := withoutMemoryBlocks(raw); len(text) != len(raw) && !needle.MatchString(text) {
+				return false, nil
+			}
+			v := memorySafe(raw, project, nil)
 			if v == "" || blockedText(v) {
-				continue
+				return false, nil
 			}
-			k := strings.Index(strings.ToLower(v), strings.ToLower(q))
-			if k < 0 {
-				continue
+			hit := needle.FindStringIndex(v)
+			if hit == nil {
+				return false, nil
 			}
-			start := max(0, k-320)
-			if start >= len(v) {
-				continue
-			}
+			start := max(0, hit[0]-320)
 			for start > 0 && v[start]&0xc0 == 0x80 {
 				start--
 			}
@@ -232,11 +248,8 @@ func (r *Memory) projectEvidence(ctx context.Context, project, q string, limit i
 			item["excerpt"] = storeClip(v[start:], 800)
 			item["platform"] = scope.scope[str(row["conversationId"])]["platform"]
 			result = append(result, item)
-			if len(result) == limit {
-				break
-			}
-		}
-		return nil
+			return len(result) == limit, nil
+		})
 	})
 	return M{"items": result}, err
 }

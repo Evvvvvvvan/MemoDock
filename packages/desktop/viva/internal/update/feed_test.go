@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -49,10 +50,19 @@ func TestFeedVersions(t *testing.T) {
 
 func TestFeedPublicRelease(t *testing.T) {
 	const payload = "desktop"
-	name := assetName("0.0.2")
+	platform := map[string]string{
+		"darwin/arm64":  "macos-arm64.zip",
+		"darwin/amd64":  "macos-x64.zip",
+		"windows/amd64": "windows-x64.exe",
+	}
+	name := "MemoDock-0.0.2-" + platform[runtime.GOOS+"/"+runtime.GOARCH]
 	notes := strings.Repeat("更新说明", 600)
-	meta := fmt.Sprintf(`{"tag_name":"v0.0.2","body":%q,"assets":[{"name":%q,"state":"uploaded","size":7,"digest":"sha256:%x"}]}`,
-		notes, name, sha256.Sum256([]byte(payload)))
+	var assets []string
+	for _, suffix := range platform {
+		assets = append(assets, fmt.Sprintf(`{"name":"MemoDock-0.0.2-%s","state":"uploaded","size":7,"digest":"sha256:%x"}`,
+			suffix, sha256.Sum256([]byte(payload))))
+	}
+	meta := fmt.Sprintf(`{"tag_name":"v0.0.2","body":%q,"assets":[%s]}`, notes, strings.Join(assets, ","))
 	const target = "https://release-assets.githubusercontent.com/test"
 	stubFeed(t, func(req *http.Request) (*http.Response, error) {
 		if req.Header.Get("Authorization") != "" || req.Header.Get("Cookie") != "" || req.Header.Get("Referer") != "" {
@@ -136,6 +146,13 @@ func TestFeedRejectsUnverifiedFiles(t *testing.T) {
 	reject(bad)
 	bad = r
 	bad.Name = "../" + bad.Name
+	reject(bad)
+	bad = r
+	bad.Name = "MemoDock-0.0.2-macos-x64.zip"
+	if bad.Name == r.Name {
+		bad.Name = "MemoDock-0.0.2-macos-arm64.zip"
+	}
+	bad.URL = assetBase + "v" + bad.Version + "/" + bad.Name
 	reject(bad)
 }
 

@@ -1,14 +1,38 @@
 package update
 
 import (
+	"debug/macho"
+	"encoding/binary"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"golang.org/x/sys/unix"
 )
+
+func TestUpgradeAppArchitecture(t *testing.T) {
+	app := filepath.Join(t.TempDir(), "MemoDock.app")
+	exe := binaryPath(app)
+	if err := os.MkdirAll(filepath.Dir(exe), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for arch, cpu := range map[string]macho.Cpu{"arm64": macho.CpuArm64, "amd64": macho.CpuAmd64} {
+		header := macho.FileHeader{Magic: macho.Magic64, Type: macho.TypeExec, Cpu: cpu}
+		data, err := binary.Append(nil, binary.LittleEndian, header)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(exe, data, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if validTarget(app) != (arch == runtime.GOARCH) {
+			t.Fatalf("当前架构%s，未正确识别%s更新包", runtime.GOARCH, arch)
+		}
+	}
+}
 
 func TestUpgradeDataInsideBundle(t *testing.T) {
 	for _, kind := range []string{"direct", "symlink"} {

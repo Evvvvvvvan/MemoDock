@@ -20,13 +20,17 @@ Open the [latest release](https://github.com/Evvvvvvvan/MemoDock/releases/latest
 | System | Run without an installer | Other downloads |
 | --- | --- | --- |
 | macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-arm64.dmg) |
+| macOS 14+ on Intel (x86_64) | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-x64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-x64.dmg) |
 | Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64.zip) |
+
+**Which Mac download?** Open the Apple menu → **About This Mac**. If **Chip** shows an Apple M-series chip, choose `arm64`. If **Processor** shows Intel, choose `x64`. In-app updates use the same architecture as your installed app.
 
 Skip GitHub’s **Source code** archives. They contain source files for developers.
 
 **Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
 
-- macOS Terminal — `shasum -a 256 MemoDock-0.0.25-macos-arm64.zip`
+- Mac Terminal (Apple silicon) — `shasum -a 256 MemoDock-0.0.25-macos-arm64.zip`
+- Mac Terminal (Intel) — `shasum -a 256 MemoDock-0.0.25-macos-x64.zip`
 - Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.25-windows-x64.exe).Hash`
 
 The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch, even if the checksum matches. Leave its protections enabled.

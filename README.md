@@ -19,7 +19,8 @@ I built **MemoDock** to keep my chats on my computer. When I switch tools, I can
 </p>
 
 <p align="center">
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="Download macOS ZIP, 6.73 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="Download Mac ZIP for Apple silicon, 6.73 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-x64.zip"><img src="docs/readme/macos-x64.svg" width="156" height="46" alt="Download Mac ZIP for Intel"></a>
   <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="Download Windows installer, 7.89 MiB"></a>
   <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="Download Chrome and Edge extension, 0.34 MiB"></a>
   <a href="https://docs.qq.com/doc/DUFpJcFBHdWNkVm9G" title="Join the MemoDock WeChat group. View the QR code in Tencent Docs."><img src="docs/readme/wechat-en.svg" width="156" height="46" alt="Join the MemoDock WeChat group. View the QR code in Tencent Docs."></a>
@@ -190,6 +191,7 @@ I like seeing AI companies compete. I can use whichever tool works best today an
 | Platform | Download v0.0.25 | Other options |
 | --- | --- | --- |
 | macOS 14+ · Apple silicon | [App ZIP · 6.73 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-arm64.dmg) |
+| macOS 14+ · Intel (x86_64) | [App ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-x64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-x64.dmg) |
 | Windows x64 | [Installer · 7.89 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64-setup.exe) | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64.zip) |
 | Chrome or Edge 116+ | [Browser extension](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-browser-extension.zip) | [Install and pair](docs/guide.md#browser-extension) |
 
@@ -281,7 +283,7 @@ The original archive connection offers [10 tools](docs/mcp.md#tools). Select a c
 
 ## Under the hood
 
-I wanted to leave MemoDock running while I worked and look things up as I went. I built the desktop app in Go with [Viva](https://github.com/vivaui/viva). The Mac ZIP is 6.73 MiB and the Windows installer is 7.89 MiB. Full-text search runs locally without a model download.
+I wanted to leave MemoDock running while I worked and look things up as I went. I built the desktop app in Go with [Viva](https://github.com/vivaui/viva). The Mac ZIP for Apple silicon is 6.73 MiB and the Windows installer is 7.89 MiB. Full-text search runs locally without a model download.
 
 **Memory use on one Mac.** The v0.0.13 archive held 252 conversations, 11,852 messages and 206 attachment records. Over 21 readings from the OS process API, the median physical memory footprint was about 111 MiB for that workload.
 
@@ -296,7 +298,7 @@ I wanted to leave MemoDock running while I worked and look things up as I went. 
 <details>
 <summary>Run from source</summary>
 
-On an Apple silicon Mac with Go 1.26+, Python 3.9+ and Xcode Command Line Tools, run the following commands from the repository root.
+On a Mac running macOS 14 or later, install Go 1.26+, Python 3.9+ and Xcode Command Line Tools. The build defaults to your Mac’s architecture, Apple silicon or Intel. Run these commands from the repository root.
 
 ```sh
 /usr/bin/python3 -B packages/desktop/build-mac.py build

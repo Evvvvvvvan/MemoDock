@@ -65,6 +65,8 @@ func assetName(version string) string {
 	switch runtime.GOOS + "/" + runtime.GOARCH {
 	case "darwin/arm64":
 		return "MemoDock-" + version + "-macos-arm64.zip"
+	case "darwin/amd64":
+		return "MemoDock-" + version + "-macos-x64.zip"
 	case "windows/amd64":
 		return "MemoDock-" + version + "-windows-x64.exe"
 	}

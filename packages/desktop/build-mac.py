@@ -1,5 +1,6 @@
 """macOS桌面构建只需要Go和Command Line Tools。"""
 from pathlib import Path
+import argparse
 import json
 import os
 import platform
@@ -21,7 +22,7 @@ def output(*args):
     return subprocess.check_output(args, cwd=VIVA, text=True).strip()
 
 
-def build():
+def build(arch):
     DIST.mkdir(exist_ok=True)
     # Viva的macOS后端默认编译网页宿主。仅在本次构建中排除这个可选组件，不改模块缓存。
     with tempfile.TemporaryDirectory(prefix="memodock-native-") as temp:
@@ -32,13 +33,15 @@ def build():
         (darwin / "web_darwin.m").unlink()
         shutil.copyfile(ROOT / "scripts/native-host.go.txt", darwin / "web_darwin.go")
         # 链接下限与应用包LSMinimumSystemVersion一致，避免默认继承构建机的SDK版本。
-        env = os.environ.copy()
+        env = dict(os.environ, GOARCH="amd64" if arch == "x64" else "arm64", CGO_ENABLED="1")
         for key in ("CGO_CFLAGS", "CGO_LDFLAGS"):
             env[key] = (env.get(key) or "-O2 -g") + " -mmacosx-version-min=14.0"
         binary = DIST / "MemoDock"
         subprocess.run(["go", "build", "-mod=vendor", "-trimpath",
                         f"-ldflags=-s -w -X memodock/desktop/backend.version={VERSION}",
                         "-o", binary, "."], cwd=src, env=env, check=True)
+        if output("lipo", "-archs", binary) != ("x86_64" if arch == "x64" else "arm64"):
+            raise RuntimeError("桌面程序与目标架构不符")
         linked = output("otool", "-L", binary)
         if "WebKit.framework" in linked or "libnode" in linked:
             raise RuntimeError("请检查桌面平台依赖")
@@ -105,8 +108,8 @@ def create_dmg(app, image):
     image.chmod(0o644)
 
 
-def package(release=False):
-    output_dir = ROOT / "release/viva/mac-arm64"
+def package(arch, release=False):
+    output_dir = ROOT / f"release/viva/mac-{arch}"
     output_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".build-", dir=output_dir) as temp:
         app = Path(temp) / "volume" / "MemoDock.app"
@@ -145,7 +148,7 @@ def package(release=False):
             shutil.copy2(src / "LICENSE", licenses / (name + "-LICENSE"))
 
         # 先验签和压缩，再替换该版本输出，避免把部分构建留给用户。
-        archive = Path(temp) / f"MemoDock-{VERSION}-macos-arm64.zip"
+        archive = Path(temp) / f"MemoDock-{VERSION}-macos-{arch}.zip"
         subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", app], check=True)
         for path in [app, *app.rglob("*")]:
             path.chmod(0o755 if path.is_dir() or path == contents / "MacOS/MemoDock" else 0o644)
@@ -177,8 +180,13 @@ def package(release=False):
 
 
 if __name__ == "__main__":
-    if platform.system() != "Darwin" or platform.machine() != "arm64":
-        sys.exit("请在Apple Silicon Mac构建桌面应用")
-    build()
-    if sys.argv[1:] != ["build"]:
-        package(release=sys.argv[1:] == ["release"])
+    native = {"arm64": "arm64", "x86_64": "x64"}.get(platform.machine())
+    if platform.system() != "Darwin" or not native:
+        sys.exit("请在Apple Silicon或Intel Mac构建桌面应用")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("build", "package", "release"), nargs="?", default="package")
+    parser.add_argument("--arch", choices=("arm64", "x64"), default=native)
+    args = parser.parse_args()
+    build(args.arch)
+    if args.action != "build":
+        package(args.arch, release=args.action == "release")

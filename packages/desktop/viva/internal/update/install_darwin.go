@@ -2,12 +2,15 @@ package update
 
 import (
 	"archive/zip"
+	"debug/macho"
+	"encoding/binary"
 	"errors"
 	"golang.org/x/sys/unix"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -36,7 +39,20 @@ func validTarget(target string) bool {
 		return false
 	}
 	info, e = os.Lstat(binaryPath(target))
-	return e == nil && info.Mode().IsRegular()
+	if e != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	// 升级前核对实际架构，防止同版分包误命名后跨架构替换。
+	file, err := os.Open(binaryPath(target))
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	var header macho.FileHeader
+	return binary.Read(file, binary.LittleEndian, &header) == nil &&
+		header.Magic == macho.Magic64 && header.Type == macho.TypeExec &&
+		(runtime.GOARCH == "arm64" && header.Cpu == macho.CpuArm64 ||
+			runtime.GOARCH == "amd64" && header.Cpu == macho.CpuAmd64)
 }
 
 // Mac会交换整个应用包。即使数据目录通过外部符号链接进入包内，也不能把用户数据一起换走。

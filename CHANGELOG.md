@@ -1,6 +1,6 @@
 ## MemoDock 0.0.25
 
-**[Mac ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-arm64.zip) · [Windows EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64.exe)** · [Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-arm64.dmg) · [Windows installer / 安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64.zip) · [Chrome / Edge 1.2.8](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-browser-extension.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/SHA256SUMS.txt)
+**[Mac (Apple silicon) ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-arm64.zip) · [Mac (Intel) ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-x64.zip) · [Windows EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64.exe)** · [Mac (Apple silicon) DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-arm64.dmg) · [Mac (Intel) DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-x64.dmg) · [Windows installer / 安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64.zip) · [Chrome / Edge 1.2.8](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-browser-extension.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/SHA256SUMS.txt)
 
 ### 中文 · 多台电脑一起用，在自己的存储里备份
 
@@ -9,6 +9,7 @@
 - **让几台电脑同步同一份历史** 在「项目接力 → 设备互联 → 自动同步与备份」选择自己的同步文件夹、WebDAV或设备组中心。首台生成恢复码并单独保存，其他电脑填入同一码。可选双向同步、仅备份或仅拉取。也可以从自己的HTTPS地址读取加密备份。
 - **用自己的电脑管理设备组** 选一台电脑建立中心，填写监听地址和其他设备可达的域名或IP及端口。用一次性邀请加入，查看在线设备，向多台发送或撤销成员。公网映射或VPN由你配置，记忆坞不提供中转服务。
 - **临时分享几段对话** 在同一局域网内可直接发一次邀请。收件人核对标题和目标项目后再融合。可选的项目摘要先进入待审核。临时发送不含附件原件和独立思考字段。
+- **在Intel Mac上运行记忆坞** macOS 14及以上版本可下载原生Intel版（x64）的ZIP或DMG。搭载Apple芯片的Mac请继续选用arm64版。以后在应用内更新时会自动选择对应架构。
 
 #### 🎨 体验优化
 
@@ -22,6 +23,7 @@
 - **Keep several computers in sync** Open Project handoff → Devices → Sync & backup. Choose a synced folder, WebDAV or your own device hub. Save the recovery code separately and use it on each computer. Choose two-way sync, backup only or pull only. You can also pull an encrypted backup from your own HTTPS address.
 - **Run a device group** Pick a computer to host the hub. Set a listening address and an address reachable from the other computers. Use one-time invitations, see online devices, send to several members or revoke access. You control port forwarding or VPN access. MemoDock runs no relay.
 - **Share selected chats** Use a one-time local network invitation. The recipient reviews titles and chooses a project before merging. Project summaries go to review. This transfer skips attachment files and separate reasoning fields.
+- **Run MemoDock on an Intel Mac** On macOS 14 or later, download the native Intel (x64) ZIP or DMG. On Apple silicon, keep using arm64. In-app updates stay on the same architecture.
 
 #### 🎨 Improvements
 

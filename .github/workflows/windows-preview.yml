@@ -25,6 +25,8 @@ jobs:
         include:
           - os: macos-15
             platform: macos-arm64
+          - os: macos-15-intel
+            platform: macos-x64
           - os: windows-2025
             platform: windows-x64
     runs-on: ${{ matrix.os }}
@@ -37,6 +39,7 @@ jobs:
           persist-credentials: false
           ref: ${{ github.event.release.tag_name || inputs.tag }}
       - name: Download the release files and verify the tag
+        id: download
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -45,18 +48,26 @@ jobs:
           python_cmd=python3
           if [[ "$RUNNER_OS" == 'Windows' ]]; then python_cmd=python; fi
           test "$("$python_cmd" -B scripts/release.py check)" = "$TAG"
+          # 手工复验历史版本时，旧标签没有Intel下载项。
+          if [[ "$PLATFORM" == macos-x64 && "$TAG" == v0.0.* && "${TAG##*.}" -lt 25 ]]; then
+            echo "No Intel release for $TAG"
+            exit 0
+          fi
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "MemoDock-${TAG#v}-$PLATFORM*" --pattern SHA256SUMS.txt --dir bundle
-          if [[ -f scripts/check-upgrade.py ]]; then
+          echo "available=true" >> "$GITHUB_OUTPUT"
+          # 0.0.25是首个Intel安装包，没有同架构的历史发布包。
+          if [[ -f scripts/check-upgrade.py && "$PLATFORM/$TAG" != macos-x64/v0.0.25 ]]; then
             "$python_cmd" -B scripts/check-upgrade.py --download "$RUNNER_TEMP/baseline"
+            echo "baseline=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Verify Mac image and run the downloaded app
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && steps.download.outputs.available == 'true'
         run: python3 -B scripts/release.py check-mac bundle
       - name: Verify downloaded Windows app and installer
         if: runner.os == 'Windows'
         run: ./scripts/check-windows.ps1
       - name: Verify rollback and upgrade with the published download
-        if: hashFiles('scripts/check-upgrade.py') != ''
+        if: steps.download.outputs.baseline == 'true'
         shell: bash
         run: |
           python_cmd=python3

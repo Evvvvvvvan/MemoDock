@@ -113,8 +113,60 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  mac-intel:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: packages/desktop/viva/go.mod
+          cache-dependency-path: packages/desktop/viva/go.sum
+      - name: Build and launch MemoDock on Intel hardware
+        id: intel
+        run: |
+          test "$(uname -m)" = x86_64
+          test "$(go env GOARCH)" = amd64
+          tag=$(python3 -B scripts/release.py check)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          /usr/bin/python3 -B packages/desktop/build-mac.py release
+          app=packages/desktop/release/viva/mac-x64/MemoDock.app/Contents/MacOS/MemoDock
+          lipo -info "$app"
+          test "$(lipo -archs "$app")" = x86_64
+          python3 -B scripts/check-desktop.py "$app" --launch
+          cd packages/desktop/release/viva
+          shasum -a 256 MemoDock-*-macos-x64.dmg MemoDock-*-macos-x64.zip > SHA256SUMS.txt
+          shasum -a 256 -c SHA256SUMS.txt
+      - name: Exercise Intel desktop, sync, updates and both languages
+        working-directory: packages/desktop/viva
+        run: |
+          export MEMODOCK_TEST_DMG="$(find "$GITHUB_WORKSPACE/packages/desktop/release/viva" -maxdepth 1 -name '*-macos-x64.dmg')"
+          test -f "$MEMODOCK_TEST_DMG"
+          MEMODOCK_TEST_APP="$GITHUB_WORKSPACE/packages/desktop/release/viva/mac-x64/MemoDock.app/Contents/MacOS/MemoDock" go test -race -count=1 ./...
+          go test -tags vivahead -count=1 -run '^TestHandoffScreens$' .
+      - name: Download the previous Intel release for upgrade testing
+        id: intel_baseline
+        if: steps.intel.outputs.tag != 'v0.0.25' && github.event_name != 'pull_request' && github.repository == 'Evvvvvvvan/MemoDock' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/codex/'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/check-upgrade.py --download "$RUNNER_TEMP/baseline"
+      - name: Verify automatic Intel rollback and upgrade
+        if: steps.intel_baseline.outcome == 'success'
+        run: python3 -B scripts/check-upgrade.py packages/desktop/release/viva "$RUNNER_TEMP/baseline"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: intel-builds
+          path: |
+            packages/desktop/release/viva/MemoDock-*-macos-x64.dmg
+            packages/desktop/release/viva/MemoDock-*-macos-x64.zip
+            packages/desktop/release/viva/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
   windows:
-    needs: desktop
+    needs: [desktop, mac-intel]
     runs-on: windows-2025
     timeout-minutes: 12
     steps:
@@ -125,6 +177,17 @@ jobs:
         with:
           name: desktop-builds
           path: bundle
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: intel-builds
+          path: intel
+      - name: Verify and combine downloads from both Mac architectures
+        shell: bash
+        run: |
+          (cd intel && sha256sum -c SHA256SUMS.txt)
+          mv intel/MemoDock-*-macos-x64.{dmg,zip} bundle/
+          LC_ALL=C sort -k2 bundle/SHA256SUMS.txt intel/SHA256SUMS.txt > combined.txt
+          mv combined.txt bundle/SHA256SUMS.txt
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows-tests

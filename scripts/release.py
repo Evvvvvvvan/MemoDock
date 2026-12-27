@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import plistlib
 import re
 import subprocess
@@ -16,10 +17,12 @@ DESKTOP = json.loads((ROOT / "packages/desktop/package.json").read_text(encoding
 VERSION = DESKTOP["version"]
 TAG = "v" + VERSION
 PREFIX = "MemoDock-" + VERSION + "-"
-MAC = (PREFIX + "macos-arm64.dmg", PREFIX + "macos-arm64.zip")
+MAC_ARM = (PREFIX + "macos-arm64.dmg", PREFIX + "macos-arm64.zip")
+MAC_INTEL = (PREFIX + "macos-x64.dmg", PREFIX + "macos-x64.zip")
+MAC = MAC_INTEL if platform.machine() == "x86_64" else MAC_ARM
 WINDOWS = (PREFIX + "windows-x64-setup.exe", PREFIX + "windows-x64.zip", PREFIX + "windows-x64.exe")
 EXTENSION = PREFIX + "browser-extension.zip"
-FILES = MAC + WINDOWS + (EXTENSION,)
+FILES = MAC_ARM + MAC_INTEL + WINDOWS + (EXTENSION,)
 CHECKSUMS = "SHA256SUMS.txt"
 GUIDES = ("README.md", "README.zh-CN.md", "docs/guide.md", "docs/guide.zh-CN.md")
 
@@ -111,12 +114,13 @@ def verify(directory, names=FILES, seal=False):
                 require(exe.read(2) == b"MZ", f"{path.name} 不是Windows程序")
         if path.suffix == ".zip":
             with zipfile.ZipFile(path) as archive:
-                root = "MemoDock.app/" if path.name in MAC else "MemoDock/"
+                mac = path.name in MAC_ARM + MAC_INTEL
+                root = "MemoDock.app/" if mac else "MemoDock/"
                 entries = archive.namelist()
                 require(len(entries) == len(set(entries)) and archive.testzip() is None, f"{path.name} 无法完整解压")
                 prefix = ""
                 if path.name != EXTENSION:
-                    resources = "Contents/Resources" if path.name in MAC else "Resources"
+                    resources = "Contents/Resources" if mac else "Resources"
                     prefix = f"{root}{resources}/licenses/MemoDock-"
                 # Windows检出可能使用CRLF，跨平台核对时仅统一换行。
                 for notice in ("LICENSE", "NOTICE"):
@@ -138,6 +142,12 @@ def verify(directory, names=FILES, seal=False):
                             not n.endswith((".test.exe", ".db", ".log", ".env", ".sqlite")) for n in entries),
                         f"{path.name} 内含非发行文件")
                 require(any(n.endswith("/licenses/KaTeX-LICENSE") for n in entries), "缺少第三方声明")
+                if mac:
+                    # 在汇总包的Windows机器上也要核对Mach-O文件头，防止两份ZIP同架构或错名。
+                    cpu = 0x01000007 if path.name in MAC_INTEL else 0x0100000C
+                    with archive.open(root + "Contents/MacOS/MemoDock") as binary:
+                        require(binary.read(8) == bytes.fromhex("cffaedfe") + cpu.to_bytes(4, "little"),
+                                f"{path.name} 与Mac程序架构不符")
                 if path.name == WINDOWS[1]:
                     binary = archive.read("MemoDock/MemoDock.exe")
                     require(binary == (directory / WINDOWS[2]).read_bytes(), "独立EXE与ZIP内程序不一致")
@@ -198,7 +208,8 @@ def activate_mac(source):
     # 只切换本维护工作区的日常程序。数据目录和已配置的Stdio路径保持不变。
     import fcntl
     data = Path.home() / ".memodock"
-    app = ROOT / "packages/desktop/release/viva/mac-arm64/MemoDock.app"
+    folder = "mac-x64" if MAC == MAC_INTEL else "mac-arm64"
+    app = ROOT / "packages/desktop/release/viva" / folder / "MemoDock.app"
     binary = app / "Contents/MacOS/MemoDock"
     require(binary.is_file() and not app.is_symlink(), "未找到日常应用，请核对安装路径")
     old = plistlib.loads((app / "Contents/Info.plist").read_bytes())

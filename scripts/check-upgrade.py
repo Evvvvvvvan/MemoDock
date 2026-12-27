@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 import time
 
-from release import CHECKSUMS, MAC, ROOT, VERSION, WINDOWS, require, sha
+from release import CHECKSUMS, MAC, MAC_INTEL, ROOT, VERSION, WINDOWS, require, sha
 
 
 WINDOWS_HOST = os.name == "nt"
@@ -30,6 +30,7 @@ def baseline():
     # 只取正式版本，避免误选历史高编号预览版。
     versions = re.findall(r"^## MemoDock (\d+\.\d+\.\d+)$", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M)
     require(len(versions) >= 2 and versions[0] == VERSION, "Expected current and previous release notes")
+    require(DOWNLOAD not in MAC_INTEL or VERSION != "0.0.25", "Intel support starts at 0.0.25. Use check-mac for this first release.")
     return versions[1], DOWNLOAD.replace(f"-{VERSION}-", f"-{versions[1]}-")
 
 
@@ -230,6 +231,7 @@ def exercise(home, old, package, previous, *, legacy_bundle=False, new_helper=Fa
 
 # 反馈过更新失败的版本需用旧助手实测。PR 环境只下载公开文件，运行前核对固定摘要。
 def verify_legacy(packages):
+    require(DOWNLOAD not in MAC_INTEL, "0.0.15 has no Intel release")
     previous = "0.0.15"
     name = DOWNLOAD.replace(f"-{VERSION}-", f"-{previous}-")
     digest = ("8004bb3f0b9c0ce07c1a12657c35fbb4d901d21a2bf31533cf02b31d7d9fdf6f" if WINDOWS_HOST else

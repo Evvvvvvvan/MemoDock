@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"memodock/desktop/backend"
+	"memodock/desktop/internal/devicelink"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -219,15 +220,35 @@ func checkDeviceGroup(t *testing.T, a, b deviceScreen) deviceScreen {
 	}
 	hub := &a.relayState.device.group
 	hub.name, hub.listen, hub.endpoint = "Atlas hub", address, address
+	if hub.hostStorage || hub.capacity != devicelink.DefaultVaultLimit {
+		t.Fatal("中心创建前未默认关闭备份托管或容量缺失")
+	}
+	a.click(tr("在本机托管组内加密备份"))
+	if !hub.hostStorage {
+		t.Fatal("无法显式选择备份托管")
+	}
+	a.click(tr("在本机托管组内加密备份"))
 	a.run("建立并启动中心")
-	if hub.Role != "host" || hub.ID == "" || hub.Problem != "" {
+	if hub.Role != "host" || hub.ID == "" || hub.Problem != "" || hub.StorageEnabled || hub.StorageLimit != 0 {
 		t.Fatal("中心未启动", hub.Problem)
 	}
 	a.run("邀请设备")
+	old := hub.Invite
+	a.run("刷新")
+	if hub.Invite == "" || hub.Invite != old {
+		t.Fatal("刷新丢失仍在有效期内的邀请")
+	}
 	a.run("撤销邀请")
 	if hub.Invite != "" {
 		t.Fatal("撤销后仍显示邀请")
 	}
+	a.run("邀请设备")
+	old = hub.Invite
+	a.run("组内发送")
+	if _, err := devicelink.Join(t.Context(), "old", old); err == nil || hub.Invite != "" {
+		t.Fatal("离开管理页仍可使用邀请")
+	}
+	a.run("管理设备")
 	for i, member := range []deviceScreen{b, c} {
 		a.run("邀请设备")
 		a.click(tr("复制邀请"))
@@ -264,6 +285,10 @@ func checkDeviceGroup(t *testing.T, a, b deviceScreen) deviceScreen {
 		if len(d.group.Inbox) != 1 {
 			t.Fatal("收件箱缺少传输")
 		}
+		expires, err := time.Parse(time.RFC3339Nano, d.group.Inbox[0].Expires)
+		if err != nil || a.relayState.device.Expires != expires.UTC().Format("2006-01-02T15:04:05.000Z") {
+			t.Fatal("发送端与中心的撤回截止时间不一致")
+		}
 		if member.model == c.model {
 			d.target = t.TempDir()
 			member.run("预览")
@@ -287,6 +312,26 @@ func checkDeviceGroup(t *testing.T, a, b deviceScreen) deviceScreen {
 		t.Fatal("未读回全部成员处理结果")
 	}
 	a.run("完成")
+
+	// 预览期间撤回后，收件端不能再次提交失效的确认。
+	for _, client := range []deviceScreen{a, b} {
+		client.run("设备互联")
+		client.run("我的设备组")
+	}
+	a.run("组内发送")
+	target := &b.relayState.device.group
+	a.click(target.Name + " · " + short(target.ID, 8))
+	a.click("codex · Atlas")
+	a.run("发送到 1 台设备")
+	b.run("刷新")
+	b.run("收件箱")
+	b.run("预览")
+	a.run("取消发送")
+	b.run("确认融合")
+	if d := b.relayState.device; d.State != "closed" || d.Problem == "" {
+		t.Fatal("已撤回的预览未关闭或缺少原因")
+	}
+	b.run("完成")
 	return c
 }
 
@@ -296,13 +341,25 @@ func checkDeviceVault(t *testing.T, a, b, c deviceScreen) {
 		v := &s.relayState.device.vault
 		for until := time.Now().Add(10 * time.Second); v.Running && time.Now().Before(until); {
 			time.Sleep(20 * time.Millisecond)
-			s.run("刷新")
+			s.vaultRequest("vault")
+			s.wait()
 		}
 		if !v.Enabled || v.Problem != "" || v.Running || v.Last == "" || v.key != "" || v.password != "" {
 			t.Fatal("同步未完成或恢复码未清理", v.Problem)
 		}
 	}
 	a.run("设备互联")
+	a.run("我的设备组")
+	a.run("开启托管")
+	hub := &a.relayState.device.group
+	if !hub.StorageEnabled || hub.StorageLimit != devicelink.DefaultVaultLimit {
+		t.Fatal("手动开启托管失败")
+	}
+	hub.capacity = 1 << 30
+	a.run("保存上限")
+	if hub.StorageLimit != hub.capacity || hub.StorageLimit != 1<<30 {
+		t.Fatal("未保存托管上限")
+	}
 	a.run("自动同步与备份")
 	a.click("WebDAV")
 	source := &a.relayState.device.vault
@@ -326,6 +383,7 @@ func checkDeviceVault(t *testing.T, a, b, c deviceScreen) {
 	a.click(tr("我已妥善保存这份恢复码"))
 	a.run("保存并开始同步")
 	waitForSync(a)
+	a.run("刷新")
 	if !source.PushOnly || source.Pushed != 1 || a.driver.Clipboard() != "" {
 		t.Fatal("本机未生成首份加密备份，或恢复码仍在剪贴板")
 	}
@@ -378,5 +436,14 @@ func checkDeviceVault(t *testing.T, a, b, c deviceScreen) {
 	waitForSync(c)
 	if v := c.relayState.device.vault; v.Pushed != 0 || v.Pulled != 0 {
 		t.Fatalf("重复同步没有收敛，上传%d段、拉取%d段", v.Pushed, v.Pulled)
+	}
+	a.run("我的设备组")
+	if hub.StorageBytes <= 0 || hub.StorageLimit != 1<<30 {
+		t.Fatal("中心未显示组内密文占用")
+	}
+	a.groupRequest("storage", "")
+	a.wait()
+	if hub.StorageEnabled || len(hub.Peers) != 3 {
+		t.Fatal("停止托管未生效或影响了设备注册")
 	}
 }

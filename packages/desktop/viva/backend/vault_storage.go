@@ -23,6 +23,8 @@ import (
 const vaultObjectLimit = 9 << 20
 const vaultChunk = 8 << 20
 
+var errVaultUnchanged = errors.New("backup not modified")
+
 var vaultIndexName = regexp.MustCompile(`^[A-Z2-7]{26}\.index$`)
 var errVaultLocation = errors.New("请选择独立同步文件夹、现有HTTPS WebDAV目录或HTTPS索引链接")
 var errVaultNetwork = errors.New("无法访问备份位置，请检查地址、权限、容量和网络")
@@ -39,8 +41,17 @@ type vaultStore struct {
 	group       *devicelink.Config
 	client      *http.Client
 	incremental bool
+	skipPush    bool
+	etag        string
 	bundle      map[string]*zip.File
 	linkIndex   []byte
+	progress    func(stage string, done, total int)
+}
+
+func (v *vaultStore) report(stage string, done, total int) {
+	if v.progress != nil {
+		v.progress(stage, done, total)
+	}
 }
 
 func (cfg vaultConfig) storage(dir string, group *devicelink.Config) (*vaultStore, error) {
@@ -250,11 +261,18 @@ func (v *vaultStore) openLink(ctx context.Context) (func(), error) {
 	if err != nil {
 		return nil, errVaultLocation
 	}
+	if v.incremental && v.etag != "" {
+		req.Header.Set("If-None-Match", v.etag)
+	}
 	resp, err := v.client.Do(req)
 	if err != nil {
 		return nil, errVaultNetwork
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotModified && req.Header.Get("If-None-Match") != "" {
+		return nil, errVaultUnchanged
+	}
+	v.etag = resp.Header.Get("ETag")
 	if resp.StatusCode != 200 {
 		return nil, errVaultNetwork
 	}
@@ -275,7 +293,11 @@ func (v *vaultStore) openLink(ctx context.Context) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	closeFile := func() { v.bundle = nil; f.Close(); os.Remove(f.Name()) }
+	closeFile := func() {
+		v.bundle = nil
+		f.Close()
+		os.Remove(f.Name())
+	}
 	size, err := io.Copy(f, io.LimitReader(r, maxBundle+1))
 	if err != nil || size > maxBundle {
 		closeFile()

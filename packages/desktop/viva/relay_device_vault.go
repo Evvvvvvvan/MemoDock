@@ -9,9 +9,9 @@ import (
 )
 
 type vaultStatus struct {
-	Enabled, PullOnly, PushOnly, Running bool
-	Kind, Path, User, Last, Problem      string
-	Pushed, Pulled                       int
+	Enabled, PullOnly, PushOnly, Running, Interrupt bool
+	Kind, Path, User, Last, Problem, Stage, Success string
+	Pushed, Pulled, Done, Total                     int
 }
 
 type deviceVault struct {
@@ -73,8 +73,13 @@ func (m *model) deviceVaultView(d *devicePanel) {
 		return
 	}
 	relayHint(tr("同步范围是整个资料库，包括思考、正文、附件、记忆和项目路径。远端保存加密内容，本机保存恢复码。启动时及每5分钟按所选方向同步，不传播删除。"))
-	if v.Problem != "" {
-		relayHint(tr(v.Problem))
+	if !v.Running && v.Problem != "" {
+		for _, part := range strings.Split(v.Problem, "\n") {
+			relayHint(tr(part))
+		}
+		if v.Success != "" {
+			relayHint(fmt.Sprintf(tr("上次完整同步 %s"), adminDate(v.Success)))
+		}
 		if !v.Enabled {
 			return
 		}
@@ -93,15 +98,32 @@ func (m *model) deviceVaultView(d *devicePanel) {
 			if v.Last != "" {
 				relayHint(fmt.Sprintf(tr("上次同步 %s · 上传 %d 段对话 · 接收 %d 段对话"), adminDate(v.Last), v.Pushed, v.Pulled))
 			}
+			if v.Running {
+				stage := tr("正在读取备份清单…")
+				if v.Stage == "pull" {
+					stage = tr("正在核对远端记录")
+				}
+				if v.Stage == "push" {
+					stage = tr("正在核对本机记录")
+				}
+				if v.Total > 0 {
+					stage += fmt.Sprintf(" · %d / %d", v.Done, v.Total)
+				}
+				if v.Interrupt {
+					stage = tr("正在取消本轮…")
+				}
+				relayHint(stage)
+			}
 			relayLine(32, func() {
 				if ui.Button(tr("立即同步")).Small().Primary().Disabled(busy || v.Running).Clicked() {
 					m.vaultRequest("vaultRun")
 				}
-				if ui.Button(tr("刷新")).Small().Outline().Disabled(busy).Clicked() {
+				if v.Running {
+					if ui.Button(tr("取消本轮")).Small().Outline().Disabled(busy || v.Interrupt).Clicked() {
+						m.vaultRequest("vaultCancel")
+					}
+				} else if ui.Button(tr("刷新")).Small().Outline().Disabled(busy).Clicked() {
 					m.vaultRequest("vault")
-				}
-				if v.Running || d.busy == "vaultRun" {
-					adminStatus(tr("同步中"), true)
 				}
 				ui.Spacer()
 				if ui.Button(tr("停止同步")).Small().Outline().Disabled(busy || v.Running).Clicked() {

@@ -47,8 +47,9 @@ type Delivery struct {
 }
 
 type Roster struct {
-	Peers []Peer     `json:"peers"`
-	Inbox []Delivery `json:"inbox"`
+	Peers          []Peer     `json:"peers"`
+	Inbox          []Delivery `json:"inbox"`
+	StorageEnabled bool       `json:"storageEnabled"`
 }
 
 type hubBatch struct {
@@ -62,19 +63,20 @@ type hubBatch struct {
 
 // 注册表只持久化设备名、编号与凭据摘要。每批内容由收件人共享，最后一次确认即释放。
 type Hub struct {
-	mu              sync.Mutex
-	members         []Member
-	save            func([]Member) error
-	seen            map[string]time.Time
-	invitation      string
-	until           time.Time
-	batches         map[string]*hubBatch
-	used, uploading int
-	vault           *os.Root
-	vaultSlots      chan struct{}
+	mu                     sync.Mutex
+	members                []Member
+	save                   func([]Member, int64) error
+	seen                   map[string]time.Time
+	invitation             string
+	until                  time.Time
+	batches                map[string]*hubBatch
+	used, uploading        int
+	vault                  *os.Root
+	vaultSlots             chan struct{}
+	vaultBytes, vaultLimit int64
 }
 
-func NewHub(members []Member, save func([]Member) error) *Hub {
+func NewHub(members []Member, save func([]Member, int64) error) *Hub {
 	return &Hub{members: slices.Clone(members), save: save, seen: map[string]time.Time{}, batches: map[string]*hubBatch{}, vaultSlots: make(chan struct{}, 8)}
 }
 
@@ -98,6 +100,26 @@ func (h *Hub) Invite(secret string) {
 		h.invitation = hubHash(secret)
 		h.until = time.Now().Add(hubLifetime)
 	}
+}
+
+func (h *Hub) InvitationExpiry() time.Time {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.invitation != "" && time.Now().Before(h.until) {
+		return h.until
+	}
+	return time.Time{}
+}
+
+// 旧页面晚到的撤销只对应那份邀请，不能影响之后生成的新邀请。
+func (h *Hub) RevokeInvite(invite string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if i := strings.LastIndexByte(invite, '/'); i >= 0 && hubHash(invite[i+1:]) == h.invitation && time.Now().Before(h.until) {
+		h.invitation = ""
+		return true
+	}
+	return false
 }
 
 func (h *Hub) Close() {
@@ -134,7 +156,7 @@ func (h *Hub) acknowledge(b *hubBatch, id string) {
 
 func (h *Hub) replace(next []Member) error {
 	if h.save != nil {
-		if err := h.save(slices.Clone(next)); err != nil {
+		if err := h.save(slices.Clone(next), h.vaultLimit); err != nil {
 			return err
 		}
 	}
@@ -261,7 +283,7 @@ func (h *Hub) send(r *http.Request, hash string) (Delivery, int) {
 
 func (h *Hub) roster(id string, now time.Time) Roster {
 	h.seen[id] = now
-	result := Roster{Peers: []Peer{}, Inbox: []Delivery{}}
+	result := Roster{Peers: []Peer{}, Inbox: []Delivery{}, StorageEnabled: h.vault != nil}
 	for i, m := range h.members {
 		result.Peers = append(result.Peers, Peer{ID: m.ID, Name: m.Name, Online: i == 0 || now.Sub(h.seen[m.ID]) < 45*time.Second})
 	}

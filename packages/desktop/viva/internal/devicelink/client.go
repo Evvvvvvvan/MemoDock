@@ -30,6 +30,7 @@ type Config struct {
 	Listen                    string
 	DER, Key                  []byte
 	Members                   []Member
+	StorageLimit              int64 `json:",omitempty"`
 }
 
 var errCenter = errors.New("无法连接设备中心，请检查地址、证书和网络")
@@ -64,7 +65,7 @@ func Create(name, listen, endpoint string) (*Config, error) {
 	return c, nil
 }
 
-func (c *Config) Start(save func([]Member) error) (*Hub, func(), error) {
+func (c *Config) Start(save func([]Member, int64) error) (*Hub, func(), error) {
 	cert, err := x509.ParseCertificate(c.DER)
 	pin := sha256.Sum256(c.DER)
 	if err != nil || len(c.Key) != ed25519.PrivateKeySize || !bytes.Equal(pin[:], c.Pin) || !ed25519.PrivateKey(c.Key).Public().(ed25519.PublicKey).Equal(cert.PublicKey) ||
@@ -80,6 +81,7 @@ func (c *Config) Start(save func([]Member) error) (*Hub, func(), error) {
 		return nil, nil, errors.New("设备中心未能启动，请检查监听地址和端口占用")
 	}
 	h := NewHub(c.Members, save)
+	h.vaultLimit = c.StorageLimit
 	cfg := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{{Certificate: [][]byte{c.DER}, PrivateKey: ed25519.PrivateKey(c.Key)}}}
 	server := &http.Server{Handler: h, ReadHeaderTimeout: 8 * time.Second, ReadTimeout: time.Minute, WriteTimeout: 2 * time.Minute,
 		IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192, ErrorLog: log.New(io.Discard, "", 0)}
@@ -169,7 +171,12 @@ func (c *Config) request(ctx context.Context, action string, params url.Values, 
 	case 409:
 		return status, errors.New("设备名已使用或设备组已满")
 	case 404:
+		if action == "vaultList" {
+			return status, errors.New("中心未开启备份托管，请在中心的管理设备页开启")
+		}
 		return status, errors.New("内容已失效或没有接收权限")
+	case http.StatusInsufficientStorage:
+		return status, errors.New("中心备份空间不足或无法写入，请检查托管上限和可用磁盘空间")
 	default:
 		return status, errors.New("设备中心拒绝请求，请刷新成员并检查容量")
 	}

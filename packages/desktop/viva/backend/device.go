@@ -35,7 +35,7 @@ func (s *service) deviceAction(ctx context.Context, req M) (M, error) {
 		return s.vaultAction(ctx, req)
 	}
 	switch action {
-	case "host", "group", "join", "invite", "uninvite", "leave", "discard", "revoke":
+	case "host", "group", "join", "invite", "uninvite", "leave", "discard", "revoke", "storage":
 		return s.groupAction(ctx, req)
 	case "addresses":
 		addresses, err := devicelink.Addresses()
@@ -82,9 +82,9 @@ func (s *service) deviceAction(ctx context.Context, req M) (M, error) {
 				raw, err = group.Get(ctx, delivery)
 			} else {
 				raw, err = devicelink.Receive(ctx, str(req["invite"]), deviceLimit)
-			}
-			if err != nil {
-				return nil, errors.New("无法接收，请检查邀请、局域网和防火墙，必要时重新创建邀请")
+				if err != nil {
+					return nil, errors.New("无法接收，请检查邀请、局域网和防火墙，必要时重新创建邀请")
+				}
 			}
 		}
 		if err != nil {
@@ -106,6 +106,12 @@ func (s *service) deviceAction(ctx context.Context, req M) (M, error) {
 					return nil, err
 				}
 				delivery = sent.ID
+				// 中心在收齐整批内容后开始计时，慢速上传不应缩短撤回窗口。
+				if end, e := time.Parse(time.RFC3339Nano, sent.Expires); e == nil {
+					cancel()
+					until = end
+					life, cancel = context.WithDeadline(s.ctx, until)
+				}
 			} else {
 				invite, ch, err := devicelink.Offer(life, str(req["address"]), raw)
 				if err != nil {
@@ -183,7 +189,7 @@ func (s *service) deviceAction(ctx context.Context, req M) (M, error) {
 				}
 				if !slices.ContainsFunc(roster.Inbox, func(item devicelink.Delivery) bool { return item.ID == d.delivery }) {
 					d.finish("closed")
-					return nil, errors.New("收件已撤回或到期，请刷新收件箱")
+					return M{"session": d.id, "state": d.state, "problem": "收件已撤回或到期，请刷新收件箱"}, nil
 				}
 			}
 			result, err := s.deviceImport(d.project, d.scope, d.raw)

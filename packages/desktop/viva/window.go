@@ -278,20 +278,41 @@ func (m *model) groupHeader(i int, title string) bool {
 	return !m.folded[i]
 }
 
-func (m *model) groupMore(i int, title string, n int) {
-	text := title + " (" + strconv.Itoa(n) + ")"
-	icon := "chevron.right"
-	if m.showEmpty[i] {
-		text = tr("收起") + title
-		icon = "chevron.down"
+func (m *model) groupMore(i int, title string, n int, selected string, children func()) {
+	if n == 0 {
+		return
 	}
-	row := hit(ui.Row().FillWidth().Height(26).Items(ui.Center).PadX(12).Gap(12), text, false)
+	ui.Key("more-" + strconv.Itoa(i))
+	indent := float32(13)
+	if m.sidebarSplit.Pos >= 230 {
+		indent = 17
+	}
+	open := m.showEmpty[i]
+	current := !open && selected != ""
+	row := hit(ui.Row().FillWidth().Height(30).Items(ui.Center).PadX(indent-5).Gap(8), title+" ("+strconv.Itoa(n)+")", current)
 	row.Children(func() {
-		m.icon("tool:"+icon, 10)
-		ui.Text(text).FontSize(12).Muted()
+		arrow := "chevron.right"
+		if open {
+			arrow = "chevron.down"
+		}
+		m.icon("tool:"+arrow, 10)
+		ui.Text(title).FontSize(12).Muted().Shrink(0)
+		ui.Spacer()
+		if current {
+			ui.Text(selected).FontSize(12).Color(ui.PageTheme().Info).Ellipsis().EllipsisTooltip(true)
+		} else {
+			ui.Text(strconv.Itoa(n)).FontSize(12).Muted()
+		}
 	})
 	if row.Clicked() {
-		m.showEmpty[i] = !m.showEmpty[i]
+		m.showEmpty[i] = !open
+	}
+	// 父节点和子列表共用一处展开状态。折叠时保留筛选，子项不挪到外层。
+	if m.showEmpty[i] {
+		ui.Row().FillWidth().PadLeft(indent).Gap(7).Children(func() {
+			rule()
+			ui.Column().Grow(1).Width(0).Gap(2).Children(children)
+		})
 	}
 }
 
@@ -371,7 +392,7 @@ func (m *model) sidebar() {
 					if p.Category != group.category {
 						continue
 					}
-					if m.stats.ByPlatform[p.ID] > 0 || m.filter == p.ID {
+					if m.stats.ByPlatform[p.ID] > 0 || m.filter == p.ID && (m.compact || group.category == "other") {
 						active = append(active, p)
 					} else {
 						idle = append(idle, p)
@@ -395,29 +416,36 @@ func (m *model) sidebar() {
 				}
 				show(active)
 				if !m.compact && len(idle) > 0 {
-					m.groupMore(i, group.more, len(idle))
-					if m.showEmpty[i] {
-						show(idle)
+					var selected string
+					for _, p := range idle {
+						if browsing && p.ID == m.filter {
+							selected = p.Name
+						}
 					}
+					m.groupMore(i, group.more, len(idle), selected, func() { show(idle) })
 				}
 			}
 			if !m.compact && len(m.tags) > 0 && m.groupHeader(3, tr("常用标签")) {
-				for i, tag := range m.tags {
-					if i >= 8 && !m.showEmpty[3] {
-						break
+				show := func(tags []tagSummary) {
+					for _, tag := range tags {
+						ui.Key(tag.Tag)
+						m.nav("number", tag.Tag, tag.Count, browsing && m.manage.tag == tag.Tag, func() {
+							m.leavePane()
+							m.wideReading = false
+							m.resetFilters()
+							m.filter, m.starred, m.manage.tag = "", false, tag.Tag
+							m.search(false, false)
+						})
 					}
-					ui.Key(tag.Tag)
-					m.nav("number", tag.Tag, tag.Count, browsing && m.manage.tag == tag.Tag, func() {
-						m.leavePane()
-						m.wideReading = false
-						m.resetFilters()
-						m.filter, m.starred, m.manage.tag = "", false, tag.Tag
-						m.search(false, false)
-					})
 				}
-				if len(m.tags) > 8 {
-					m.groupMore(3, tr("其他标签"), len(m.tags)-8)
+				n := min(8, len(m.tags))
+				show(m.tags[:n])
+				rest := m.tags[n:]
+				selected := ""
+				if browsing && slices.ContainsFunc(rest, func(tag tagSummary) bool { return tag.Tag == m.manage.tag }) {
+					selected = m.manage.tag
 				}
+				m.groupMore(3, tr("其他标签"), len(rest), selected, func() { show(rest) })
 			}
 		})
 		divider()

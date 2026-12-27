@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -12,6 +13,8 @@ import (
 
 type groupInfo struct {
 	Role, ID, Name, Endpoint, Listen, Invite, Expires, Problem string
+	StorageBytes, StorageLimit                                 int64
+	Revoked                                                    bool
 	devicelink.Roster
 }
 
@@ -19,6 +22,19 @@ type deviceGroup struct {
 	groupInfo
 	tab, setup, name, listen, endpoint, delivery string
 	selected                                     map[string]bool
+	hostStorage                                  bool
+	capacity                                     int64
+}
+
+func (m *model) revokeGroupInvite(invite string) {
+	if invite == "" {
+		return
+	}
+	m.backend("device", []any{map[string]string{"type": "uninvite", "invite": invite}}, nil, func(_ json.RawMessage, err error) {
+		if err != nil {
+			m.notice(tr("无法确认邀请已撤销，请在中心检查设备列表"))
+		}
+	})
 }
 
 func (g *deviceGroup) recipients() []string {
@@ -42,6 +58,12 @@ func (m *model) groupRequest(action, id string) {
 	switch action {
 	case "host":
 		args["name"], args["listen"], args["endpoint"] = strings.TrimSpace(g.name), strings.TrimSpace(g.listen), strings.TrimSpace(g.endpoint)
+		fallthrough
+	case "storage":
+		args["storageEnabled"] = action == "host" && g.hostStorage || action == "storage" && id != ""
+		args["storageLimit"] = g.capacity
+	case "uninvite":
+		args["invite"] = g.Invite
 	case "join":
 		args["name"], args["invite"] = strings.TrimSpace(g.name), strings.TrimSpace(d.code)
 	case "discard", "revoke":
@@ -51,13 +73,26 @@ func (m *model) groupRequest(action, id string) {
 	m.deviceSettings(args, &info, func() {
 		if g.ID != info.ID {
 			g.tab, g.selected = "管理设备", map[string]bool{}
+			g.hostStorage, g.capacity = false, devicelink.DefaultVaultLimit
+		}
+		if info.StorageLimit > 0 {
+			g.capacity = info.StorageLimit
+		} else if g.capacity == 0 {
+			g.capacity = devicelink.DefaultVaultLimit
+		}
+		if info.Expires != "" && info.Expires == g.Expires && info.ID == g.ID && info.Invite == "" {
+			info.Invite = g.Invite
 		}
 		if g.Invite != info.Invite || action == "join" {
 			m.clearDeviceSecrets(d)
 		}
 		g.groupInfo = info
 		if action == "uninvite" {
-			m.notice(tr("设备组邀请已撤销"))
+			if info.Revoked {
+				m.notice(tr("设备组邀请已撤销"))
+			} else {
+				m.notice(tr("邀请已失效或已使用，请核对设备列表"))
+			}
 		}
 		if d.stop != nil {
 			d.stop()
@@ -102,17 +137,20 @@ func (m *model) deviceGroupView(d *devicePanel) {
 		if g.Role == "host" {
 			label = tr("中心")
 		}
-		adminStatus(label, true)
+		adminStatus(label, g.Problem == "")
 		ui.Text(g.Name + " · " + g.Endpoint).FontSize(13).Width(0).Grow(1).Ellipsis().EllipsisTooltip(true)
 		if ui.Button(tr("刷新")).Small().Outline().Disabled(busy).Clicked() {
 			m.groupRequest("group", "")
 		}
 	})
-	ui.Choice(&g.tab, []string{"管理设备", "组内发送", "收件箱"}, tr).FillWidth().Height(28).Disabled(busy).DisabledOptions([]bool{false, m.relayState.project == "", false})
+	if ui.Choice(&g.tab, []string{"管理设备", "组内发送", "收件箱"}, tr).FillWidth().Height(28).Disabled(busy).DisabledOptions([]bool{false, m.relayState.project == "", false}).Changed() {
+		m.revokeGroupInvite(g.Invite)
+		m.clearDeviceSecrets(d)
+	}
 	switch g.tab {
 	case "组内发送":
 		ui.Row().FillWidth().Gap(12).Items(ui.Center).Children(func() {
-			ui.Wrap(tr("仅发送给勾选的设备。中心可读并在内存中暂存内容5分钟，离线设备须在到期前连接。")).Width(0).Grow(1).FontSize(12).LineHeight(18).Muted()
+			ui.Wrap(tr("本次投递给勾选的设备。中心可读并在内存中暂存内容5分钟，离线设备须在到期前连接。")).Width(0).Grow(1).FontSize(12).LineHeight(18).Muted()
 			count := len(g.recipients())
 			label := fmt.Sprintf(tr("发送到 %d 台设备"), count)
 			if count == 1 {
@@ -149,7 +187,7 @@ func (m *model) deviceGroupView(d *devicePanel) {
 	default:
 		relayHint(tr("中心随桌面应用启动，成员自动重连。全库同步需另行开启。"))
 		if g.Role == "host" {
-			relayHint(fmt.Sprintf(tr("监听 %s · 邀请5分钟内有效，每份限一台设备。新邀请会替换旧邀请，请私下分享。"), g.Listen))
+			relayHint(fmt.Sprintf(tr("监听 %s · 邀请5分钟内有效，每份限一台设备。离开管理页将撤销未使用的邀请，请私下分享。"), g.Listen))
 			relayLine(32, func() {
 				if g.Invite == "" {
 					if ui.Button(tr("邀请设备")).Small().Primary().Disabled(busy).Clicked() {
@@ -158,11 +196,14 @@ func (m *model) deviceGroupView(d *devicePanel) {
 				} else {
 					m.copySecret(d, tr("复制邀请"), g.Invite)
 					ui.Textf(tr("有效至 %s"), relayTime(g.Expires, "15:04:05")).FontSize(12).Muted()
-				}
-				if ui.Button(tr("撤销邀请")).Small().Outline().Disabled(busy).Clicked() {
-					m.groupRequest("uninvite", "")
+					if ui.Button(tr("撤销邀请")).Small().Outline().Disabled(busy).Clicked() {
+						m.groupRequest("uninvite", "")
+					}
 				}
 			})
+			m.groupStorage(d)
+		} else if g.Problem == "" && !g.StorageEnabled {
+			relayHint(tr("中心未开启备份托管，请在中心的管理设备页开启"))
 		}
 		m.groupPeers(d, false)
 		divider()
@@ -170,7 +211,7 @@ func (m *model) deviceGroupView(d *devicePanel) {
 		message := tr("清除本机配对，已融合的内容将保留。再次加入需要新的邀请。")
 		if g.Role == "host" {
 			label = tr("解散设备组")
-			message = tr("本机将停止监听，所有设备都需要重新配对。未领取的内容将丢失，已融合的内容会保留。")
+			message = tr("本机将停止监听，所有设备都需要重新配对。未领取的内容将丢失。已融合的内容和托管文件会保留，新设备组无法直接访问这些文件。")
 		}
 		if ui.Button(label).Small().Outline().Disabled(busy).Clicked() {
 			m.confirmGroup("leave", "", label, message)
@@ -210,6 +251,37 @@ func (m *model) groupPeers(d *devicePanel, sending bool) {
 	}
 }
 
+func (g *deviceGroup) storageCapacity(busy bool) {
+	ui.Text(tr("托管上限")).FontSize(13)
+	ui.Select(&g.capacity, devicelink.VaultLimits, adminBytes).Small().Width(118).Disabled(busy)
+}
+
+func (m *model) groupStorage(d *devicePanel) {
+	g := &d.group
+	busy := d.busy != ""
+	if g.StorageEnabled {
+		relayHint(fmt.Sprintf(tr("加密备份已用 %s / %s。停止托管会保留文件，所有成员暂停访问。"), adminBytes(g.StorageBytes), adminBytes(g.StorageLimit)))
+	} else if g.StorageLimit == 0 {
+		relayHint(tr("备份托管已关闭。开启后全部成员都可上传自己的备份和下载组内密文。文件长期保存在本机，解密需要恢复码。"))
+	}
+	relayLine(32, func() {
+		g.storageCapacity(busy)
+		if !g.StorageEnabled {
+			if ui.Button(tr("开启托管")).Small().Primary().Disabled(busy).Clicked() {
+				m.groupRequest("storage", "enable")
+			}
+			if g.StorageLimit == 0 {
+				return
+			}
+		} else if ui.Button(tr("保存上限")).Small().Outline().Disabled(busy || g.capacity == g.StorageLimit).Clicked() {
+			m.groupRequest("storage", "enable")
+		}
+		if ui.Button(tr("停止托管")).Small().Outline().Disabled(busy).Clicked() {
+			m.confirmGroup("storage", "", tr("停止托管"), tr("所有成员将无法通过中心读写备份。保留本机密文，注册和临时收发继续可用。"))
+		}
+	})
+}
+
 func (m *model) deviceGroupSetup(d *devicePanel) {
 	g := &d.group
 	busy := d.busy != ""
@@ -232,6 +304,11 @@ func (m *model) deviceGroupSetup(d *devicePanel) {
 		})
 		relayHint(tr("监听地址指定本机IP和端口，0.0.0.0会监听全部IPv4网卡。连接地址填写其他设备可达的域名或IP及端口，不带协议。跨网需自行配置网络连通。"))
 		relayHint(tr("建立后，中心会随桌面应用启动，直到你解散设备组。"))
+		ui.Checkbox(&g.hostStorage, tr("在本机托管组内加密备份")).Disabled(busy)
+		if g.hostStorage {
+			relayLine(30, func() { g.storageCapacity(busy) })
+			relayHint(tr("全部成员都可上传自己的备份和下载组内密文。文件长期保存在本机数据目录，解密需要恢复码。"))
+		}
 		if ui.Button(tr("建立并启动中心")).Primary().Disabled(busy || strings.TrimSpace(g.name) == "" || strings.TrimSpace(g.listen) == "" || strings.TrimSpace(g.endpoint) == "").Clicked() {
 			m.groupRequest("host", "")
 		}

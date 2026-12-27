@@ -28,6 +28,19 @@ func archiveTestRecords(t *testing.T, s *Store) map[string][]byte {
 	return records
 }
 
+func archiveDecision(t *testing.T, db *Store, project, id, summary string) M {
+	t.Helper()
+	row, err := db.One(memoryOriginal+" WHERE c.id=? AND m.seq=0", id)
+	if err != nil || row == nil {
+		t.Fatal("缺少决定原文", err)
+	}
+	ref := M{"id": row["id"], "stamp": memoryStamp(row)}
+	if _, err := NewMemory(db).Relay(t.Context(), M{"type": "mark", "project": project, "ref": ref, "kind": "decision", "summary": summary}, nil); err != nil {
+		t.Fatal(err)
+	}
+	return ref
+}
+
 func TestDeviceArchive(t *testing.T) {
 	t.Run("full archive and second destination", func(t *testing.T) {
 		from, to, next := newStoreFixture(t), newStoreFixture(t), newStoreFixture(t)
@@ -178,6 +191,141 @@ func TestDeviceArchive(t *testing.T) {
 		}
 	})
 
+	t.Run("independent decisions on a shorter prefix", func(t *testing.T) {
+		short, long := newStoreFixture(t), newStoreFixture(t)
+		project := t.TempDir()
+		first := M{"role": "user", "content": "同一条问题", "createdAt": now()}
+		id := projectDialog(t, short, project, "offline", first)
+		projectDialog(t, long, project, "offline", first, M{"role": "assistant", "content": "追加的回答"})
+		archiveDecision(t, short, project, id, "短版本独有的决定")
+		archiveDecision(t, long, project, id, "长版本独有的决定")
+		if _, err := short.Update(id, M{"title": "离线整理", "tags": []string{"蓝色"}, "starred": true}); err != nil {
+			t.Fatal(err)
+		}
+		a, b := archiveTestRecords(t, long)[id], archiveTestRecords(t, short)[id]
+		for i, order := range [][][]byte{{a, b}, {b, a}} {
+			dst := newStoreFixture(t)
+			// 先有长记录时，连普通旧包也要核对标记。先有短记录时，验证并发写入保留两个分支。
+			var known map[string]bool
+			if i == 1 {
+				known = map[string]bool{vaultDigest(a): true, vaultDigest(b): true}
+			}
+			for round := range 2 {
+				for _, raw := range order {
+					if changed, err := dst.mergeRecordVersion(t.Context(), id, raw, known, ""); err != nil || changed != (round == 0) {
+						t.Fatal("并发版本未保留或重放产生副本", round, changed, err)
+					}
+				}
+			}
+			rows, err := dst.Query(`SELECT c.title,c.tags_json,c.starred,c.message_count,m.summary FROM conversations c
+				JOIN relay_marks m ON c.id=m.conversation_id ORDER BY c.message_count`)
+			if err != nil || len(rows) != 2 || rows[0]["title"] != "离线整理" || !truth(rows[0]["starred"]) ||
+				!slices.Equal(storeTags(rows[0]["tags_json"]), []string{"蓝色"}) || rows[0]["summary"] != "短版本独有的决定" ||
+				integer(rows[1]["message_count"]) != 2 || rows[1]["summary"] != "长版本独有的决定" {
+				t.Fatal("丢失离线编辑或截断已有正文", err)
+			}
+		}
+	})
+
+	t.Run("append alongside offline edits and restart", func(t *testing.T) {
+		a, b, c := newStoreFixture(t), newStoreFixture(t), newStoreFixture(t)
+		dir, project := t.TempDir(), t.TempDir()
+		run := func(db *Store, name string, stable bool) {
+			t.Helper()
+			cfg := vaultConfig{Kind: "folder", Path: dir, ID: strings.Repeat(name, 26), Key: make([]byte, 32)}
+			v, err := cfg.storage(db.Dir, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// 每轮都清空进程内缓存，避免仅靠已读摘要掩盖重复导入。
+			up, down, err := v.sync(t.Context(), db, map[string]string{})
+			if err != nil || stable && (up != 0 || down != 0) {
+				t.Fatal(name, up, down, err)
+			}
+		}
+		first := M{"role": "user", "content": "共同前文", "createdAt": now()}
+		projectDialog(t, a, project, "shared", first)
+		run(a, "A", false)
+		run(b, "B", false)
+		row, err := b.One("SELECT id,workspace_cwd FROM conversations")
+		if err != nil || row == nil {
+			t.Fatal(err)
+		}
+		archiveDecision(t, b, str(row["workspace_cwd"]), str(row["id"]), "离线决定")
+		if _, err := b.Update(str(row["id"]), M{"title": "保留手工标题", "tags": []string{"蓝色"}, "starred": true}); err != nil {
+			t.Fatal(err)
+		}
+		projectDialog(t, a, project, "shared", first, M{"role": "assistant", "content": "新正文"})
+		run(b, "B", false)
+		run(a, "A", false)
+		for round := range 3 {
+			run(c, "C", round > 0)
+			run(b, "B", round > 0)
+			run(a, "A", round > 0)
+			row, err := c.One(`SELECT c.tags_json FROM conversations c JOIN relay_marks m ON c.id=m.conversation_id
+				WHERE c.title='保留手工标题' AND c.starred=1 AND c.message_count=2 AND m.summary='离线决定'`)
+			if err != nil || row == nil || !slices.Equal(storeTags(row["tags_json"]), []string{"蓝色"}) {
+				t.Fatal("离线标注与后续正文不能同时恢复", err)
+			}
+		}
+	})
+
+	t.Run("retired decisions across records and restarts", func(t *testing.T) {
+		src := newStoreFixture(t)
+		project := t.TempDir()
+		old := projectDialog(t, src, project, "before", M{"role": "user", "content": "旧方案"})
+		next := projectDialog(t, src, project, "after", M{"role": "user", "content": "新方案"})
+		first := archiveDecision(t, src, project, old, "旧决定")
+		second := archiveDecision(t, src, project, next, "新决定")
+		if _, err := NewMemory(src).Relay(t.Context(), M{"type": "retire", "project": project, "ref": first, "replacement": second}, nil); err != nil {
+			t.Fatal(err)
+		}
+		records := archiveTestRecords(t, src)
+		for _, order := range [][]string{{old, next}, {next, old}} {
+			dir := t.TempDir()
+			for i, id := range order {
+				db, err := OpenStore(dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if changed, err := db.mergeRecord(t.Context(), id, records[id]); err != nil || !changed {
+					t.Fatal(changed, err)
+				}
+				if i == 1 {
+					row, err := db.One(`SELECT 1 FROM relay_marks a JOIN relay_marks b ON a.retired_by=b.stamp AND a.project=b.project
+						WHERE a.summary='旧决定' AND b.summary='新决定'`)
+					if err != nil || row == nil || !reflect.DeepEqual(archiveTestRecords(t, db), records) {
+						t.Fatal("替代决定未关联接收端原文或重新备份发生漂移", err)
+					}
+				}
+				if err := db.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	})
+
+	t.Run("attach imported loose conversation before backup", func(t *testing.T) {
+		src, mid, dst := newStoreFixture(t), newStoreFixture(t), newStoreFixture(t)
+		id := projectDialog(t, src, "", "loose", M{"role": "user", "content": "尚未关联"})
+		if _, err := mid.mergeRecord(t.Context(), id, archiveTestRecords(t, src)[id]); err != nil {
+			t.Fatal(err)
+		}
+		row, err := mid.One("SELECT id FROM conversations")
+		if err != nil || row == nil {
+			t.Fatal(err)
+		}
+		project := t.TempDir()
+		if _, err := NewMemory(mid).Relay(t.Context(), M{"type": "attach", "project": project, "conversationId": row["id"]}, nil); err != nil {
+			t.Fatal(err)
+		}
+		archiveDecision(t, mid, project, str(row["id"]), "关联后添加")
+		records := archiveTestRecords(t, mid)
+		if changed, err := dst.mergeRecord(t.Context(), id, records[id]); err != nil || !changed || !reflect.DeepEqual(archiveTestRecords(t, dst), records) {
+			t.Fatal("关联项目后的标记无法在另一台设备恢复", err)
+		}
+	})
+
 	t.Run("old snapshot and metadata changes", func(t *testing.T) {
 		a, b := newStoreFixture(t), newStoreFixture(t)
 		pa := t.TempDir()
@@ -203,6 +351,9 @@ func TestDeviceArchive(t *testing.T) {
 		updated := archiveTestRecords(t, a)
 		if changed, err := b.mergeRecord(t.Context(), id, updated[id]); err != nil || !changed {
 			t.Fatal(changed, err)
+		}
+		if changed, err := b.mergeRecord(t.Context(), id, initial); err != nil || changed {
+			t.Fatal("已追加的初始版本被重复导入", changed, err)
 		}
 		if !reflect.DeepEqual(updated, archiveTestRecords(t, b)) {
 			t.Fatal("增量同步未保留来源元数据变动")

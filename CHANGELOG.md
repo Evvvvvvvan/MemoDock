@@ -12,6 +12,7 @@
 
 #### 🎨 体验优化
 
+- **侧栏按组展开** 「更多Agent」和「更多网站」始终显示在原位。来源缩进到各自的分组下，点选后保持原位。收起时把子项一起隐藏，父项会显示当前筛选。
 - **离线后补齐新记录** 全库同步在启动时和每5分钟运行。不同版本有分歧时保留分支，不联动删除其他设备上的记录。用「立即同步」检查本机发布的内容，原件完好时可补传缺块。请保管好恢复码，记忆坞无法找回它。
 
 ### English · Sync multiple computers and back up to your own storage
@@ -24,6 +25,7 @@
 
 #### 🎨 Improvements
 
+- **Keep your place in the sidebar** More agents and More sites now contain their own indented rows. Selecting one keeps it in place. Collapse the group to hide its children and see the selected filter on the parent row.
 - **Catch up after going offline** Full archive sync runs at startup and every five minutes. Divergent versions stay separate. Deletions remain local. Sync now checks locally published records and can replace missing blocks from intact originals. Keep your recovery code safe. MemoDock cannot retrieve it for you.
 
 ## MemoDock 0.0.24

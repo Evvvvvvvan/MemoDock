@@ -260,3 +260,79 @@ func TestDesktopLayoutBounds(t *testing.T) {
 		}
 	}
 }
+
+// 在原生点击区域检查父子层级，选中空来源时不能把它从分组里抽走。
+func TestSidebarDisclosure(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer useEnglish.Store(useEnglish.Load())
+	for _, english := range []bool{false, true} {
+		useEnglish.Store(english)
+		for _, width := range []float32{184, 216, 300} {
+			t.Run(fmt.Sprintf("%t-%d", english, int(width)), func(t *testing.T) {
+				m := &model{ctx: t.Context(), icons: map[string]gfx.Bitmap{}, pending: map[int64]callback{}, requests: make(chan []byte, 8)}
+				m.sidebarSplit.Pos = width
+				m.loadSymbols()
+				m.platforms = []platform{{"codex", "Codex", "agent"}, {"gemini_cli", "Gemini CLI", "agent"}, {"cursor", "Cursor", "agent"}, {"opencode", "OpenCode", "agent"}, {"chatgpt", "ChatGPT", "web"}, {"claude", "Claude", "web"}}
+				m.stats.ByPlatform = map[string]int{"codex": 4, "chatgpt": 1}
+				page := ui.NewPage(ui.PageConfig{View: func() { ui.Row().Fill().Children(m.sidebar) }})
+				d, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 980, Height: 760, Invalidator: &m.wake}), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer d.Close()
+				find := func(label string) gfx.Rect {
+					t.Helper()
+					if err := d.Paint(); err != nil {
+						t.Fatal(err)
+					}
+					for _, h := range d.Snapshot().Hits {
+						if !h.IsLabel && !h.Backdrop && h.Label == label {
+							return h.Bounds
+						}
+					}
+					return gfx.Rect{}
+				}
+				click := func(label string) {
+					t.Helper()
+					b := find(label)
+					if b.Width < 16 || b.X+b.Width > width || b.Height == 0 {
+						t.Fatal("父项或子项不可用", label, b)
+					}
+					if err := d.Click(b.X+8, b.Y+b.Height/2); err != nil {
+						t.Fatal(err)
+					}
+				}
+				parent := tr("更多Agent") + " (3)"
+				row := find(parent)
+				click(parent)
+				item := find("Cursor")
+				if item.X <= row.X || item.Y <= row.Y || item.X+item.Width > width {
+					t.Fatal("来源没有嵌套在父节点中", row, item)
+				}
+				click("Cursor")
+				if m.filter != "cursor" || find("Cursor") != item || find(parent) != row {
+					t.Fatal("选择来源改变了行位置")
+				}
+				for range 2 {
+					click(parent)
+					if find("Cursor").Width != 0 || find("Gemini CLI").Width != 0 || find("OpenCode").Width != 0 || find("Codex").Width == 0 || find(parent) != row || m.filter != "cursor" || m.showEmpty[1] {
+						t.Fatal("收起未完整隐藏当前分组，或改变了筛选")
+					}
+					click(parent)
+					if find("Cursor") != item || find(parent) != row {
+						t.Fatal("再次展开改变了位置")
+					}
+				}
+				click(tr("本地Agent"))
+				if find(parent).Width != 0 || find("Cursor").Width != 0 || find("ChatGPT").Width == 0 {
+					t.Fatal("父级折叠范围错误")
+				}
+				click(tr("本地Agent"))
+				if find("Cursor") != item || !m.showEmpty[0] {
+					t.Fatal("外层开关重置了内层状态")
+				}
+			})
+		}
+	}
+}

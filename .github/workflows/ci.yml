@@ -182,7 +182,7 @@ jobs:
           ./tests-bin/update.test.exe '-test.v' '-test.run' '^(TestFeed.*|TestUpgrade.*)$'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $cases = @(
-            'TestDevicePanel', 'TestProjectContextPanel', 'TestEditedDraftPrivacy', 'TestBlankMessageActions', 'TestUpdateOfferRefresh',
+            'TestDevicePanel', 'TestSidebarDisclosure', 'TestProjectContextPanel', 'TestEditedDraftPrivacy', 'TestBlankMessageActions', 'TestUpdateOfferRefresh',
             'TestReaderReloadErrors', 'TestRelayDraftRecovery', 'TestRelayDetachDuringSync',
             'TestUpdateSettings', 'TestUpdateRestartGuard', 'TestReleaseHistory', 'TestReleaseStartup', 'TestReleaseDisplay',
             'TestWindowsEmbeddedResources', 'TestWindowsMathJSRT', 'TestWindowsMathUntrustedScript',
@@ -221,7 +221,7 @@ jobs:
           Set-Location packages/desktop/viva/backend
           $cases = @(
             'TestDeviceVaultSync', 'TestDeviceVaultRecovery', 'TestDeviceSchedule', 'TestDeviceRestore', 'TestDeviceUpgrade', 'TestDevicePortableBackup',
-            'TestDeviceArchive', 'TestDeviceFusion',
+            'TestDeviceArchive', 'TestDeviceGroupStorage', 'TestDeviceIndependentIndexes', 'TestDeviceFusion', 'TestDevicePartial', 'TestDeviceSyncControls', 'TestDeviceResumeUpload', 'TestDeviceBundle',
             'TestProjectContext', 'TestProjectPreferences', 'TestProjectExchange', 'TestProjectCLI', 'TestProjectPermission',
             'TestProjectProgress', 'TestProjectExtraction',
             'TestNativeMCPClients', 'TestNativeStdio', 'TestNativeSecurityAndPairing',

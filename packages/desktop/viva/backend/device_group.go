@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,11 +15,12 @@ import (
 )
 
 type deviceGroup struct {
-	mu      sync.Mutex
-	cfg     *devicelink.Config
-	hub     *devicelink.Hub
-	stop    func()
-	problem error
+	mu             sync.Mutex
+	cfg            *devicelink.Config
+	hub            *devicelink.Hub
+	stop           func()
+	problem        error
+	storageProblem error
 }
 
 var errGroup = errors.New("请先建立或加入设备组")
@@ -33,21 +35,27 @@ func (s *service) groupPath() string {
 	return filepath.Join(s.Dir, "device-group.json")
 }
 
+func (s *service) groupVault(id string) string {
+	return filepath.Join(s.Dir, "device-vault", id)
+}
+
 func (s *service) startGroup(c *devicelink.Config) error {
 	g := &s.group
 	if c.Listen != "" {
-		hub, stop, err := c.Start(func(members []devicelink.Member) error {
+		hub, stop, err := c.Start(func(members []devicelink.Member, limit int64) error {
 			// 由中心串行提交。运行中的客户端配置不可变，避免成员入组与心跳互相等待。
 			next := *c
 			next.Members = members
+			next.StorageLimit = limit
 			return writeAtomic(s.groupPath(), []byte(jsonText(next)))
 		})
 		if err != nil {
 			return err
 		}
-		if err = hub.SetVault(filepath.Join(s.Dir, "device-vault", c.ID)); err != nil {
-			stop()
-			return err
+		// 备份目录暂时不可用时，注册、撤销与临时收发仍可继续。
+		g.storageProblem = nil
+		if c.StorageLimit > 0 {
+			g.storageProblem = hub.ConfigureVault(s.groupVault(c.ID), c.StorageLimit)
 		}
 		g.hub, g.stop = hub, stop
 	}
@@ -102,6 +110,13 @@ func (s *service) groupAction(ctx context.Context, req M) (M, error) {
 	defer g.mu.Unlock()
 	action := str(req["type"])
 	result := M{}
+	var limit int64
+	if (action == "host" || action == "storage") && req["storageEnabled"] == true {
+		limit = int64(integer(req["storageLimit"]))
+		if !slices.Contains(devicelink.VaultLimits, limit) {
+			return nil, errors.New("请选择备份托管上限")
+		}
+	}
 	switch action {
 	case "host", "join":
 		if g.cfg != nil || g.problem != nil {
@@ -121,6 +136,7 @@ func (s *service) groupAction(ctx context.Context, req M) (M, error) {
 		if err != nil {
 			return nil, err
 		}
+		c.StorageLimit = limit
 		if err = s.startGroup(c); err != nil {
 			return nil, err
 		}
@@ -151,17 +167,26 @@ func (s *service) groupAction(ctx context.Context, req M) (M, error) {
 			g.problem = err
 			return nil, err
 		}
-		g.stop, g.cfg, g.hub, g.problem = nil, nil, nil, nil
+		g.stop, g.cfg, g.hub, g.problem, g.storageProblem = nil, nil, nil, nil, nil
 		return result, nil
-	case "invite", "uninvite", "revoke":
+	case "invite", "uninvite", "revoke", "storage":
 		if g.hub == nil {
 			return nil, errGroup
 		}
 		switch action {
+		case "storage":
+			dir := ""
+			if limit > 0 {
+				dir = s.groupVault(g.cfg.ID)
+			}
+			if err := g.hub.ConfigureVault(dir, limit); err != nil {
+				return nil, err
+			}
+			g.storageProblem = nil
 		case "invite":
-			result["invite"], result["expires"] = g.cfg.Invitation(g.hub), iso(time.Now().Add(deviceLifetime))
+			result["invite"] = g.cfg.Invitation(g.hub)
 		case "uninvite":
-			g.hub.Invite("")
+			result["revoked"] = g.hub.RevokeInvite(str(req["invite"]))
 		case "revoke":
 			if err := g.hub.Revoke(str(req["id"])); err != nil {
 				return nil, err
@@ -185,6 +210,15 @@ func (s *service) groupAction(ctx context.Context, req M) (M, error) {
 	result["role"] = "member"
 	if c.Listen != "" {
 		result["role"] = "host"
+		if g.hub != nil {
+			result["storageBytes"], result["storageLimit"] = g.hub.VaultUsage()
+			if until := g.hub.InvitationExpiry(); !until.IsZero() {
+				result["expires"] = iso(until)
+			}
+		}
+		if g.storageProblem != nil {
+			result["problem"] = "备份托管未启动，请检查目录权限和磁盘空间后重新开启"
+		}
 	}
 	result["id"], result["name"], result["endpoint"], result["listen"] = c.ID, c.Name, c.Endpoint, c.Listen
 	if g.problem != nil {
@@ -193,6 +227,7 @@ func (s *service) groupAction(ctx context.Context, req M) (M, error) {
 		result["problem"] = err.Error()
 	} else {
 		result["peers"], result["inbox"] = roster.Peers, roster.Inbox
+		result["storageEnabled"] = roster.StorageEnabled
 	}
 	return result, nil
 }

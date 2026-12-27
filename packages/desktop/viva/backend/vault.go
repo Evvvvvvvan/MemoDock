@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"memodock/desktop/internal/devicelink"
 )
 
 type vaultState struct {
@@ -21,6 +23,11 @@ type vaultState struct {
 	running        bool
 	last, problem  string
 	pushed, pulled int
+	success, stage string
+	done, total    int
+	cancel         context.CancelFunc
+	interrupt      bool
+	etag, revision string
 }
 
 func (s *service) vaultPath() string {
@@ -76,7 +83,8 @@ func (s *service) restoreWithDevices(name string) (M, error) {
 	}
 	if err == nil {
 		clear(v.seen)
-		v.last, v.problem = "", ""
+		v.last, v.problem, v.success = "", "", ""
+		v.etag, v.revision = "", ""
 	}
 	return out, err
 }
@@ -111,9 +119,13 @@ func (s *service) vaultAction(ctx context.Context, req M) (M, error) {
 				return nil, err
 			}
 			v.cfg, v.seen, v.last, v.problem = nil, nil, "", ""
-			v.pushed, v.pulled = 0, 0
+			v.pushed, v.pulled, v.success = 0, 0, ""
+			v.etag, v.revision = "", ""
 		}
 	case "vaultSave":
+		if v.wake == nil {
+			return nil, errors.New("升级确认中，请稍后再试")
+		}
 		if v.cfg != nil || v.problem != "" {
 			return nil, errors.New("请先停用已有同步设置")
 		}
@@ -150,11 +162,18 @@ func (s *service) vaultAction(ctx context.Context, req M) (M, error) {
 			v.running = true
 			v.wake <- struct{}{}
 		}
+	case "vaultCancel":
+		if v.running {
+			v.interrupt = true
+			if v.cancel != nil {
+				v.cancel()
+			}
+		}
 	case "vault":
 	default:
 		return nil, errors.New("未知的同步操作")
 	}
-	state := M{"enabled": v.cfg != nil, "last": v.last, "problem": v.problem, "running": v.running, "pushed": v.pushed, "pulled": v.pulled}
+	state := M{"stage": v.stage, "done": v.done, "total": v.total, "success": v.success, "interrupt": v.interrupt, "enabled": v.cfg != nil, "last": v.last, "problem": v.problem, "running": v.running, "pushed": v.pushed, "pulled": v.pulled}
 	if c := v.cfg; c != nil {
 		state["kind"], state["path"], state["user"] = c.Kind, c.Path, c.User
 		state["pullOnly"], state["pushOnly"] = c.PullOnly, c.PushOnly
@@ -186,27 +205,70 @@ func (s *service) vaultSchedule() {
 		}
 		v.mu.Lock()
 		cfg, seen := *v.cfg, v.seen
+		etag, revision := v.etag, v.revision
+		ctx, cancel := context.WithCancel(s.ctx)
+		v.cancel, v.stage = cancel, "connect"
+		if v.interrupt {
+			cancel()
+		}
 		v.mu.Unlock()
+		if s.notify != nil {
+			s.notify("vaultChanged", M{"running": true})
+		}
 		pushed, pulled := 0, 0
-		store, err := cfg.storage(s.Dir, s.group.current())
+		var group *devicelink.Config
+		if cfg.Kind == "group" {
+			group = s.group.current()
+		}
+		store, err := cfg.storage(s.Dir, group)
 		if err == nil {
 			_, err = s.readConfig()
 		}
+		var current string
+		if err == nil && !cfg.PullOnly {
+			// total_changes覆盖同一连接的提交，data_version覆盖其他进程。开始前取值，传输中有新写入时下一轮仍会处理。
+			var row M
+			row, err = s.One("SELECT total_changes() writes, data_version AS revision FROM pragma_data_version")
+			if err == nil {
+				current = jsonText(row)
+			}
+		}
 		if err == nil {
-			store.incremental = !manual
-			pushed, pulled, err = store.sync(s.ctx, s.Store, seen)
+			store.incremental = !manual && (cfg.PullOnly || revision != "")
+			store.etag = etag
+			store.skipPush = !manual && current != "" && current == revision
+			store.progress = func(stage string, done, total int) {
+				v.mu.Lock()
+				v.stage, v.done, v.total = stage, done, total
+				v.mu.Unlock()
+			}
+			pushed, pulled, err = store.sync(ctx, s.Store, seen)
+			if errors.Is(err, errVaultUnchanged) {
+				err = nil
+			}
 		}
+		cancel()
 		v.mu.Lock()
+		before := v.problem
 		v.last, v.pushed, v.pulled, v.problem, v.running = now(), pushed, pulled, "", false
-		if err != nil {
+		if v.interrupt {
+			v.revision = ""
+			v.problem = "本轮同步已取消，下次将自动重试"
+		} else if err != nil {
+			v.revision = ""
 			v.problem = err.Error()
+		} else {
+			v.success = v.last
+			v.etag, v.revision = store.etag, current
 		}
+		alert := v.problem != "" && !v.interrupt && (manual || before != v.problem)
+		v.interrupt, v.cancel, v.stage, v.done, v.total = false, nil, "", 0, 0
 		v.mu.Unlock()
 		if pulled > 0 {
 			s.broadcast(M{"type": "sync_completed", "totalSynced": pulled})
-			if s.notify != nil {
-				s.notify("syncCompleted", M{"totalSynced": pulled})
-			}
+		}
+		if s.notify != nil && s.ctx.Err() == nil {
+			s.notify("vaultChanged", M{"pulled": pulled, "alert": alert})
 		}
 		timer.Reset(5 * time.Minute)
 	}

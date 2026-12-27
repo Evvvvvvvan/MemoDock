@@ -71,6 +71,7 @@ func (m *model) closeDevice() {
 		return
 	}
 	r.device, r.panel, r.errorText = nil, "", ""
+	m.revokeGroupInvite(d.group.Invite)
 	m.clearDeviceSecrets(d)
 	if d.busy != "accept" && (d.State == "offering" || d.State == "preview") {
 		m.cancelDevice(d.Session)
@@ -86,6 +87,9 @@ func (m *model) deviceSettings(args map[string]any, result any, apply func()) {
 			err = json.Unmarshal(raw, result)
 		}
 		if r.device != d {
+			if info, ok := result.(*groupInfo); ok && d.busy == "invite" && err == nil {
+				m.revokeGroupInvite(info.Invite)
+			}
 			if err != nil && d.busy != "group" && d.busy != "vault" {
 				m.notice(tr(err.Error()))
 			}
@@ -137,7 +141,7 @@ func (m *model) deviceRequest(action string) {
 		if err == nil {
 			err = json.Unmarshal(raw, &next)
 		}
-		if action == "accept" && err == nil {
+		if action == "accept" && err == nil && next.State == "merged" {
 			m.refreshSoon()
 			m.relayChanged()
 		}
@@ -188,7 +192,7 @@ func (m *model) deviceRequest(action string) {
 			expires, _ := time.Parse(time.RFC3339, d.Expires)
 			// 中心的领取期限从发送时起算，可能早于本机预览期限。
 			for _, item := range d.group.Inbox {
-				if item.ID == d.group.delivery {
+				if d.route == "我的设备组" && item.ID == d.group.delivery {
 					if end, err := time.Parse(time.RFC3339, item.Expires); err == nil && end.Before(expires) {
 						d.Expires, expires = item.Expires, end
 					}
@@ -211,6 +215,7 @@ func (m *model) deviceView() {
 	switch d.State {
 	case "":
 		if ui.Choice(&d.route, []string{"局域网直连", "我的设备组", "自动同步与备份"}, tr).FillWidth().Height(32).Disabled(d.busy != "").Changed() {
+			m.revokeGroupInvite(d.group.Invite)
 			m.clearDeviceSecrets(d)
 			r.errorText = ""
 			switch d.route {
@@ -251,6 +256,7 @@ func (m *model) deviceView() {
 		relayHint(fmt.Sprintf(tr("有效至 %s · 离开页面即关闭"), relayTime(d.Expires, "15:04:05")))
 		if receiving {
 			relayHint(tr("同源对话只追加新内容，遇到分歧另存副本。记忆摘要需审核。融合后的原文可被搜索及已接入的MCP客户端读取。"))
+			relayHint(tr("若本机开启双向同步或仅备份，融合的内容也会上传到所选位置，其他获授权的设备可下载。"))
 			if d.route == "我的设备组" {
 				relayHint(tr("放弃预览后，可在有效期内再次从收件箱打开。"))
 			}
@@ -285,7 +291,7 @@ func (m *model) deviceView() {
 		return
 	case "sent":
 		if d.route == "我的设备组" {
-			ui.Text(tr("收件人已处理")).FontSize(16).Bold()
+			ui.Text(tr("收件人已融合或丢弃")).FontSize(16).Bold()
 		} else {
 			ui.Text(tr("对方已接收，邀请已失效")).FontSize(16).Bold()
 		}
@@ -304,7 +310,11 @@ func (m *model) deviceView() {
 			relayHint(tr("返回项目接力，选择目标项目，在“待审核”中核对记忆。"))
 		}
 	default:
-		relayHint(tr("传输或预览已关闭，请重新发送。"))
+		if d.Problem != "" {
+			relayHint(tr(d.Problem))
+		} else {
+			relayHint(tr("传输或预览已关闭，请重新发送。"))
+		}
 	}
 	if ui.Button(tr("完成")).Primary().Clicked() {
 		m.goBack()
@@ -410,6 +420,7 @@ func (m *model) deviceContents(d *devicePanel) {
 		}
 	})
 	relayHint(tr("仅发送标题、用户和助手的正文与时间。跳过附件、思考和工具记录。文字仍可能含隐私。每次最多2万条消息、32 MiB。"))
+	relayHint(tr("接收端融合后，若开启双向同步或仅备份，这些内容也会随全库上传。"))
 	chats := m.relayState.board.Conversations
 	choices := make([]int, 0, len(chats))
 	q := strings.ToLower(strings.TrimSpace(d.query))
@@ -419,7 +430,7 @@ func (m *model) deviceContents(d *devicePanel) {
 		}
 	}
 	if len(choices) == 0 {
-		relayHint(tr("没有可选对话，已接收的内容不能再次转发。"))
+		relayHint(tr("没有可选对话。已接收的对话不能在这里手动转发。"))
 		return
 	}
 	d.page = min(d.page, (len(choices)-1)/relayPageSize)

@@ -17,11 +17,67 @@ import (
 const vaultMagic = "MDVAULT1"
 const vaultMinSize = len(vaultMagic) + 12 + 16
 const vaultMaxSize = 9 << 20
+const DefaultVaultLimit int64 = 8 << 30
+
+var VaultLimits = []int64{1 << 30, DefaultVaultLimit, 32 << 30, 128 << 30}
+
+func (h *Hub) VaultUsage() (int64, int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.vaultBytes, h.vaultLimit
+}
+
+// 启用时统计已有密文；停用和撤销成员都不移除历史备份。
+func vaultUsage(root *os.Root) (int64, error) {
+	dir, err := root.Open(".")
+	if err != nil {
+		return 0, err
+	}
+	defer dir.Close()
+	var size int64
+	for {
+		entries, err := dir.ReadDir(256)
+		if err == io.EOF {
+			return size, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		for _, entry := range entries {
+			if owner, _ := vaultName(entry.Name()); owner == "" {
+				continue
+			}
+			info, err := root.Lstat(entry.Name())
+			if err != nil {
+				return 0, err
+			}
+			if info.Mode().IsRegular() {
+				size += info.Size()
+			}
+		}
+	}
+}
 
 // 只在用户选定的专用目录内处理密文。停用或切换目录时，旧请求不能把文件提交到新目录。
 func (h *Hub) SetVault(dir string) error {
-	var root *os.Root
-	if dir != "" {
+	return h.ConfigureVault(dir, DefaultVaultLimit)
+}
+
+func (h *Hub) ConfigureVault(dir string, limit int64) error {
+	if dir == "" {
+		limit = 0
+	} else if limit <= 0 {
+		return errors.New("请选择备份托管上限")
+	}
+	// 扫描历史文件时允许成员心跳和撤销，单独调整额度时复用当前统计。
+	h.mu.Lock()
+	old := h.vault
+	h.mu.Unlock()
+	root := old
+	var used int64
+	if dir == "" {
+		root = nil
+	} else if old == nil || old.Name() != dir {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			return err
 		}
@@ -38,15 +94,33 @@ func (h *Hub) SetVault(dir string) error {
 			root.Close()
 			return errors.New("备份目录已变化")
 		}
+		used, err = vaultUsage(root)
+		if err != nil {
+			root.Close()
+			return err
+		}
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.members) == 0 && root != nil {
-		root.Close()
-		return errors.New("设备中心已停用")
+	var err error
+	if len(h.members) == 0 && dir != "" {
+		err = errors.New("设备中心已停用")
+	} else if h.vault != old {
+		err = errors.New("备份目录已变化")
+	} else if h.save != nil && limit != h.vaultLimit {
+		err = h.save(slices.Clone(h.members), limit)
 	}
-	old := h.vault
-	h.vault = root
+	if err != nil {
+		if root != nil && root != old {
+			root.Close()
+		}
+		return err
+	}
+	h.vaultLimit = limit
+	if root == old {
+		return nil
+	}
+	h.vault, h.vaultBytes = root, used
 	if old != nil {
 		return old.Close()
 	}
@@ -176,14 +250,29 @@ func (h *Hub) putVault(r *http.Request, root, origin *os.Root, hash, id, name, d
 	if h.vault != origin || h.member(hash).ID != id || r.Context().Err() != nil {
 		return http.StatusForbidden
 	}
+	// 与文件提交共用一把锁。重复上传不重复扣减容量，替换索引只计算差额。
+	delta := n
+	if existing, e := root.Lstat(name); e == nil {
+		if !existing.Mode().IsRegular() {
+			return http.StatusConflict
+		}
+		delta -= existing.Size()
+	} else if !errors.Is(e, os.ErrNotExist) {
+		return http.StatusInsufficientStorage
+	}
+	if delta > 0 && delta > h.vaultLimit-h.vaultBytes {
+		return http.StatusInsufficientStorage
+	}
 	if digest == "" {
 		if err = root.Rename(tmp, name); err != nil {
 			return http.StatusInsufficientStorage
 		}
+		h.vaultBytes += delta
 		return http.StatusNoContent
 	}
 	err = root.Link(tmp, name)
 	if err == nil {
+		h.vaultBytes += n
 		return http.StatusNoContent
 	}
 	if !errors.Is(err, os.ErrExist) {

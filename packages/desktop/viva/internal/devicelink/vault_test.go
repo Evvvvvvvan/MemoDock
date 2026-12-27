@@ -70,6 +70,20 @@ func TestDeviceVault(t *testing.T) {
 	request(old, put+retired+".index", index, 204)
 	request(peer, put+other+".index", index, 204)
 	request(peer, put+other+".index", revised, 204)
+	want := int64(len(batch) + len(index) + len(revised))
+	if used, limit := h.VaultUsage(); used != want || limit != DefaultVaultLimit {
+		t.Fatalf("重复块或替换索引计量有误，已用 %d，上限 %d", used, limit)
+	}
+	if err := h.ConfigureVault(dir, want); err != nil {
+		t.Fatal(err)
+	}
+	request(old, put+file, batch, 204)
+	request(peer, put+other+".index", revised, 204)
+	request(host, put+id+".index", index, 507)
+	request(peer, put+other+".index", batch, 507)
+	if used, limit := h.VaultUsage(); used != want || limit != want {
+		t.Fatal("重复上传或超过上限的请求改变了已用容量")
+	}
 	request(peer, put+retired+".index", revised, 403)
 	request(peer, put+file, batch, 403)
 	request(host, put+id+".index", bytes.Repeat([]byte("plaintext"), 8), 400)
@@ -105,10 +119,17 @@ func TestDeviceVault(t *testing.T) {
 		t.Fatal(err)
 	}
 	request(peer, get+file, nil, 404)
+	var roster Roster
+	if json.Unmarshal(request(peer, "/list", nil, 200), &roster) != nil || roster.StorageEnabled || len(roster.Peers) != 2 {
+		t.Fatal("停止托管后应继续允许注册成员查看设备")
+	}
 	if err := h.SetVault(dir); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(request(host, get+file, nil, 200), batch) {
 		t.Fatal("重新启用后密文不可用")
+	}
+	if used, limit := h.VaultUsage(); used != want || limit != DefaultVaultLimit {
+		t.Fatal("重新启用后未准确统计保留的密文")
 	}
 }

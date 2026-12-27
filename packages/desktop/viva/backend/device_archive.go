@@ -29,7 +29,12 @@ const archiveSourceTable = `CREATE TABLE IF NOT EXISTS device_archive_sources (
 	record_id TEXT NOT NULL UNIQUE, origin TEXT NOT NULL, platform TEXT NOT NULL, external_id TEXT NOT NULL,
 	project TEXT NOT NULL, cwd TEXT NOT NULL, url TEXT NOT NULL, received TEXT NOT NULL,
 	received_title TEXT NOT NULL, received_tags TEXT NOT NULL, received_starred INTEGER NOT NULL);
-	CREATE INDEX IF NOT EXISTS idx_device_archive_origin ON device_archive_sources(origin)`
+	CREATE INDEX IF NOT EXISTS idx_device_archive_origin ON device_archive_sources(origin);
+	CREATE TABLE IF NOT EXISTS device_archive_marks (
+		project TEXT NOT NULL, stamp TEXT NOT NULL, source_stamp TEXT NOT NULL,
+		PRIMARY KEY(project,stamp),
+		FOREIGN KEY(project,stamp) REFERENCES relay_marks(project,stamp) ON DELETE CASCADE ON UPDATE CASCADE);
+	CREATE INDEX IF NOT EXISTS idx_device_archive_mark_source ON device_archive_marks(project,source_stamp)`
 
 type archiveRecord struct {
 	Format, Origin, Platform, External, Project, Cwd, URL string
@@ -51,6 +56,7 @@ type archiveFile struct{ Name, MIME, Source, Digest string }
 type archiveReference struct {
 	Seq                             int
 	Type, Kind, Text, At, RetiredBy string
+	Stamp                           string `json:",omitempty"`
 }
 
 type archiveBuffer struct{ bytes.Buffer }
@@ -120,7 +126,13 @@ func (secrets deviceSecrets) check(data []byte) error {
 	return nil
 }
 
-func (s *Store) archiveRecords(ctx context.Context, emit func(id string, data []byte) error) (err error) {
+func (s *Store) archiveRecords(ctx context.Context, emit func(id string, data []byte) error) error {
+	return s.walkArchiveRecords(ctx, func(id string, _ M, data []byte) error {
+		return emit(id, data)
+	}, nil)
+}
+
+func (s *Store) walkArchiveRecords(ctx context.Context, emit func(id string, source M, data []byte) error, progress func(int, int)) (err error) {
 	if err = ctx.Err(); err != nil {
 		return err
 	}
@@ -156,32 +168,37 @@ func (s *Store) archiveRecords(ctx context.Context, emit func(id string, data []
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
-	for _, id := range ids {
+	var first error
+	for i, id := range ids {
 		if err = ctx.Err(); err != nil {
 			return err
 		}
 		source := sources[id]
-		record, files, err := snap.archiveConversation(id, scope, source)
-		if err != nil {
-			return err
-		}
-		data, err := record.pack(ctx, s.Dir, files)
-		if err != nil {
-			return err
-		}
-		if err = secrets.check(data); err != nil {
-			return err
-		}
 		key := storeFirst(str(source["record_id"]), id)
 		// 导入后本机也可能开始采集该会话。原始编号留给本机，副本采用稳定的独立编号。
 		if key != id && scope.all[key] != nil {
 			key = id
 		}
-		if err = emit(key, data); err != nil {
-			return err
+		// 一段对话缺少附件或含有凭据时，仅跳过该段，绝不将未校验的内容交给传输层。
+		record, files, e := snap.archiveConversation(id, scope, source)
+		var data []byte
+		if e == nil {
+			data, e = record.pack(ctx, s.Dir, files)
+		}
+		if e == nil {
+			e = secrets.check(data)
+		}
+		if e == nil {
+			e = emit(key, source, data)
+		}
+		if e != nil && first == nil {
+			first = e
+		}
+		if progress != nil {
+			progress(i+1, len(ids))
 		}
 	}
-	return nil
+	return errors.Join(first, ctx.Err())
 }
 
 func archiveText(raw string) string {
@@ -212,7 +229,7 @@ func (s *Store) archiveConversation(id string, scope *relayScope, source M) (arc
 	rec.Project = project
 	if source != nil {
 		rec.Origin, rec.Platform, rec.External = str(source["origin"]), str(source["platform"]), str(source["external_id"])
-		rec.Project, rec.Cwd, rec.URL = str(source["project"]), str(source["cwd"]), str(source["url"])
+		rec.Project, rec.Cwd, rec.URL = storeFirst(str(source["project"]), project), str(source["cwd"]), str(source["url"])
 	}
 	var assets []zipAsset
 	packed := map[string]bool{}
@@ -254,11 +271,24 @@ func (s *Store) archiveConversation(id string, scope *relayScope, source M) (arc
 	if row != nil {
 		rec.Cursor = integer(row["seq"])
 	}
-	refs, err := s.Query(`SELECT m.seq,x.* FROM messages m JOIN (
-		SELECT message_id,stamp,'mark' type,kind,summary text,changed_at at,retired_by FROM relay_marks WHERE conversation_id=? AND project=?
-		UNION ALL SELECT message_id,stamp,'proposal',kind,summary,created_at,'' FROM relay_proposals WHERE conversation_id=? AND project=?
-		UNION ALL SELECT i.message_id,i.stamp,'progress',i.kind,p.goal,p.created_at,'' FROM relay_items i JOIN relay_progress p ON p.id=i.progress_id WHERE p.project=?
-	) x ON m.id=x.message_id WHERE m.conversation_id=? ORDER BY m.seq,type,at,kind,text`, id, folder, id, folder, project, id)
+	// 再次备份时使用同一套来源指纹，避免本地消息编号改变替代关系和归档摘要。
+	projection, joins := "x.stamp source_stamp,x.retired_by source_retired", ""
+	if source != nil {
+		table, err := s.One("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='device_archive_marks'")
+		if err != nil {
+			return rec, nil, err
+		}
+		if table != nil {
+			projection = "COALESCE(a.source_stamp,x.stamp) source_stamp,COALESCE(b.source_stamp,x.retired_by) source_retired"
+			joins = ` LEFT JOIN device_archive_marks a ON a.project=x.project AND a.stamp=x.stamp
+				LEFT JOIN device_archive_marks b ON b.project=x.project AND b.stamp=x.retired_by`
+		}
+	}
+	refs, err := s.Query(`SELECT m.seq,x.*,`+projection+` FROM messages m JOIN (
+		SELECT message_id,stamp,'mark' type,kind,summary text,changed_at at,retired_by,project FROM relay_marks WHERE conversation_id=? AND project=?
+		UNION ALL SELECT message_id,stamp,'proposal',kind,summary,created_at,'',project FROM relay_proposals WHERE conversation_id=? AND project=?
+		UNION ALL SELECT i.message_id,i.stamp,'progress',i.kind,p.goal,p.created_at,'',p.project FROM relay_items i JOIN relay_progress p ON p.id=i.progress_id WHERE p.project=?
+	) x ON m.id=x.message_id`+joins+` WHERE m.conversation_id=? ORDER BY m.seq,type,at,kind,text`, id, folder, id, folder, project, id)
 	if err != nil {
 		return rec, nil, err
 	}
@@ -266,7 +296,11 @@ func (s *Store) archiveConversation(id string, scope *relayScope, source M) (arc
 		seq := integer(ref["seq"])
 		// 不能让失效的标记或旧接力引用在另一台设备上重新指向不同正文。
 		if seq >= 0 && seq < len(messages) && memoryStamp(messages[seq]) == ref["stamp"] {
-			rec.Refs = append(rec.Refs, archiveReference{seq, str(ref["type"]), str(ref["kind"]), archiveText(str(ref["text"])), str(ref["at"]), str(ref["retired_by"])})
+			item := archiveReference{Seq: seq, Type: str(ref["type"]), Kind: str(ref["kind"]), Text: archiveText(str(ref["text"])), At: str(ref["at"])}
+			if item.Type == "mark" {
+				item.Stamp, item.RetiredBy = str(ref["source_stamp"]), str(ref["source_retired"])
+			}
+			rec.Refs = append(rec.Refs, item)
 		}
 	}
 	return rec, assets, nil
@@ -359,7 +393,8 @@ func unpackRecord(data []byte) (*archiveRecord, map[string]*zip.File, error) {
 	}
 	for _, ref := range r.Refs {
 		if ref.Type != "mark" && ref.Type != "proposal" && ref.Type != "progress" || r.Project == "" || ref.Seq < 0 ||
-			ref.Seq >= len(r.Messages) || memoryLabels[ref.Kind] == "" || memoryLen(ref.Text) > 2000 {
+			ref.Seq >= len(r.Messages) || memoryLabels[ref.Kind] == "" || memoryLen(ref.Text) > 2000 ||
+			ref.Stamp != "" && !zipDigest.MatchString(ref.Stamp) || ref.RetiredBy != "" && !zipDigest.MatchString(ref.RetiredBy) {
 			return nil, nil, errArchiveRecord
 		}
 	}
@@ -438,7 +473,37 @@ func (r archiveRecord) covers(in *archiveRecord) bool {
 	return reflect.DeepEqual(&r, in)
 }
 
-func (s *Store) mergeRecord(ctx context.Context, id string, data []byte) (changed bool, err error) {
+// 同一条原文只能落一份标记，且保存标记会清除该原文的待审提案。
+func (r *archiveRecord) conflicts(in *archiveRecord, independent bool) bool {
+	if independent && r.Manual && in.Manual && r.Title != in.Title {
+		return true
+	}
+	if len(r.Refs) == 0 || len(in.Refs) == 0 {
+		return false
+	}
+	refs := map[int]archiveReference{}
+	for _, ref := range r.Refs {
+		if ref.Type != "progress" {
+			refs[ref.Seq] = ref
+		}
+	}
+	for _, ref := range in.Refs {
+		cur, ok := refs[ref.Seq]
+		if !ok || cur == ref || ref.Type == "progress" || cur.Type != "mark" && ref.Type != "mark" {
+			continue
+		}
+		if independent || cur.Stamp != "" && ref.Stamp != "" && cur.Stamp != ref.Stamp {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Store) mergeRecord(ctx context.Context, id string, data []byte) (bool, error) {
+	return s.mergeRecordVersion(ctx, id, data, nil, "")
+}
+
+func (s *Store) mergeRecordVersion(ctx context.Context, id string, data []byte, known map[string]bool, parent string) (changed bool, err error) {
 	if err = ctx.Err(); err != nil {
 		return false, err
 	}
@@ -492,7 +557,9 @@ func (s *Store) mergeRecord(ctx context.Context, id string, data []byte) (change
 				return errFolderConflict
 			}
 		}
+		external := "memodock-exchange-archive-" + r.Origin + "-" + digest[:24]
 		var dest M
+		keepManual, keepMetadata := false, false
 		longest := -1
 		if local != nil || len(branches) != 0 {
 			scope, err := loadRelayScope(tx, M{})
@@ -521,15 +588,28 @@ func (s *Store) mergeRecord(ctx context.Context, id string, data []byte) (change
 				if n > 0 && !reflect.DeepEqual(cur.Messages[:n], r.Messages[:n]) {
 					continue
 				}
-				if len(cur.Messages) > n || reflect.DeepEqual(&cur, r) {
+				// 恢复快照后备份编号会变化。仍在清单中且不是本次父版的同源记录，不能仅凭版本号覆盖。
+				received := str(branch["received"])
+				independent := known[received] && received != parent
+				if len(cur.Messages) > n || cur.conflicts(r, independent) || independent && len(r.Messages) == n && !r.covers(&cur) {
+					// 同一段前文也可能在离线端有独立标记或手工标题。不能用短版本截断长分支。
+					// 分支编号保留了首次接收的摘要。原包已被此分支追加过，不能再次用同一编号建副本。
+					if cur.covers(r) || cid == StableID("custom", external) {
+						return nil
+					}
+					continue
+				}
+				// 已收到过手工命名时，仍用自动标题的另一端只能补充正文，不能撤销离线整理。
+				manual := cur.Manual && !r.Manual && cur.Title == branch["received_title"]
+				if reflect.DeepEqual(&cur, r) || manual && cur.covers(r) {
 					return nil
 				}
 				if n > longest {
-					dest, longest = branch, n
+					dest, longest, keepManual = branch, n, manual
+					keepMetadata = manual || independent
 				}
 			}
 		}
-		external := "memodock-exchange-archive-" + r.Origin + "-" + digest[:24]
 		tags, starred := r.Tags, r.Starred
 		rename := false
 		if dest != nil {
@@ -538,11 +618,11 @@ func (s *Store) mergeRecord(ctx context.Context, id string, data []byte) (change
 				return err
 			}
 			external = str(c["external_id"])
-			rename = c["title"] == dest["received_title"] && c["title"] != r.Title
-			if hash(str(c["tags_json"])) != dest["received_tags"] {
+			rename = !keepManual && c["title"] == dest["received_title"] && c["title"] != r.Title
+			if keepMetadata || hash(str(c["tags_json"])) != dest["received_tags"] {
 				tags = storeUnique(append(storeTags(c["tags_json"]), tags...))
 			}
-			if truth(c["starred"]) != truth(dest["received_starred"]) {
+			if truth(c["starred"]) != truth(dest["received_starred"]) || keepMetadata && truth(c["starred"]) {
 				starred = truth(c["starred"])
 			}
 			id = str(dest["record_id"])
@@ -608,6 +688,7 @@ func (r *archiveRecord) restoreReferences(tx *Store, project, cid string) error 
 			return err
 		}
 	}
+	hasMarks := false
 	for _, ref := range r.Refs {
 		m, err := tx.One(memoryOriginal+" WHERE c.id=? AND m.seq=?", cid, ref.Seq)
 		if err != nil {
@@ -619,10 +700,14 @@ func (r *archiveRecord) restoreReferences(tx *Store, project, cid string) error 
 		stamp := memoryStamp(m)
 		switch ref.Type {
 		case "mark":
+			hasMarks = true
 			err = tx.Exec(`INSERT INTO relay_marks VALUES(?,?,?,?,?,?,?,?)
 				ON CONFLICT(project,stamp) DO UPDATE SET kind=excluded.kind,summary=excluded.summary,
 				retired_by=excluded.retired_by,changed_at=excluded.changed_at WHERE excluded.changed_at>changed_at`,
 				project, stamp, cid, m["id"], ref.Kind, ref.Text, ref.RetiredBy, ref.At)
+			if err == nil && ref.Stamp != "" {
+				err = tx.Exec("INSERT OR IGNORE INTO device_archive_marks VALUES(?,?,?)", project, stamp, ref.Stamp)
+			}
 			if err == nil {
 				err = tx.Exec("DELETE FROM relay_proposals WHERE project=? AND stamp=?", project, stamp)
 			}
@@ -651,6 +736,15 @@ func (r *archiveRecord) restoreReferences(tx *Store, project, cid string) error 
 		if err != nil {
 			return err
 		}
+	}
+	if hasMarks {
+		// 替代决定可能来自另一段尚未收到的对话。到齐后再换成本地指纹，分叉时优先选择同一分支。
+		return tx.Exec(`UPDATE relay_marks AS old SET retired_by=(
+			SELECT COALESCE(min(CASE WHEN target.conversation_id=old.conversation_id THEN a.stamp END),min(a.stamp))
+			FROM device_archive_marks a JOIN relay_marks target ON target.project=a.project AND target.stamp=a.stamp
+			WHERE a.project=old.project AND a.source_stamp=old.retired_by)
+			WHERE old.project=? AND old.retired_by<>'' AND EXISTS(
+				SELECT 1 FROM device_archive_marks WHERE project=old.project AND source_stamp=old.retired_by)`, project)
 	}
 	return nil
 }

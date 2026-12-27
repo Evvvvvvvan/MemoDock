@@ -21,7 +21,7 @@ func TestDeviceHub(t *testing.T) {
 	seed := []Member{{ID: "home", Name: "中心", Hash: hubHash(host)}}
 	var saved []Member
 	var storage sync.Mutex
-	h := NewHub(seed, func(v []Member) error {
+	h := NewHub(seed, func(v []Member, _ int64) error {
 		storage.Lock()
 		defer storage.Unlock()
 		saved = v
@@ -76,11 +76,18 @@ func TestDeviceHub(t *testing.T) {
 	h.Invite(invite)
 	current := rand.Text()
 	h.Invite(current)
+	h.RevokeInvite("MD2/old/" + invite)
+	if h.InvitationExpiry().IsZero() {
+		t.Fatal("旧页面撤销了新的邀请")
+	}
 	join(invite, "A", a, 401, nil)
 	join(current, "A\n", a, 400, nil)
 	join(current, "中心", a, 409, nil)
 	join(current, "A", host, 409, nil)
 	join(current, "A", a, 200, &p)
+	if !h.InvitationExpiry().IsZero() {
+		t.Fatal("已使用的邀请仍显示有效")
+	}
 	join(current, "B", b, 401, nil)
 	h.Invite(invite)
 	join(invite, "B", b, 200, &q)
@@ -178,7 +185,7 @@ func TestDeviceHub(t *testing.T) {
 func TestDeviceHubBoundaries(t *testing.T) {
 	host, peer := rand.Text(), rand.Text()
 	members := []Member{{ID: "host", Name: "主机", Hash: hubHash(host)}, {ID: "peer", Name: "客机", Hash: hubHash(peer)}}
-	h := NewHub(members, func([]Member) error { return errors.New("disk") })
+	h := NewHub(members, func([]Member, int64) error { return errors.New("disk") })
 	defer h.Close()
 	key := rand.Text()
 	h.Invite(key)

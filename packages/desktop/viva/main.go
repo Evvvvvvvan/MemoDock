@@ -356,6 +356,22 @@ func (m *model) handle(p packet) {
 		return
 	}
 	switch p.Event {
+	case "vaultChanged":
+		var event struct {
+			Pulled int
+			Alert  bool
+		}
+		if json.Unmarshal(p.Data, &event) == nil {
+			if event.Pulled > 0 {
+				m.refreshSoon()
+			}
+			if event.Alert {
+				m.notice(tr("跨设备同步未完成，请在设备互联中查看详情"))
+			}
+			if d := m.relayState.device; d != nil && d.route == "自动同步与备份" && d.vault.Enabled {
+				m.vaultRequest("vault")
+			}
+		}
 	case "syncCompleted":
 		var summary struct {
 			TotalSynced int

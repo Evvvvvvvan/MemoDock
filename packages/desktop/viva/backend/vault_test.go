@@ -1,18 +1,23 @@
 package backend
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -378,5 +383,244 @@ func TestDeviceRestore(t *testing.T) {
 	}
 	if n, m, err := v.sync(ctx, db, s.vault.seen); err != nil || n != 0 || m != 0 {
 		t.Fatal("重试发生回流", n, m, err)
+	}
+}
+
+func TestDeviceSyncControls(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	db := newStoreFixture(t)
+	s := newService(ctx, db, "")
+	s.loadVault()
+	projectDialog(t, db, "", "published", M{"role": "user", "content": "before"})
+	events := make(chan M, 12)
+	s.notify = func(event string, raw any) {
+		if event == "vaultChanged" {
+			events <- obj(raw)
+		}
+	}
+	call := func(action string) M {
+		t.Helper()
+		out, err := s.deviceAction(ctx, M{"type": action})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	idle := func() M {
+		t.Helper()
+		end := time.After(10 * time.Second)
+		for {
+			select {
+			case ev := <-events:
+				if !truth(ev["running"]) {
+					return ev
+				}
+			case <-end:
+				t.Fatal("同步状态没有送达")
+			}
+		}
+	}
+	dir := t.TempDir()
+	key := make([]byte, 32)
+	rand.Read(key)
+	_, err := s.deviceAction(ctx, M{"type": "vaultSave", "kind": "folder", "key": base64.RawURLEncoding.EncodeToString(key), "path": dir})
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	call("vaultCancel")
+	done := make(chan struct{})
+	go func() { defer close(done); s.vaultSchedule() }()
+	defer func() { cancel(); <-done }()
+	idle()
+	out := call("vault")
+	if truth(out["running"]) || !truth(out["enabled"]) || !truth(out["problem"]) || truth(out["success"]) {
+		t.Fatal("取消后误报已完成或丢失配置")
+	}
+	call("vaultRun")
+	idle()
+	out = call("vault")
+	if !truth(out["success"]) || out["pushed"] != 1 || truth(out["problem"]) {
+		t.Fatal("取消后无法继续")
+	}
+	if err := os.Rename(dir, dir+"-offline"); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Rename(dir+"-offline", dir)
+	call("vaultRun")
+	if !truth(idle()["alert"]) || call("vault")["success"] != out["success"] {
+		t.Fatal("仅上传失败时没有提醒，或覆盖了上次完整同步时间")
+	}
+}
+
+func TestDeviceBundle(t *testing.T) {
+	key := make([]byte, 32)
+	rand.Read(key)
+	ctx := t.Context()
+	folder := t.TempDir()
+	for _, label := range []string{"Studio", "Travel"} {
+		src := newStoreFixture(t)
+		projectDialog(t, src, "", label, M{"role": "user", "content": label})
+		cfg := vaultConfig{ID: rand.Text(), Key: key, Kind: "folder", Path: folder, PushOnly: true}
+		store, err := cfg.storage(src.Dir, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := store.sync(ctx, src, map[string]string{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	if err := z.AddFS(os.DirFS(folder)); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var full, unchanged atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/archive" || r.Header.Get("Authorization") != "" {
+			http.Error(w, "unexpected", 400)
+			return
+		}
+		if r.Header.Get("If-None-Match") == `"edition-one"` {
+			unchanged.Add(1)
+			w.WriteHeader(304)
+			return
+		}
+		w.Header().Set("ETag", `"edition-one"`)
+		full.Add(1)
+		w.Write(buf.Bytes())
+	}))
+	defer server.Close()
+	db := newStoreFixture(t)
+	cfg := vaultConfig{ID: rand.Text(), Key: key, Kind: "url", Path: server.URL + "/archive", PullOnly: true}
+	v, err := cfg.storage(db.Dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.client = server.Client()
+	seen := map[string]string{}
+	if n, m, err := v.sync(ctx, db, seen); err != nil || n != 0 || m != 2 || full.Load() != 1 {
+		t.Fatal(n, m, err)
+	}
+	v.incremental = true
+	if _, _, err = v.sync(ctx, db, seen); !errors.Is(err, errVaultUnchanged) || unchanged.Load() != 1 || full.Load() != 1 {
+		t.Fatal("未复用上轮完整响应", err)
+	}
+	for _, bad := range []string{"http://localhost/archive", "https://test.invalid/a?token=ignored", "https://demo@example.invalid/a"} {
+		cfg.Path = bad
+		if _, err := cfg.storage(db.Dir, nil); err == nil {
+			t.Fatal("接受不合规链接")
+		}
+	}
+}
+
+func TestDeviceIndependentIndexes(t *testing.T) {
+	ctx := t.Context()
+	key := make([]byte, 32)
+	rand.Read(key)
+	dir := t.TempDir()
+	makePeer := func() (*Store, *vaultStore) {
+		db := newStoreFixture(t)
+		v, err := (vaultConfig{Kind: "folder", Path: dir, ID: rand.Text(), Key: key}).storage(db.Dir, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return db, v
+	}
+	a, source := makePeer()
+	add := func(s *Store) {
+		projectDialog(t, s, "", "first", M{"role": "user", "content": "first", "createdAt": "2026-01-01T00:00:00Z"})
+	}
+	add(a)
+	if _, _, err := source.sync(ctx, a, map[string]string{}); err != nil {
+		t.Fatal(err)
+	}
+	source.skipPush, source.incremental = true, true
+	for _, suffix := range []string{".index", "-*.mdv"} {
+		names, err := filepath.Glob(filepath.Join(dir, source.ID+suffix))
+		if err != nil || len(names) == 0 {
+			t.Fatal("没有测试归档", err)
+		}
+		for _, name := range names {
+			if err := os.Remove(name); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if suffix == ".index" {
+			if n, _, err := source.sync(ctx, a, map[string]string{}); err != nil || n != 1 {
+				t.Fatal("远端清单丢失后误报成功", n, err)
+			}
+		}
+	}
+	b, second := makePeer()
+	add(b)
+	if n, _, err := second.sync(ctx, b, map[string]string{}); n != 1 || err == nil {
+		t.Fatal("本机完好原件未能独立发布", n, err)
+	}
+	missing := filepath.Join(dir, source.ID+".index")
+	if err := os.WriteFile(missing, []byte("damaged"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, receiver := makePeer()
+	receiver.PullOnly = true
+	if _, got, err := receiver.sync(ctx, c, map[string]string{}); got != 1 || err == nil {
+		t.Fatal("损坏清单阻塞其他设备恢复", got, err)
+	}
+	if n, _, err := source.sync(ctx, a, map[string]string{}); n != 0 || err == nil {
+		t.Fatal("不应覆盖无法解密的本机清单", n, err)
+	}
+	raw, err := os.ReadFile(missing)
+	if err != nil || string(raw) != "damaged" {
+		t.Fatal("损坏清单未保留", err)
+	}
+}
+
+func TestDeviceResumeUpload(t *testing.T) {
+	db, receiver := newStoreFixture(t), newStoreFixture(t)
+	for _, name := range []string{"one", "two"} {
+		projectDialog(t, db, "", name, M{"role": "user", "content": name})
+	}
+	dir := t.TempDir()
+	cfg := vaultConfig{Kind: "folder", ID: rand.Text(), Path: dir, Key: make([]byte, 32)}
+	rand.Read(cfg.Key)
+	v, err := cfg.storage(db.Dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func(want int) {
+		t.Helper()
+		blocks, err := filepath.Glob(filepath.Join(dir, "*.mdv"))
+		if err != nil || len(blocks) != want {
+			t.Fatal("重试重复占用空间", len(blocks), want, err)
+		}
+	}
+	for range 2 {
+		ctx, cancel := context.WithCancel(t.Context())
+		v.progress = func(stage string, done, total int) {
+			if stage == "push" && done == 1 {
+				cancel()
+			}
+		}
+		sent, _, err := v.sync(ctx, db, map[string]string{})
+		cancel()
+		if sent != 0 || !errors.Is(err, context.Canceled) {
+			t.Fatal("取消后提交了索引", sent, err)
+		}
+		count(1)
+	}
+	v.progress = nil
+	if sent, _, err := v.sync(t.Context(), db, map[string]string{}); err != nil || sent != 2 {
+		t.Fatal("取消后不能继续", sent, err)
+	}
+	count(2)
+	if files, err := filepath.Glob(filepath.Join(db.Dir, ".device-upload-*")); err != nil || len(files) != 0 {
+		t.Fatal("清单完成后仍有未提交记录")
+	}
+	v.PullOnly = true
+	if _, n, err := v.sync(t.Context(), receiver, map[string]string{}); err != nil || n != 2 {
+		t.Fatal(n, err)
 	}
 }

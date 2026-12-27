@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -51,15 +52,93 @@ func sessionRoot(target string, paths []string) string {
 	return root
 }
 
+func sessionCandidateRoots(target string, paths []string) []string {
+	if len(paths) == 0 {
+		return nil
+	}
+	var out []string
+	add := func(p string) {
+		p = filepath.Clean(p)
+		if p != "." && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	switch target {
+	case "antigravity":
+		for _, p := range paths {
+			if p != "" {
+				add(filepath.Join(filepath.Dir(p), "conversation_summaries.db"))
+			}
+		}
+	case "claude_code":
+		if dir := os.Getenv("CLAUDE_CONFIG_DIR"); filepath.IsAbs(dir) && localTransferDirectory(dir) {
+			add(filepath.Join(dir, "projects"))
+		}
+		for _, p := range paths {
+			if p != "" {
+				add(p)
+			}
+		}
+	default:
+		add(sessionRoot(target, paths))
+	}
+	return out
+}
+
 func sessionTargets(cwd string) (map[string]bool, map[string]string) {
-	roots, err := collectRoots()
+	available, reasons, _ := sessionTargetsFor(nil, cwd, nil)
+	return available, reasons
+}
+
+func sessionTargetsFor(cfg M, cwd string, selected map[string]string) (map[string]bool, map[string]string, map[string][]string) {
+	roots, err := collectRootsFor(cfg)
 	if err != nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	available := map[string]bool{}
 	reasons := map[string]string{}
+	targetRoots := map[string][]string{}
 	for target, paths := range roots {
 		if target == "codex" || target == "grok_bot" || target == "trae_cn" {
+			continue
+		}
+		candidates := sessionCandidateRoots(target, paths)
+		if target == "antigravity" || target == "claude_code" {
+			var valid, matched []string
+			for _, candidate := range candidates {
+				if (localSession{target: target, root: candidate}).checkSessionStore() != nil {
+					continue
+				}
+				valid = append(valid, candidate)
+				if cwd != "" && (localSession{target: target, root: candidate, cwd: cwd}).checkSessionStore() == nil {
+					matched = append(matched, candidate)
+				}
+			}
+			ordered := append(slices.Clone(matched), valid...)
+			dedup := make([]string, 0, len(valid))
+			for _, candidate := range ordered {
+				if !slices.Contains(dedup, candidate) {
+					dedup = append(dedup, candidate)
+				}
+			}
+			if len(dedup) > 0 {
+				targetRoots[target] = dedup
+			}
+			chosen := sessionRoot(target, paths)
+			if len(dedup) > 0 {
+				chosen = dedup[0]
+			}
+			if want := filepath.Clean(selected[target]); selected[target] != "" && slices.Contains(dedup, want) {
+				chosen = want
+			}
+			err := (localSession{target: target, root: chosen, cwd: cwd}).checkSessionStore()
+			available[target] = err == nil
+			if err != nil {
+				reasons[target] = errSessionLayout.Error()
+				if errors.Is(err, errProjectSession) || errors.Is(err, errAccount) {
+					reasons[target] = err.Error()
+				}
+			}
 			continue
 		}
 		e := localSession{target: target, root: sessionRoot(target, paths), cwd: cwd}
@@ -72,7 +151,7 @@ func sessionTargets(cwd string) (map[string]bool, map[string]string) {
 			}
 		}
 	}
-	return available, reasons
+	return available, reasons, targetRoots
 }
 
 var (
@@ -225,7 +304,7 @@ func (s *service) importSession(ctx context.Context, opts M) (M, error) {
 			return nil, err
 		}
 	}
-	roots, err := collectRoots()
+	roots, err := collectRootsFor(s.Config())
 	if err != nil {
 		return nil, err
 	}
@@ -233,6 +312,35 @@ func (s *service) importSession(ctx context.Context, opts M) (M, error) {
 		return nil, errSessionLayout
 	}
 	root := sessionRoot(target, roots[target])
+	if target == "antigravity" || target == "claude_code" {
+		candidates := sessionCandidateRoots(target, roots[target])
+		if want := str(opts["targetRoot"]); want != "" {
+			clean := filepath.Clean(want)
+			if !slices.Contains(candidates, clean) {
+				return nil, errSessionLayout
+			}
+			root = clean
+		} else {
+			picked := ""
+			for _, candidate := range candidates {
+				if (localSession{target: target, root: candidate, cwd: cwd}).checkSessionStore() == nil {
+					picked = candidate
+					break
+				}
+			}
+			if picked == "" {
+				for _, candidate := range candidates {
+					if (localSession{target: target, root: candidate}).checkSessionStore() == nil {
+						picked = candidate
+						break
+					}
+				}
+			}
+			if picked != "" {
+				root = picked
+			}
+		}
+	}
 	if target != "pi" && target != "omp" && !localTransferDirectory(root) && !collectRegular(root) {
 		return nil, errSessionLayout
 	}

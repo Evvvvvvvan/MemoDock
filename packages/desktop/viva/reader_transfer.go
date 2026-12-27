@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"memodock/desktop/backend"
 	"net/url"
+	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"unicode/utf16"
 
@@ -18,6 +20,7 @@ type transferInfo struct {
 	Cwd                                        string
 	Targets                                    map[string]bool
 	Issues                                     map[string]string
+	TargetRoots                                map[string][]string
 	Count, Masked, Turns, Merged, Users, Intro int
 	LastUser, LastReply                        string
 	Codex, Unanswered                          bool
@@ -33,6 +36,7 @@ type transferState struct {
 	reviewText                  string
 	info                        transferInfo
 	chosenCwd                   string
+	targetRoots                 map[string]string
 	thread, receipt             string
 	zipPath, jsonlPath          string
 	sessionPath, sessionReceipt string
@@ -51,6 +55,12 @@ func (m *model) loadTransfer(d *continueDraft, start int) {
 	// 重试期间不沿用旧检查结果，但保留用户在面板中选定的项目。
 	d.info = transferInfo{Cwd: d.info.Cwd}
 	params := map[string]any{"id": m.reader.ID, "syncedAt": m.reader.SyncedAt, "cwd": d.chosenCwd}
+	if d.target != "" {
+		if root := d.selectedTargetRoot(d.target); root != "" {
+			params["target"] = d.target
+			params["targetRoot"] = root
+		}
+	}
 	if d.reviewing {
 		params["reviewStart"] = start
 	}
@@ -141,6 +151,28 @@ func (m *model) transferPanel(d *continueDraft) {
 				}
 			})
 		}
+		if options := info.TargetRoots[d.target]; len(options) > 1 {
+			current := d.selectedTargetRoot(d.target)
+			if !slices.Contains(options, current) {
+				current = options[0]
+			}
+			chosen := current
+			ui.Row().FillWidth().Height(40).PadX(10).Items(ui.Center).Gap(10).Radius(8).Background(t.Muted).Children(func() {
+				ui.Text(tr("目标会话库")).FontSize(12).Muted()
+				ui.Select(&chosen, options, func(path string) string {
+					return targetRootLabel(d.target, path)
+				}).Width(0).Grow(1).Small().Height(28).Disabled(d.busy)
+			})
+			if chosen != current {
+				if d.targetRoots == nil {
+					d.targetRoots = map[string]string{}
+				}
+				d.targetRoots[d.target] = chosen
+				d.problem, d.sessionPath, d.sessionReceipt = "", "", ""
+				d.claudeID, d.claudeStatus, d.sessionID, d.sessionTitle = "", "", "", ""
+				m.checkTransfer(d)
+			}
+		}
 		ui.Wrap(d.instructions()).FillWidth().FontSize(13).LineHeight(19)
 		if d.target == "deepseek_harness" && d.sessionPath != "" {
 			ui.Row().FillWidth().Gap(8).Children(func() { m.transferExport(d) })
@@ -229,6 +261,9 @@ func (d *continueDraft) instructions() string {
 		case "qwen_work":
 			return d.sessionReceipt + tr("。请登录原账号，在相同项目下查找。命令行历史不一定出现在办公端。")
 		case "antigravity":
+			if d.resumeCommand() != "" {
+				return d.sessionReceipt + tr("。复制恢复命令，在已安装该工具的终端中运行。")
+			}
 			return d.sessionReceipt + tr("。实验性导入，请登录后在原项目查找标题。")
 		}
 		return d.sessionReceipt + tr("。在目标工具的项目历史中查找这条会话，必要时重新打开工具。")
@@ -367,7 +402,7 @@ func (m *model) transferActions(d *continueDraft) {
 		ui.Spacer()
 		id := strings.TrimSuffix(filepath.Base(d.sessionPath), ".jsonl")
 		if ui.Button(tr("复制恢复命令")).Small().Outline().Clicked() {
-			m.copyReaderText(claudeResumeCommand(d.info.Cwd, id, false))
+			m.copyReaderText(claudeSessionResumeCommand(d.info.Cwd, id, d.sessionPath))
 		}
 		if d.claudeID != "" && ui.Button(tr("打开 Claude")).Small().Primary().Clicked() {
 			m.checkClaude(d, id)
@@ -521,8 +556,48 @@ func (d *continueDraft) resumeCommand() string {
 		return projectCommand(d.info.Cwd, "gemini --resume", d.sessionID, "")
 	case "opencode":
 		return projectCommand(d.info.Cwd, "opencode --session", d.sessionID, "")
+	case "antigravity":
+		if filepath.Base(filepath.Dir(filepath.Dir(d.sessionPath))) == "antigravity-cli" {
+			return projectCommand(d.info.Cwd, "agy --resume", d.sessionID, "")
+		}
 	}
 	return ""
+}
+
+func (d *continueDraft) selectedTargetRoot(target string) string {
+	options := d.info.TargetRoots[target]
+	if chosen := d.targetRoots[target]; chosen != "" && (len(options) == 0 || slices.Contains(options, chosen)) {
+		return chosen
+	}
+	if len(options) > 0 {
+		return options[0]
+	}
+	return ""
+}
+
+func targetRootLabel(target, path string) string {
+	clean := filepath.Clean(path)
+	if target == "antigravity" {
+		clean = filepath.Dir(clean)
+	}
+	parts := strings.Split(filepath.ToSlash(clean), "/")
+	if len(parts) > 3 {
+		return "…/" + strings.Join(parts[len(parts)-3:], "/")
+	}
+	return clean
+}
+
+func claudeSessionResumeCommand(cwd, id, sessionPath string) string {
+	projectsDir := filepath.Dir(filepath.Dir(sessionPath))
+	home, err := os.UserHomeDir()
+	if err == nil && filepath.Clean(projectsDir) == filepath.Join(home, ".claude", "projects") {
+		return claudeResumeCommand(cwd, id, false)
+	}
+	configDir := filepath.Dir(projectsDir)
+	if runtime.GOOS == "windows" {
+		return "Set-Location -LiteralPath " + terminalQuote(cwd) + " -ErrorAction Stop; if ($?) { $env:CLAUDE_CONFIG_DIR=" + terminalQuote(configDir) + "; claude --resume " + terminalQuote(id) + " }"
+	}
+	return projectCommand(cwd, "CLAUDE_CONFIG_DIR="+terminalQuote(configDir)+" claude --resume", id, "")
 }
 
 // 只允许官方的草稿链接。按 UTF-16 计数，避免服务端截断或破坏表情字符。
@@ -605,6 +680,11 @@ func (m *model) startTransfer(d *continueDraft) {
 
 func (m *model) runTransfer(d *continueDraft, method string) {
 	params := map[string]any{"id": m.reader.ID, "syncedAt": m.reader.SyncedAt, "cwd": d.info.Cwd, "quoteIntro": d.quoteIntro, "target": d.target}
+	if method == "importSession" {
+		if root := d.selectedTargetRoot(d.target); root != "" {
+			params["targetRoot"] = root
+		}
+	}
 	if method == "grokBotDraft" || method == "traeDraft" {
 		params["english"] = useEnglish.Load()
 	}

@@ -224,3 +224,76 @@ func TestClaudeDuplicatePromotionAndParseFailure(t *testing.T) {
 		t.Fatal("损坏候选未计入错误")
 	}
 }
+
+func TestAntigravityCLIImportAndTargetRoot(t *testing.T) {
+	s, opts, home := nativeFixture(t)
+	opts["target"] = "antigravity"
+	extraRoot := filepath.Join(home, "profiles")
+	cliDir := filepath.Join(extraRoot, "p1", ".gemini", "antigravity-cli")
+	if err := os.MkdirAll(filepath.Join(cliDir, "brain"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	project, prior := "proj_1234567890abcd", importUUID()
+	_ = sessionFixtureDB(t, filepath.Join(cliDir, "conversations", prior+".db"),
+		"CREATE TABLE steps(idx INTEGER PRIMARY KEY,step_type INTEGER,step_format INTEGER)",
+		"INSERT INTO steps VALUES(0,14,0)", "PRAGMA user_version=1")
+	indexPath := filepath.Join(cliDir, "conversation_summaries.db")
+	index := sessionFixtureDB(t, indexPath,
+		"CREATE TABLE conversation_summaries(conversation_id TEXT PRIMARY KEY,title TEXT,preview TEXT,step_count INTEGER,last_modified_time TEXT,workspace_uris TEXT,status TEXT,project_id TEXT,last_user_input_time TEXT,last_user_input_step_index INTEGER,app_data_dir TEXT,raw_summary BLOB)")
+	if err := index.Exec("INSERT INTO conversation_summaries(conversation_id,workspace_uris,project_id,app_data_dir) VALUES(?,?,?,'antigravity-cli')", prior, jsonText([]string{sessionURI(str(opts["cwd"]))}), project); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveConfig(M{"extraSourceDirs": M{"antigravity": []string{extraRoot}}}); err != nil {
+		t.Fatal(err)
+	}
+	targets, issues, targetRoots := sessionTargetsFor(s.Config(), str(opts["cwd"]), nil)
+	if !targets["antigravity"] || issues["antigravity"] != "" || !slicesContains(targetRoots["antigravity"], indexPath) {
+		t.Fatalf("antigravity-cli target not ready: targets=%v issues=%v roots=%v", targets, issues, targetRoots)
+	}
+	opts["targetRoot"] = filepath.Join(home, "outside", "conversation_summaries.db")
+	if _, err := s.importSession(t.Context(), opts); err == nil {
+		t.Fatal("accepted targetRoot outside candidate list")
+	}
+	opts["targetRoot"] = indexPath
+	result, err := s.importSession(t.Context(), opts)
+	if err != nil || result["existing"] != false {
+		t.Fatalf("failed importing into antigravity-cli: %#v %v", result, err)
+	}
+	record, err := index.One("SELECT project_id,app_data_dir,step_count FROM conversation_summaries WHERE conversation_id=?", result["id"])
+	if err != nil || record["project_id"] != project || record["app_data_dir"] != "antigravity-cli" || integer(record["step_count"]) != 5 {
+		t.Fatalf("unexpected antigravity-cli index row: %#v %v", record, err)
+	}
+	again, err := s.importSession(t.Context(), opts)
+	if err != nil || again["existing"] != true || again["id"] != result["id"] {
+		t.Fatalf("antigravity-cli session not reused: %#v %v", again, err)
+	}
+}
+
+func TestClaudeExtraTargetRootImport(t *testing.T) {
+	s, opts, home := nativeFixture(t)
+	opts["target"] = "claude_code"
+	accounts := filepath.Join(home, "accounts")
+	projA := filepath.Join(accounts, "acc-a", "config", "projects")
+	projB := filepath.Join(accounts, "acc-b", "config", "projects")
+	for _, dir := range []string{projA, projB} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.SaveConfig(M{"extraSourceDirs": M{"claude_code": []string{accounts}}}); err != nil {
+		t.Fatal(err)
+	}
+	targets, _, targetRoots := sessionTargetsFor(s.Config(), str(opts["cwd"]), nil)
+	if !targets["claude_code"] || !slicesContains(targetRoots["claude_code"], projB) {
+		t.Fatalf("claude extra target roots missing: %v %v", targets, targetRoots)
+	}
+	opts["targetRoot"] = filepath.Join(home, "outside", "projects")
+	if _, err := s.importSession(t.Context(), opts); err == nil {
+		t.Fatal("accepted invalid claude targetRoot")
+	}
+	opts["targetRoot"] = projB
+	result, err := s.importSession(t.Context(), opts)
+	if err != nil || !strings.HasPrefix(str(result["path"]), projB+string(filepath.Separator)) {
+		t.Fatalf("did not import into chosen claude targetRoot: %#v %v", result, err)
+	}
+}

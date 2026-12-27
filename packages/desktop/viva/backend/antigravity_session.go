@@ -7,9 +7,20 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"time"
 )
+
+var agProjectID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
+func agAppDataDir(root string) string {
+	name := filepath.Base(filepath.Dir(root))
+	if name == "" || name == "." || name == string(filepath.Separator) {
+		return "antigravity"
+	}
+	return name
+}
 
 // Antigravity v1 轨迹库将可见消息保存在 protobuf 步骤内。只写文本、角色与工作区，省略执行器、工具调用及权限。
 type agRecord []byte
@@ -117,13 +128,14 @@ func sessionURI(cwd string) string {
 func (e localSession) antigravityProject(db *Store, uri string) (string, error) {
 	dir := filepath.Join(filepath.Dir(e.root), "conversations")
 	workspaces := jsonText([]string{uri})
+	appDir := agAppDataDir(e.root)
 	// 仅接受已有项目的单工作区归属，不移植原会话的执行状态和账号信息。
-	prior, err := db.One("SELECT conversation_id,project_id FROM conversation_summaries WHERE workspace_uris=? AND app_data_dir='antigravity' AND project_id<>'' AND conversation_id<>? ORDER BY last_modified_time DESC LIMIT 1", workspaces, e.id)
+	prior, err := db.One("SELECT conversation_id,project_id FROM conversation_summaries WHERE workspace_uris=? AND app_data_dir=? AND project_id<>'' AND conversation_id<>? ORDER BY last_modified_time DESC LIMIT 1", workspaces, appDir, e.id)
 	if err != nil {
 		return "", err
 	}
 	project := str(prior["project_id"])
-	if !threadUUID.MatchString(project) || !threadUUID.MatchString(str(prior["conversation_id"])) {
+	if !agProjectID.MatchString(project) || !threadUUID.MatchString(str(prior["conversation_id"])) {
 		return "", errProjectSession
 	}
 	sample, err := OpenSourceDB(filepath.Join(dir, str(prior["conversation_id"])+".db"))
@@ -213,9 +225,10 @@ func (e localSession) installAntigravity() (M, error) {
 	if err = os.Link(temp.Name(), dest); err != nil {
 		return nil, err
 	}
+	appDir := agAppDataDir(e.root)
 	err = db.Transaction(func(tx *Store) error {
-		if err := tx.Exec("INSERT INTO conversation_summaries(conversation_id,title,preview,step_count,last_modified_time,workspace_uris,status,project_id,last_user_input_time,last_user_input_step_index,app_data_dir,raw_summary) VALUES(?,?,?,?,?,?,'CASCADE_RUN_STATUS_IDLE',?,?,?,'antigravity',?)",
-			e.id, e.title, storeClip(e.lastQuestion, 160), len(e.lines), created, workspaces, project, created, last, []byte(summary)); err != nil {
+		if err := tx.Exec("INSERT INTO conversation_summaries(conversation_id,title,preview,step_count,last_modified_time,workspace_uris,status,project_id,last_user_input_time,last_user_input_step_index,app_data_dir,raw_summary) VALUES(?,?,?,?,?,?,'CASCADE_RUN_STATUS_IDLE',?,?,?,?,?)",
+			e.id, e.title, storeClip(e.lastQuestion, 160), len(e.lines), created, workspaces, project, created, last, appDir, []byte(summary)); err != nil {
 			return err
 		}
 		item, err := tx.One("SELECT step_count,project_id FROM conversation_summaries WHERE conversation_id=?", e.id)

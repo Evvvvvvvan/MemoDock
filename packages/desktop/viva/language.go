@@ -14,6 +14,7 @@ func init() {
 	englishText["添加目录…"] = "Add folder…"
 	englishText["选择额外来源目录"] = "Choose an additional source folder"
 	englishText["额外来源目录已更新"] = "Additional source folders updated"
+	englishText["目标会话库"] = "Target store"
 }
 
 func englishFor(choice string, preferred []string) bool {

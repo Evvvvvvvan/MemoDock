@@ -242,7 +242,11 @@ func (s *service) transferInfo(opts M) (M, error) {
 	if target, root := str(opts["target"]), str(opts["targetRoot"]); target != "" && root != "" {
 		selected[target] = root
 	}
-	info["targets"], info["issues"], info["targetRoots"] = sessionTargetsFor(s.Config(), cwd, selected)
+	targets, issues, targetRoots := sessionTargetsFor(s.Config(), cwd, selected)
+	info["targets"], info["issues"], info["targetRoots"] = targets, issues, targetRoots
+	if accounts := sessionTargetAccounts(targetRoots); len(accounts) > 0 {
+		info["targetRootAccounts"] = accounts
+	}
 	info["cwd"], info["count"], info["masked"] = cwd, len(lines), source.masked
 	turns, merged, users := 0, 0, 0
 	for i, line := range lines {

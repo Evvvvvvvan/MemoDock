@@ -297,3 +297,72 @@ func TestClaudeExtraTargetRootImport(t *testing.T) {
 		t.Fatalf("did not import into chosen claude targetRoot: %#v %v", result, err)
 	}
 }
+
+func TestSessionTargetAccounts(t *testing.T) {
+	home := t.TempDir()
+
+	// Claude Code: custom config dir with emailAddress, fallback displayName, and default ~/.claude/projects -> ~/.claude.json
+	claudeA := filepath.Join(home, "accounts", "a", "config", "projects")
+	claudeB := filepath.Join(home, "accounts", "b", "config", "projects")
+	claudeDefault := filepath.Join(home, ".claude", "projects")
+	for _, dir := range []string{claudeA, claudeB, claudeDefault} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(claudeA), ".claude.json"), []byte(`{"oauthAccount":{"emailAddress":"alice@example.com","displayName":"Alice"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(claudeB), ".claude.json"), []byte(`{"oauthAccount":{"displayName":"Bob Team"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte(`{"oauthAccount":{"emailAddress":"default@example.com"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Antigravity: google_accounts.json active email, cli.log symlink inside profile, and escaping symlink rejected
+	agGA := filepath.Join(home, "p1", ".gemini", "antigravity-cli", "conversation_summaries.db")
+	agLog := filepath.Join(home, "p2", ".gemini", "antigravity-cli", "conversation_summaries.db")
+	agEscape := filepath.Join(home, "p3", ".gemini", "antigravity-cli", "conversation_summaries.db")
+	for _, db := range []string{agGA, agLog, agEscape} {
+		if err := os.MkdirAll(filepath.Dir(db), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(home, "p1", ".gemini", "google_accounts.json"), []byte(`{"active":"ga@example.com","old":[]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	logDir := filepath.Join(filepath.Dir(agLog), "log")
+	if err := os.MkdirAll(logDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	realLog := filepath.Join(logDir, "cli-1.log")
+	if err := os.WriteFile(realLog, []byte("I1227 server_oauth.go:221] applyAuthResult: email=old@example.com, authMethod=consumer\nI1227 server_oauth.go:226] OAuth: authenticated successfully as latest@example.com\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("log", "cli-1.log"), filepath.Join(filepath.Dir(agLog), "cli.log")); err != nil {
+		t.Fatal(err)
+	}
+	outsideLog := filepath.Join(home, "outside.log")
+	if err := os.WriteFile(outsideLog, []byte("I1227 server_oauth.go:221] applyAuthResult: email=leak@example.com, authMethod=consumer\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideLog, filepath.Join(filepath.Dir(agEscape), "cli.log")); err != nil {
+		t.Fatal(err)
+	}
+
+	got := sessionTargetAccounts(map[string][]string{
+		"claude_code": {claudeA, claudeB, claudeDefault},
+		"antigravity": {agGA, agLog, agEscape},
+	})
+	if got["claude_code"][claudeA] != "alice@example.com" ||
+		got["claude_code"][claudeB] != "Bob Team" ||
+		got["claude_code"][claudeDefault] != "default@example.com" {
+		t.Fatalf("unexpected claude accounts: %#v", got["claude_code"])
+	}
+	if got["antigravity"][agGA] != "ga@example.com" ||
+		got["antigravity"][agLog] != "latest@example.com" ||
+		got["antigravity"][agEscape] != "" {
+		t.Fatalf("unexpected antigravity accounts: %#v", got["antigravity"])
+	}
+}

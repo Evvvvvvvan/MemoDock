@@ -21,6 +21,7 @@ type transferInfo struct {
 	Targets                                    map[string]bool
 	Issues                                     map[string]string
 	TargetRoots                                map[string][]string
+	TargetRootAccounts                         map[string]map[string]string
 	Count, Masked, Turns, Merged, Users, Intro int
 	LastUser, LastReply                        string
 	Codex, Unanswered                          bool
@@ -157,10 +158,11 @@ func (m *model) transferPanel(d *continueDraft) {
 				current = options[0]
 			}
 			chosen := current
+			accounts := info.TargetRootAccounts[d.target]
 			ui.Row().FillWidth().Height(40).PadX(10).Items(ui.Center).Gap(10).Radius(8).Background(t.Muted).Children(func() {
 				ui.Text(tr("目标会话库")).FontSize(12).Muted()
 				ui.Select(&chosen, options, func(path string) string {
-					return targetRootLabel(d.target, path)
+					return targetRootLabel(d.target, path, accounts[path])
 				}).Width(0).Grow(1).Small().Height(28).Disabled(d.busy)
 			})
 			if chosen != current {
@@ -575,16 +577,20 @@ func (d *continueDraft) selectedTargetRoot(target string) string {
 	return ""
 }
 
-func targetRootLabel(target, path string) string {
+func targetRootLabel(target, path, account string) string {
 	clean := filepath.Clean(path)
 	if target == "antigravity" {
 		clean = filepath.Dir(clean)
 	}
 	parts := strings.Split(filepath.ToSlash(clean), "/")
+	label := clean
 	if len(parts) > 3 {
-		return "…/" + strings.Join(parts[len(parts)-3:], "/")
+		label = "…/" + strings.Join(parts[len(parts)-3:], "/")
 	}
-	return clean
+	if account = strings.TrimSpace(account); account != "" {
+		return label + " (" + account + ")"
+	}
+	return label
 }
 
 func claudeSessionResumeCommand(cwd, id, sessionPath string) string {

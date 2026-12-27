@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -152,6 +154,144 @@ func sessionTargetsFor(cfg M, cwd string, selected map[string]string) (map[strin
 		}
 	}
 	return available, reasons, targetRoots
+}
+
+var agLogAccountRE = regexp.MustCompile(`(?:applyAuthResult:\s*email=|authenticated successfully as\s+)([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})`)
+
+func sessionTargetAccounts(targetRoots map[string][]string) map[string]map[string]string {
+	out := map[string]map[string]string{}
+	for target, roots := range targetRoots {
+		for _, root := range roots {
+			if account := sessionTargetAccount(target, root); account != "" {
+				if out[target] == nil {
+					out[target] = map[string]string{}
+				}
+				out[target][root] = account
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func sessionTargetAccount(target, root string) string {
+	switch target {
+	case "claude_code":
+		configDir := filepath.Dir(filepath.Clean(root))
+		candidates := []string{filepath.Join(configDir, ".claude.json")}
+		if filepath.Base(configDir) == ".claude" {
+			candidates = append(candidates, filepath.Join(filepath.Dir(configDir), ".claude.json"))
+		}
+		for _, path := range candidates {
+			if account := claudeConfigAccount(path); account != "" {
+				return account
+			}
+		}
+	case "antigravity":
+		agDir := filepath.Dir(filepath.Clean(root))
+		if account := googleAccountsActive(filepath.Join(filepath.Dir(agDir), "google_accounts.json")); account != "" {
+			return account
+		}
+		return antigravityLogAccount(agDir)
+	}
+	return ""
+}
+
+func readBoundedRegular(path string, limit int64) []byte {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > limit {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	return data
+}
+
+func sanitizeAccountLabel(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return ""
+		}
+	}
+	if runes := []rune(s); len(runes) > 120 {
+		return string(runes[:120])
+	}
+	return s
+}
+
+func claudeConfigAccount(path string) string {
+	data := readBoundedRegular(path, 8<<20)
+	if len(data) == 0 {
+		return ""
+	}
+	var cfg struct {
+		OAuthAccount struct {
+			EmailAddress string `json:"emailAddress"`
+			DisplayName  string `json:"displayName"`
+		} `json:"oauthAccount"`
+	}
+	if json.Unmarshal(data, &cfg) != nil {
+		return ""
+	}
+	if email := sanitizeAccountLabel(cfg.OAuthAccount.EmailAddress); email != "" {
+		return email
+	}
+	return sanitizeAccountLabel(cfg.OAuthAccount.DisplayName)
+}
+
+func googleAccountsActive(path string) string {
+	data := readBoundedRegular(path, 64<<10)
+	if len(data) == 0 {
+		return ""
+	}
+	var cfg struct {
+		Active string `json:"active"`
+	}
+	if json.Unmarshal(data, &cfg) != nil {
+		return ""
+	}
+	return sanitizeAccountLabel(cfg.Active)
+}
+
+func antigravityLogAccount(agDir string) string {
+	baseReal, err := filepath.EvalSymlinks(agDir)
+	if err != nil {
+		return ""
+	}
+	logReal, err := filepath.EvalSymlinks(filepath.Join(agDir, "cli.log"))
+	if err != nil {
+		return ""
+	}
+	rel, err := filepath.Rel(baseReal, logReal)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return ""
+	}
+	info, err := os.Lstat(logReal)
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	f, err := os.Open(logReal)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 512<<10))
+	if err != nil || len(data) == 0 {
+		return ""
+	}
+	matches := agLogAccountRE.FindAllStringSubmatch(string(data), -1)
+	if len(matches) == 0 {
+		return ""
+	}
+	return sanitizeAccountLabel(matches[len(matches)-1][1])
 }
 
 var (

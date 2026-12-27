@@ -33,6 +33,10 @@ type syncRun struct {
 }
 type service struct {
 	*Store
+	group      deviceGroup
+	vault      vaultState
+	deviceMu   sync.Mutex
+	device     deviceSession
 	webMu      sync.Mutex
 	webDraft   *webHandoff
 	memory     *Memory
@@ -240,6 +244,16 @@ func Run(ctx context.Context, dir, exe string, limit int, requests <-chan []byte
 		send(Reply{Error: err.Error()})
 	}
 	work.Go(s.schedule)
+	awaitingUpgrade := os.Getenv("MEMODOCK_UPDATE_STATUS") == "probe"
+	startDevices := func() {
+		s.loadGroup()
+		s.loadVault()
+		work.Go(s.deviceSchedule)
+		work.Go(s.vaultSchedule)
+	}
+	if !awaitingUpgrade {
+		startDevices()
+	}
 	defer func() {
 		cancel()
 		// 客户端可能停在半个上传请求上。先停止接入，超时断开网络，再等已有写入安全结束。
@@ -281,6 +295,18 @@ func Run(ctx context.Context, dir, exe string, limit int, requests <-chan []byte
 			}
 			task := ctx
 			switch req.Method {
+			case "resumeDevices":
+				if awaitingUpgrade {
+					awaitingUpgrade = false
+					startDevices()
+				}
+				send(Reply{ID: req.ID, Result: json.RawMessage("true")})
+				continue
+			case "device":
+				if awaitingUpgrade {
+					send(Reply{ID: req.ID, Error: "升级确认中，请稍后再试"})
+					continue
+				}
 			case "cancelRelaySearch":
 				if cancelRead != nil && len(req.Args) > 0 && int64(integer(req.Args[0])) == readID {
 					cancelRead()
@@ -358,6 +384,8 @@ func (s *service) invoke(ctx context.Context, method string, args []any, preview
 		return s.documentPreview(str(arg), str(args[1]))
 	case "getRuntime":
 		return s.runtime(), nil
+	case "device":
+		return s.deviceAction(ctx, obj(arg))
 	case "contextPanel":
 		return s.contextPanel(ctx, obj(arg))
 	case "relayNative":

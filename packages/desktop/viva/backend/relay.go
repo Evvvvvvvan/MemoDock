@@ -214,7 +214,7 @@ func (s *relayScope) board(ctx context.Context, tx *Store, req M, embedding bool
 		delete(proposal, "project")
 		delete(proposal, "conversationId")
 	}
-	return M{"embedding": embedding, "projects": s.projects, "project": project, "conversations": s.conversations, "stats": M{"days": days, "sources": sources}, "proposals": s.proposals, "loose": s.loose, "entries": chosen, "snapshots": snapshots, "saved": saved, "hasMore": more, "invalid": invalid}, nil
+	return M{"folderScope": s.folders.scope(project), "embedding": embedding, "projects": s.projects, "project": project, "conversations": s.conversations, "stats": M{"days": days, "sources": sources}, "proposals": s.proposals, "loose": s.loose, "entries": chosen, "snapshots": snapshots, "saved": saved, "hasMore": more, "invalid": invalid}, nil
 }
 
 func (r *Memory) Relay(ctx context.Context, req M, preview func(M)) (M, error) {

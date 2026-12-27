@@ -19,7 +19,7 @@ var relayLabels = map[string]string{"decision": "已决定", "verified": "已验
 
 type relayConversation struct {
 	ID, Title, Platform, Project string
-	Manual                       bool
+	Manual, Imported             bool
 }
 
 type relayEntry struct {
@@ -41,8 +41,8 @@ func (e *relayEntry) date() string {
 
 type relayProposal struct{ ID, Stamp, Kind, Summary string }
 type relayBoard struct {
-	Project  string
-	Projects []struct {
+	Project, FolderScope string
+	Projects             []struct {
 		Key   string
 		Count int
 	}
@@ -85,6 +85,7 @@ type relayOutput struct {
 }
 
 type relayState struct {
+	device                                          *devicePanel
 	context                                         backend.ProjectContext
 	contextTab                                      string
 	contextPage                                     int
@@ -116,6 +117,7 @@ type relayState struct {
 
 func (m *model) relayLeave() {
 	r := &m.relayState
+	m.closeDevice()
 	m.relayCancel()
 	r.outputRevision++
 	r.composeRevision++
@@ -141,6 +143,11 @@ func (m *model) releaseRelayBoard() {
 
 func (m *model) relayEnter() {
 	r := &m.relayState
+	// 查看邀请期间固定目标项目，接收首个项目后也要先显示结果，再刷新项目列表。
+	if r.device != nil {
+		r.dirty = true
+		return
+	}
 	if r.limit == 0 {
 		r.limit = relayBatch
 	}

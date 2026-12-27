@@ -19,9 +19,9 @@ I built **MemoDock** to keep my chats on my computer. When I switch tools, I can
 </p>
 
 <p align="center">
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="Download macOS ZIP, 6.73 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="Download Windows installer, 7.89 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="Download Chrome and Edge extension, 0.34 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="Download macOS ZIP, 6.73 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="Download Windows installer, 7.89 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="Download Chrome and Edge extension, 0.34 MiB"></a>
   <a href="https://docs.qq.com/doc/DUFpJcFBHdWNkVm9G" title="Join the MemoDock WeChat group. View the QR code in Tencent Docs."><img src="docs/readme/wechat-en.svg" width="156" height="46" alt="Join the MemoDock WeChat group. View the QR code in Tencent Docs."></a>
 </p>
 
@@ -187,17 +187,18 @@ I like seeing AI companies compete. I can use whichever tool works best today an
 
 [Latest release](https://github.com/Evvvvvvvan/MemoDock/releases/latest) · [Changes and instructions by version](CHANGELOG.md). On development branches, the table may list a version that has not shipped yet.
 
-| Platform | Download v0.0.24 | Other options |
+| Platform | Download v0.0.25 | Other options |
 | --- | --- | --- |
-| macOS 14+ · Apple silicon | [App ZIP · 6.73 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-macos-arm64.dmg) |
-| Windows x64 | [Installer · 7.89 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-windows-x64-setup.exe) | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-windows-x64.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-windows-x64.zip) |
-| Chrome or Edge 116+ | [Browser extension](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-browser-extension.zip) | [Install and pair](docs/guide.md#browser-extension) |
+| macOS 14+ · Apple silicon | [App ZIP · 6.73 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-arm64.dmg) |
+| Windows x64 | [Installer · 7.89 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64-setup.exe) | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64.zip) |
+| Chrome or Edge 116+ | [Browser extension](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-browser-extension.zip) | [Install and pair](docs/guide.md#browser-extension) |
 
-Sizes refer to downloads. The Mac app has an ad hoc signature and no Apple notarization. Windows executables are unsigned. [Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/SHA256SUMS.txt) before opening it.
+Sizes refer to downloads. The Mac app has an ad hoc signature and no Apple notarization. Windows executables are unsigned. [Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/SHA256SUMS.txt) before opening it.
 
 1. **Launch the desktop app.** On a Mac, drag MemoDock into Applications first and launch it there. [Trouble updating?](docs/guide.md#update-memodock) MemoDock syncs supported local histories on first launch. Adjust individual sources under **Local sync**. To try only the samples, use a separate computer account with no personal history.
 2. **Pair the extension if you use web chats.** Unzip the extension, enable developer mode in your browser’s extension manager and choose **Load unpacked**. Enter the six-digit code from the app’s pairing settings in the extension side panel. The extension saves the visible conversation when a reply finishes.
 3. **Find a message.** Press `⌘ K` or `Ctrl+K` and type a phrase or filename. Open a result and select **Import &amp; continue** to choose a destination.
+4. **Use more than one computer.** In **Project handoff → Devices**, choose a synced folder, WebDAV or your own hub. [Set up sync and recovery](docs/devices.md).
 
 **Try these examples.** Open [nine fictional chats with two text attachments](docs/readme/cases/chats-en.json), choose **Download raw file** and drop the JSON into **Import to MemoDock**. Search for `first step` and open “The opening line I want to keep”. To try project memory, link “Shorter answers, please” and “Keep it in my voice” to the same project and choose which messages to keep.
 

@@ -1,0 +1,198 @@
+package backend
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"memodock/desktop/internal/devicelink"
+)
+
+type deviceGroup struct {
+	mu      sync.Mutex
+	cfg     *devicelink.Config
+	hub     *devicelink.Hub
+	stop    func()
+	problem error
+}
+
+var errGroup = errors.New("请先建立或加入设备组")
+
+func (g *deviceGroup) current() *devicelink.Config {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.cfg
+}
+
+func (s *service) groupPath() string {
+	return filepath.Join(s.Dir, "device-group.json")
+}
+
+func (s *service) startGroup(c *devicelink.Config) error {
+	g := &s.group
+	if c.Listen != "" {
+		hub, stop, err := c.Start(func(members []devicelink.Member) error {
+			// 由中心串行提交。运行中的客户端配置不可变，避免成员入组与心跳互相等待。
+			next := *c
+			next.Members = members
+			return writeAtomic(s.groupPath(), []byte(jsonText(next)))
+		})
+		if err != nil {
+			return err
+		}
+		if err = hub.SetVault(filepath.Join(s.Dir, "device-vault", c.ID)); err != nil {
+			stop()
+			return err
+		}
+		g.hub, g.stop = hub, stop
+	}
+	g.cfg = c
+	return nil
+}
+
+func (s *service) loadGroup() {
+	g := &s.group
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	raw, err := os.ReadFile(s.groupPath())
+	if os.IsNotExist(err) {
+		return
+	}
+	var c devicelink.Config
+	if err != nil || json.Unmarshal(raw, &c) != nil || !memoryMatch(`^[A-Z2-7]{26}$`, c.ID) || !devicelink.ValidName(c.Name) || len(c.Token) < 22 || len(c.Pin) != 32 {
+		g.problem = errors.New("无法读取设备组配置，请检查本机配置文件")
+		return
+	}
+	g.cfg = &c
+	g.problem = s.startGroup(&c)
+}
+
+func (s *service) deviceSchedule() {
+	tick := time.NewTicker(20 * time.Second)
+	defer tick.Stop()
+	defer func() {
+		g := &s.group
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if g.stop != nil {
+			g.stop()
+		}
+	}()
+	for {
+		if c := s.group.current(); c != nil && c.Listen == "" {
+			// 离线后下一次心跳自动重连，界面刷新时显示实际连接结果。
+			c.List(s.ctx)
+		}
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (s *service) groupAction(ctx context.Context, req M) (M, error) {
+	g := &s.group
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	action := str(req["type"])
+	result := M{}
+	switch action {
+	case "host", "join":
+		if g.cfg != nil || g.problem != nil {
+			return nil, errors.New("已有设备组配置，请先退出")
+		}
+		if _, err := s.readConfig(); err != nil {
+			return nil, err
+		}
+		name := strings.TrimSpace(str(req["name"]))
+		var c *devicelink.Config
+		var err error
+		if action == "host" {
+			c, err = devicelink.Create(name, str(req["listen"]), str(req["endpoint"]))
+		} else {
+			c, err = devicelink.Join(ctx, name, str(req["invite"]))
+		}
+		if err != nil {
+			return nil, err
+		}
+		if err = s.startGroup(c); err != nil {
+			return nil, err
+		}
+		if err = writeAtomic(s.groupPath(), []byte(jsonText(c))); err != nil {
+			if g.stop != nil {
+				g.stop()
+			} else {
+				c.Action(ctx, "leave", "")
+			}
+			g.stop, g.cfg, g.hub = nil, nil, nil
+			return nil, err
+		}
+	case "leave":
+		if g.cfg == nil {
+			return nil, errGroup
+		}
+		if s.vaultUsesGroup() {
+			return nil, errors.New("请先停用设备组的自动同步与备份")
+		}
+		if g.stop != nil {
+			g.stop()
+		} else if g.cfg.Listen == "" {
+			if _, err := g.cfg.Action(ctx, "leave", ""); err != nil {
+				result["problem"] = "已退出本机，请在中心确认撤销此设备"
+			}
+		}
+		if err := os.Remove(s.groupPath()); err != nil && !os.IsNotExist(err) {
+			g.problem = err
+			return nil, err
+		}
+		g.stop, g.cfg, g.hub, g.problem = nil, nil, nil, nil
+		return result, nil
+	case "invite", "uninvite", "revoke":
+		if g.hub == nil {
+			return nil, errGroup
+		}
+		switch action {
+		case "invite":
+			result["invite"], result["expires"] = g.cfg.Invitation(g.hub), iso(time.Now().Add(deviceLifetime))
+		case "uninvite":
+			g.hub.Invite("")
+		case "revoke":
+			if err := g.hub.Revoke(str(req["id"])); err != nil {
+				return nil, err
+			}
+		}
+	case "discard":
+		if g.cfg == nil {
+			return nil, errGroup
+		}
+		if _, err := g.cfg.Action(ctx, "ack", str(req["id"])); err != nil {
+			return nil, err
+		}
+	case "group":
+	default:
+		return nil, errors.New("未知的设备组操作")
+	}
+	c := g.cfg
+	if c == nil {
+		return result, g.problem
+	}
+	result["role"] = "member"
+	if c.Listen != "" {
+		result["role"] = "host"
+	}
+	result["id"], result["name"], result["endpoint"], result["listen"] = c.ID, c.Name, c.Endpoint, c.Listen
+	if g.problem != nil {
+		result["problem"] = g.problem.Error()
+	} else if roster, err := c.List(ctx); err != nil {
+		result["problem"] = err.Error()
+	} else {
+		result["peers"], result["inbox"] = roster.Peers, roster.Inbox
+	}
+	return result, nil
+}

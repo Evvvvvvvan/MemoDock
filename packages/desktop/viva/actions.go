@@ -245,6 +245,13 @@ func (m *model) goBack() {
 		return
 	}
 	if m.pane == "relay" && m.relayState.panel != "" {
+		if m.relayState.device != nil {
+			m.closeDevice()
+			if m.relayState.dirty {
+				m.relayEnter()
+			}
+			return
+		}
 		m.relayState.back()
 		return
 	}

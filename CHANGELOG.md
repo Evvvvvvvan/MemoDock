@@ -1,3 +1,31 @@
+## MemoDock 0.0.25
+
+**[Mac ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-arm64.zip) · [Windows EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64.exe)** · [Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-arm64.dmg) · [Windows installer / 安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64.zip) · [Chrome / Edge 1.2.8](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-browser-extension.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/SHA256SUMS.txt)
+
+### 中文 · 多台电脑一起用，在自己的存储里备份
+
+#### ✨ 新增功能
+
+- **让几台电脑同步同一份历史** 在「项目接力 → 设备互联 → 自动同步与备份」选择自己的同步文件夹、WebDAV或设备组中心。首台生成恢复码并单独保存，其他电脑填入同一码。可选双向同步、仅备份或仅拉取。也可以从自己的HTTPS地址读取加密备份。
+- **用自己的电脑管理设备组** 选一台电脑建立中心，填写监听地址和其他设备可达的域名或IP及端口。用一次性邀请加入，查看在线设备，向多台发送或撤销成员。公网映射或VPN由你配置，记忆坞不提供中转服务。
+- **临时分享几段对话** 在同一局域网内可直接发一次邀请。收件人核对标题和目标项目后再融合。可选的项目摘要先进入待审核。临时发送不含附件原件和独立思考字段。
+
+#### 🎨 体验优化
+
+- **离线后补齐新记录** 全库同步在启动时和每5分钟运行。不同版本有分歧时保留分支，不联动删除其他设备上的记录。用「立即同步」检查本机发布的内容，原件完好时可补传缺块。请保管好恢复码，记忆坞无法找回它。
+
+### English · Sync multiple computers and back up to your own storage
+
+#### ✨ New Features
+
+- **Keep several computers in sync** Open Project handoff → Devices → Sync & backup. Choose a synced folder, WebDAV or your own device hub. Save the recovery code separately and use it on each computer. Choose two-way sync, backup only or pull only. You can also pull an encrypted backup from your own HTTPS address.
+- **Run a device group** Pick a computer to host the hub. Set a listening address and an address reachable from the other computers. Use one-time invitations, see online devices, send to several members or revoke access. You control port forwarding or VPN access. MemoDock runs no relay.
+- **Share selected chats** Use a one-time local network invitation. The recipient reviews titles and chooses a project before merging. Project summaries go to review. This transfer skips attachment files and separate reasoning fields.
+
+#### 🎨 Improvements
+
+- **Catch up after going offline** Full archive sync runs at startup and every five minutes. Divergent versions stay separate. Deletions remain local. Sync now checks locally published records and can replace missing blocks from intact originals. Keep your recovery code safe. MemoDock cannot retrieve it for you.
+
 ## MemoDock 0.0.24
 
 **[Mac ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-macos-arm64.zip) · [Windows EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-windows-x64.exe)** · [Mac DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-macos-arm64.dmg) · [Windows installer / 安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-windows-x64.zip) · [Chrome / Edge 1.2.8](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-browser-extension.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/SHA256SUMS.txt)

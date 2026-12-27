@@ -1,0 +1,382 @@
+package main
+
+import (
+	"fmt"
+	"net"
+	"runtime"
+	"testing"
+	"time"
+
+	"memodock/desktop/backend"
+
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
+)
+
+type deviceScreen struct {
+	*model
+	driver *app.Driver
+	click  func(string)
+	wait   func()
+	run    func(string)
+}
+
+// 每个窗口独立启动原生服务和临时归档；邀请仅在回环上生效，剪贴板由离屏驱动隔离。
+func startDeviceScreen(t *testing.T, send bool) deviceScreen {
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	s, err := backend.OpenStore(dir)
+	check(err)
+	_, err = s.SaveConfig(backend.M{"autoSyncAgents": false, "requirePairingToken": true})
+	check(err)
+	if send {
+		_, err = s.Upsert(backend.M{"workspaceCwd": t.TempDir(), "platform": "codex", "title": "Atlas", "externalId": "one", "messages": []backend.M{{"role": "user", "content": "本项目使用 LakeDB。"}}})
+		check(err)
+	}
+	check(s.Close())
+	m := &model{ctx: t.Context(), pane: "relay", requests: make(chan []byte, 8), pending: map[int64]callback{}}
+	replies := make(chan packet, 8)
+	done := make(chan error, 1)
+	go func() {
+		defer close(done)
+		done <- backend.Run(m.ctx, dir, "app", 20, m.requests, replies)
+	}()
+	t.Cleanup(func() {
+		close(m.requests)
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+	wait := func() {
+		t.Helper()
+		timeout := time.After(10 * time.Second)
+		for len(m.pending) > 0 {
+			select {
+			case reply := <-replies:
+				m.dispatch(reply)
+				if reply.Error != "" {
+					t.Fatal(reply.Error)
+				}
+			case err := <-done:
+				t.Fatal("原生服务意外关闭", err)
+			case <-timeout:
+				t.Fatal("未收到原生服务响应")
+			}
+		}
+	}
+	m.relayEnter()
+	wait()
+	page := ui.NewPage(ui.PageConfig{View: func() { ui.Row().Fill().Children(m.relayPage) }})
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 760, Height: 570}), nil)
+	check(err)
+	t.Cleanup(driver.Close)
+	click := func(label string) {
+		t.Helper()
+		for _, delta := range []float32{0, 5000, -5000} {
+			if delta != 0 {
+				check(driver.Scroll(gfx.ScrollEvent{X: 365, Y: 300, DeltaY: delta, Precise: true}))
+			}
+			check(driver.Paint())
+			for _, h := range driver.Snapshot().Hits {
+				if h.IsLabel || h.Backdrop || h.Label != label {
+					continue
+				}
+				b := h.Bounds
+				if b.Y < 0 || b.Y+b.Height > 571 {
+					continue
+				}
+				if b.Width < 1 || b.Height < 1 || b.X < 0 || b.X+b.Width > 761 {
+					t.Fatal("控件越界", label, b)
+				}
+				check(driver.Click(b.X+b.Width/2, b.Y+b.Height/2))
+				return
+			}
+		}
+		t.Fatal("找不到控件", label)
+	}
+	run := func(label string) {
+		t.Helper()
+		click(tr(label))
+		wait()
+	}
+	run("设备互联")
+	return deviceScreen{m, driver, click, wait, run}
+}
+
+func TestDevicePanel(t *testing.T) {
+	defer useEnglish.Store(useEnglish.Load())
+	for _, english := range []bool{false, true} {
+		t.Run(fmt.Sprint(english), func(t *testing.T) {
+			runtime.LockOSThread()
+			defer runtime.UnlockOSThread()
+			useEnglish.Store(english)
+			a, b := startDeviceScreen(t, true), startDeviceScreen(t, false)
+			checkDeviceDirect(t, a, b)
+			c := checkDeviceGroup(t, a, b)
+			checkDeviceVault(t, a, b, c)
+		})
+	}
+}
+
+func checkDeviceDirect(t *testing.T, a, b deviceScreen) {
+	sender, receiver := a.relayState.device, b.relayState.device
+	if sender == nil || receiver == nil || sender.mode != "发送" || receiver.mode != "接收" {
+		t.Fatal("已有项目和空归档未显示预期操作")
+	}
+	sender.Addresses, sender.address = []string{"127.0.0.1"}, "127.0.0.1"
+	a.hasDraft, a.draftBase, a.draft = true, "base", "edited"
+	a.click(tr("我的设备组"))
+	a.wait()
+	if sender.route != "我的设备组" || sender.group.Role != "" {
+		t.Fatal("未切换模式或未经明确发送已传输")
+	}
+	a.click(tr("局域网直连"))
+	if sender.route != "局域网直连" {
+		t.Fatal("未切回局域网直连")
+	}
+	a.click("codex · Atlas")
+	a.click(tr("包含项目记忆"))
+	a.click(tr("创建邀请"))
+	a.wait()
+	if sender.State != "offering" || sender.Chats != 1 || sender.Memories != 1 {
+		t.Fatal("邀请没有同时包含所选对话和记忆")
+	}
+	a.click(tr("复制邀请"))
+	if !a.driver.ClipboardSensitive() || a.driver.Clipboard() != sender.Invite || sender.Invite == "" {
+		t.Fatal("复制邀请未使用敏感剪贴板")
+	}
+	receiver.target = t.TempDir()
+	b.driver.SetClipboard(a.driver.Clipboard())
+	b.click(tr("粘贴"))
+	b.click(tr("连接并预览"))
+	b.wait()
+	if receiver.State != "preview" || receiver.code != "" || receiver.Chats != 1 || receiver.Memories != 1 || len(receiver.Titles) != 1 || receiver.Titles[0] != "Atlas" {
+		t.Fatal("预览与发送范围不符或邀请未清除")
+	}
+	for until := time.Now().Add(3 * time.Second); sender.State == "offering" && time.Now().Before(until); {
+		a.deviceRequest("status")
+		a.wait()
+	}
+	if sender.State != "sent" || sender.Invite != "" || a.driver.Clipboard() != "" {
+		t.Fatal("接收后未关闭邀请")
+	}
+	a.click(tr("完成"))
+	if a.draft != "edited" || !a.editedDraft() {
+		t.Fatal("设备互联影响了原有手写稿")
+	}
+	// 请求已经发出、界面尚未收到邀请时立即离开，回包也要触发撤销。
+	a.click(tr("设备互联"))
+	a.wait()
+	sender = a.relayState.device
+	sender.Addresses, sender.address = []string{"127.0.0.1"}, "127.0.0.1"
+	a.click("codex · Atlas")
+	a.click(tr("创建邀请"))
+	offerID := a.nextID
+	a.click(tr("返回"))
+	a.wait()
+	if a.nextID != offerID+1 || a.relayState.device != nil || sender.Invite != "" {
+		t.Fatal("离开面板后未撤销晚到的邀请")
+	}
+	b.click(tr("确认融合"))
+	b.wait()
+	if receiver.State != "merged" || receiver.Added != 1 || receiver.Pending != 1 {
+		t.Fatal("未显示融合结果")
+	}
+	b.click(tr("完成"))
+	b.wait()
+	if b.project != receiver.target || len(b.board.Proposals) != 1 || len(b.board.Conversations) != 2 {
+		t.Fatal("返回后未读到接收项目、原文和待审核记忆")
+	}
+	for _, c := range b.board.Conversations {
+		if !c.Imported {
+			t.Fatal("接收内容可再次转发")
+		}
+	}
+}
+
+func checkDeviceGroup(t *testing.T, a, b deviceScreen) deviceScreen {
+	// 三台设备共用私有中心，一端接收重复记录，另一端先放弃预览再重新领取。
+	a.run("设备互联")
+	b.run("设备互联")
+	c := startDeviceScreen(t, false)
+	for _, client := range []deviceScreen{a, b, c} {
+		client.run("我的设备组")
+	}
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := listener.Addr().String()
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	hub := &a.relayState.device.group
+	hub.name, hub.listen, hub.endpoint = "Atlas hub", address, address
+	a.run("建立并启动中心")
+	if hub.Role != "host" || hub.ID == "" || hub.Problem != "" {
+		t.Fatal("中心未启动", hub.Problem)
+	}
+	a.run("邀请设备")
+	a.run("撤销邀请")
+	if hub.Invite != "" {
+		t.Fatal("撤销后仍显示邀请")
+	}
+	for i, member := range []deviceScreen{b, c} {
+		a.run("邀请设备")
+		a.click(tr("复制邀请"))
+		member.click(tr("加入设备组"))
+		g := &member.relayState.device.group
+		g.name = fmt.Sprintf("Atlas-%d", i)
+		member.driver.SetClipboard(a.driver.Clipboard())
+		member.click(tr("粘贴"))
+		member.run("确认加入")
+		if g.Role != "member" || g.Problem != "" || member.relayState.device.code != "" {
+			t.Fatal("设备未加入中心或未清除邀请", g.Problem)
+		}
+		a.run("刷新")
+	}
+	if len(hub.Peers) != 3 {
+		t.Fatal("设备列表与注册数量不符")
+	}
+	a.click(tr("组内发送"))
+	for _, p := range hub.Peers {
+		if p.ID != hub.ID {
+			a.click(p.Name + " · " + short(p.ID, 8))
+		}
+	}
+	a.click("codex · Atlas")
+	a.click(tr("包含项目记忆"))
+	a.run(fmt.Sprintf(tr("发送到 %d 台设备"), 2))
+	if a.relayState.device.State != "offering" {
+		t.Fatal("未创建组内传输")
+	}
+	for _, member := range []deviceScreen{b, c} {
+		member.run("刷新")
+		member.click(tr("收件箱"))
+		d := member.relayState.device
+		if len(d.group.Inbox) != 1 {
+			t.Fatal("收件箱缺少传输")
+		}
+		if member.model == c.model {
+			d.target = t.TempDir()
+			member.run("预览")
+			member.run("放弃预览")
+			member.run("设备互联")
+			member.run("我的设备组")
+			member.click(tr("收件箱"))
+			d = member.relayState.device
+			d.target = t.TempDir()
+		}
+		member.run("预览")
+		member.run("确认融合")
+		if d.State != "merged" || d.Problem != "" || member.model == b.model && d.Duplicates != 2 || member.model == c.model && (d.Added != 1 || d.Pending != 1) {
+			t.Fatal("组内融合未按本机已有内容去重", d.Problem)
+		}
+		member.run("完成")
+	}
+	a.deviceRequest("status")
+	a.wait()
+	if a.relayState.device.State != "sent" {
+		t.Fatal("未读回全部成员处理结果")
+	}
+	a.run("完成")
+	return c
+}
+
+func checkDeviceVault(t *testing.T, a, b, c deviceScreen) {
+	waitForSync := func(s deviceScreen) {
+		t.Helper()
+		v := &s.relayState.device.vault
+		for until := time.Now().Add(10 * time.Second); v.Running && time.Now().Before(until); {
+			time.Sleep(20 * time.Millisecond)
+			s.run("刷新")
+		}
+		if !v.Enabled || v.Problem != "" || v.Running || v.Last == "" || v.key != "" || v.password != "" {
+			t.Fatal("同步未完成或恢复码未清理", v.Problem)
+		}
+	}
+	a.run("设备互联")
+	a.run("自动同步与备份")
+	a.click("WebDAV")
+	source := &a.relayState.device.vault
+	if source.kind != "webdav" {
+		t.Fatal("无法选择WebDAV")
+	}
+	a.click(tr("加密链接"))
+	if source.kind != "url" {
+		t.Fatal("无法选择加密链接")
+	}
+	a.click(tr("同步文件夹"))
+	root := t.TempDir()
+	source.path = root
+	a.click(tr("仅备份"))
+	a.run("生成恢复码")
+	a.click(tr("复制恢复码"))
+	key := a.driver.Clipboard()
+	if len(key) != 43 || !a.driver.ClipboardSensitive() {
+		t.Fatal("恢复码复制异常")
+	}
+	a.click(tr("我已妥善保存这份恢复码"))
+	a.run("保存并开始同步")
+	waitForSync(a)
+	if !source.PushOnly || source.Pushed != 1 || a.driver.Clipboard() != "" {
+		t.Fatal("本机未生成首份加密备份，或恢复码仍在剪贴板")
+	}
+	other := startDeviceScreen(t, false)
+	other.run("自动同步与备份")
+	target := &other.relayState.device.vault
+	target.path = root
+	other.click(tr("仅拉取"))
+	other.click(tr("恢复码"))
+	if err := other.driver.Type(key); err != nil {
+		t.Fatal(err)
+	}
+	other.click(tr("我已妥善保存这份恢复码"))
+	other.run("保存并开始同步")
+	waitForSync(other)
+	if !target.PullOnly || target.Pulled != 1 {
+		t.Fatal("新设备未接收归档")
+	}
+	other.run("立即同步")
+	waitForSync(other)
+	if target.Pulled != 0 || target.Pushed != 0 {
+		t.Fatal("重复同步再次写入")
+	}
+	other.run("返回")
+	other.relayEnter()
+	other.wait()
+	if len(other.board.Conversations) != 1 || other.board.Conversations[0].Title != "Atlas" {
+		t.Fatal("项目接力未读回加密同步的对话")
+	}
+
+	// 中心只负责存储密文；两台成员分别写入自己的索引，再读取另一台的归档。
+	for _, member := range []deviceScreen{b, c} {
+		member.run("设备互联")
+		member.run("自动同步与备份")
+		member.click(tr("设备组中心"))
+		member.relayState.device.vault.key = key
+		member.click(tr("我已妥善保存这份恢复码"))
+		member.run("保存并开始同步")
+		waitForSync(member)
+		if member.relayState.device.vault.Pushed != 2 {
+			t.Fatal("双向同步未上传两段独立归档")
+		}
+	}
+	b.run("立即同步")
+	waitForSync(b)
+	if b.relayState.device.vault.Pulled != 2 || c.relayState.device.vault.Pulled != 2 {
+		t.Fatal("成员未完成双向拉取")
+	}
+	c.run("立即同步")
+	waitForSync(c)
+	if v := c.relayState.device.vault; v.Pushed != 0 || v.Pulled != 0 {
+		t.Fatalf("重复同步没有收敛，上传%d段、拉取%d段", v.Pushed, v.Pulled)
+	}
+}

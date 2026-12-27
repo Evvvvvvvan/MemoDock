@@ -30,6 +30,9 @@ func (m *model) open() error {
 		},
 		Invalidator: &m.wake,
 		OnCloseRequest: func(allow func()) {
+			if m.relayState.device != nil {
+				m.goBack()
+			}
 			if runtime.GOOS == "windows" && !trayReady {
 				allow()
 				return

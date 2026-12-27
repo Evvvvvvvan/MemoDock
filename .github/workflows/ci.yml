@@ -46,6 +46,7 @@ jobs:
         working-directory: packages/desktop/viva
         run: |
           go vet ./...
+          export MEMODOCK_TEST_DEVICE_BACKUP="$RUNNER_TEMP/windows-tests/device-backup"
           export MEMODOCK_TEST_DMG="$(find "$GITHUB_WORKSPACE/packages/desktop/release/viva" -maxdepth 1 -name '*-macos-arm64.dmg')"
           test -f "$MEMODOCK_TEST_DMG"
           MEMODOCK_TEST_APP="$GITHUB_WORKSPACE/packages/desktop/release/viva/mac-arm64/MemoDock.app/Contents/MacOS/MemoDock" go test -race -count=1 ./...
@@ -106,7 +107,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-tests
-          path: ${{ runner.temp }}/windows-tests/*.exe
+          path: |
+            ${{ runner.temp }}/windows-tests/*.exe
+            ${{ runner.temp }}/windows-tests/device-backup/*
           if-no-files-found: error
           retention-days: 1
 
@@ -172,12 +175,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           $env:MEMODOCK_TEST_ASSETS = (Resolve-Path "Preview build/MemoDock/Resources/assets").Path
+          ./tests-bin/devicelink.test.exe '-test.v'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tests-bin/filelock.test.exe '-test.v'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tests-bin/update.test.exe '-test.v' '-test.run' '^(TestFeed.*|TestUpgrade.*)$'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $cases = @(
-            'TestProjectContextPanel', 'TestEditedDraftPrivacy', 'TestBlankMessageActions', 'TestUpdateOfferRefresh',
+            'TestDevicePanel', 'TestProjectContextPanel', 'TestEditedDraftPrivacy', 'TestBlankMessageActions', 'TestUpdateOfferRefresh',
             'TestReaderReloadErrors', 'TestRelayDraftRecovery', 'TestRelayDetachDuringSync',
             'TestUpdateSettings', 'TestUpdateRestartGuard', 'TestReleaseHistory', 'TestReleaseStartup', 'TestReleaseDisplay',
             'TestWindowsEmbeddedResources', 'TestWindowsMathJSRT', 'TestWindowsMathUntrustedScript',
@@ -211,9 +216,12 @@ jobs:
           }
           $env:MEMODOCK_TEST_CODEX_EXE = $cli
           $env:MEMODOCK_TEST_APP = (Resolve-Path "Preview build/MemoDock/MemoDock.exe").Path
+          $env:MEMODOCK_TEST_DEVICE_BACKUP = (Resolve-Path ./tests-bin/device-backup).Path
           $test = Resolve-Path ./tests-bin/backend.test.exe
           Set-Location packages/desktop/viva/backend
           $cases = @(
+            'TestDeviceVaultSync', 'TestDeviceVaultRecovery', 'TestDeviceSchedule', 'TestDeviceRestore', 'TestDeviceUpgrade', 'TestDevicePortableBackup',
+            'TestDeviceArchive', 'TestDeviceFusion',
             'TestProjectContext', 'TestProjectPreferences', 'TestProjectExchange', 'TestProjectCLI', 'TestProjectPermission',
             'TestProjectProgress', 'TestProjectExtraction',
             'TestNativeMCPClients', 'TestNativeStdio', 'TestNativeSecurityAndPairing',

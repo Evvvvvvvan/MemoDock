@@ -94,7 +94,10 @@ func (m *model) awaitUpgrade(ready string) {
 			return
 		case <-tick.C:
 			if _, err := os.Stat(ready); os.IsNotExist(err) {
-				m.post(func() { m.recordRelease(true) })
+				m.post(func() {
+					m.backend("resumeDevices", nil, nil, nil)
+					m.recordRelease(true)
+				})
 				return
 			} else if err != nil {
 				m.post(func() { m.fail(err) })

@@ -67,7 +67,18 @@ func (r *Memory) ImportContext(project string, raw []byte) (M, error) {
 	var f memoryFile
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&f) != nil || decoder.Decode(new(any)) != io.EOF || f.Format != exchangeFormat || !memoryMatch(`^[0-9a-f]{24}$`, f.ProjectID) || f.Items == nil {
+	if decoder.Decode(&f) != nil || decoder.Decode(new(any)) != io.EOF {
+		return nil, errMemoryFile
+	}
+	entries, err := f.entries()
+	if err != nil {
+		return nil, err
+	}
+	return r.importContext(project, f.ProjectID, entries)
+}
+
+func (f memoryFile) entries() ([]ContextItem, error) {
+	if f.Format != exchangeFormat || !memoryMatch(`^[0-9a-f]{24}$`, f.ProjectID) || f.Items == nil {
 		return nil, errMemoryFile
 	}
 	entries := []ContextItem{}
@@ -87,6 +98,10 @@ func (r *Memory) ImportContext(project string, raw []byte) (M, error) {
 			seen[key] = true
 		}
 	}
+	return entries, nil
+}
+
+func (r *Memory) importContext(project, sourceID string, entries []ContextItem) (M, error) {
 	count, skipped := 0, 0
 	err := r.store.Transaction(func(tx *Store) error {
 		scope, e := readRelayScope(tx, M{"project": project}, true)
@@ -98,7 +113,7 @@ func (r *Memory) ImportContext(project string, raw []byte) (M, error) {
 		batch := []M{}
 		accepted := []ContextItem{}
 		for _, item := range entries {
-			key := hash(jsonText([]any{project, f.ProjectID, item.ConversationID, item.Seq, item.Kind, item.Summary}))
+			key := hash(jsonText([]any{project, sourceID, item.ConversationID, item.Seq, item.Kind, item.Summary}))
 			row, e := tx.One(`SELECT 1 FROM messages m JOIN conversations c ON m.conversation_id=c.id
 				WHERE c.platform='custom' AND c.workspace_cwd=? AND c.external_id LIKE 'memodock-exchange-%' AND m.external_id=? LIMIT 1`, project, key)
 			if e != nil {
@@ -111,7 +126,7 @@ func (r *Memory) ImportContext(project string, raw []byte) (M, error) {
 			if len(batch) >= left {
 				continue
 			}
-			source := fmt.Sprintf("%s\n\n%s · %s · %s #%d", item.Summary, f.ProjectID, item.Platform, item.ConversationID, item.Seq)
+			source := fmt.Sprintf("%s\n\n%s · %s · %s #%d", item.Summary, sourceID, item.Platform, item.ConversationID, item.Seq)
 			batch = append(batch, M{"externalId": key, "role": "assistant", "content": source, "createdAt": item.At})
 			accepted = append(accepted, item)
 		}
@@ -119,7 +134,7 @@ func (r *Memory) ImportContext(project string, raw []byte) (M, error) {
 			return nil
 		}
 		id := "memodock-exchange-" + hash(jsonText(batch))
-		created, e := tx.Upsert(M{"platform": "custom", "workspaceCwd": project, "title": fmt.Sprintf("MemoDock · %s · %d", f.ProjectID[:8], len(batch)), "externalId": id, "messages": batch, "sourceKind": "import"})
+		created, e := tx.Upsert(M{"platform": "custom", "workspaceCwd": project, "title": fmt.Sprintf("MemoDock · %s · %d", sourceID[:8], len(batch)), "externalId": id, "messages": batch, "sourceKind": "import"})
 		if e != nil {
 			return e
 		}

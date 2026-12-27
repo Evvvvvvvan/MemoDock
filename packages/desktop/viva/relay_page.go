@@ -28,13 +28,23 @@ func (m *model) relayPage() {
 		ui.Row().Height(60).FillWidth().PadX(20).Gap(10).Items(ui.Center).Children(func() {
 			if r.panel != "" {
 				if ui.Button(tr("返回")).Icon(m.symbol("chevron.left")).Small().Ghost().PadX(4).Clicked() {
-					r.back()
+					m.goBack()
 				}
-				title := map[string]string{"context": tr("项目上下文"), "links": tr("关联项目对话"), "overview": tr("记忆概览"), "history": tr("进度记录"), "review": tr("待审核记忆"), "edit": tr("项目记忆"), "skill": tr("技能预览"), "privacy": tr("交接前检查"), "digest": tr("项目复盘"), "replace": tr("替代旧决定")}
+				title := map[string]string{"device": tr("设备互联"), "context": tr("项目上下文"), "links": tr("关联项目对话"), "overview": tr("记忆概览"), "history": tr("进度记录"), "review": tr("待审核记忆"), "edit": tr("项目记忆"), "skill": tr("技能预览"), "privacy": tr("交接前检查"), "digest": tr("项目复盘"), "replace": tr("替代旧决定")}
 				ui.Text(title[r.panel]).FontSize(19).Bold()
-				ui.Text(r.project).Grow(1).Muted().FontSize(12).Ellipsis().EllipsisTooltip(true)
+				project := r.project
+				if d := r.device; d != nil {
+					if d.route == "自动同步与备份" || d.route == "我的设备组" && d.group.tab == "管理设备" {
+						project = ""
+					} else if d.route == "我的设备组" && d.group.tab == "收件箱" || d.route == "局域网直连" && d.mode == "接收" {
+						project = d.target
+					}
+				}
+				ui.Text(project).Grow(1).Muted().FontSize(12).Ellipsis().EllipsisTooltip(true)
 			} else {
-				ui.Text(tr("项目接力")).Bold().FontSize(19)
+				if !useEnglish.Load() || ui.PageBounds().Width-m.sidebarWidth() >= 920 || r.project == "" {
+					ui.Text(tr("项目接力")).Bold().FontSize(19)
+				}
 				if len(r.board.Projects) > 0 {
 					keys := make([]string, 0, len(r.board.Projects))
 					titles := map[string]string{}
@@ -68,8 +78,11 @@ func (m *model) relayPage() {
 						r.panel = "history"
 					}
 				}
+				if ui.Button(tr("设备互联")).Small().Outline().PadX(7).Disabled(r.busy || r.refining).Clicked() {
+					m.openDevice()
+				}
 			}
-			if ui.Button(tr("刷新")).Small().Outline().Disabled(r.busy).Clicked() {
+			if r.device == nil && ui.Button(tr("刷新")).Small().Outline().Disabled(r.busy).Clicked() {
 				m.relayEnter()
 			}
 		})
@@ -82,7 +95,11 @@ func (m *model) relayPage() {
 				}
 			})
 		}
-		ui.Key("relay-" + r.project + "-" + r.panel)
+		key := "relay-" + r.project + "-" + r.panel
+		if d := r.device; d != nil {
+			key += d.State + d.route + d.mode + d.group.tab
+		}
+		ui.Key(key)
 		switch {
 		case r.panel != "":
 			m.relayPanel()

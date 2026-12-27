@@ -29,7 +29,7 @@ func readRelayScope(tx *Store, req M, projectOnly bool) (*relayScope, error) {
 	if err != nil {
 		return nil, err
 	}
-	fields := "c.id,c.platform,c.workspace_cwd cwd,l.project linked"
+	fields := "c.id,c.platform,c.workspace_cwd cwd,l.project linked,c.external_id LIKE 'memodock-exchange-%' imported"
 	if !projectOnly {
 		fields += ",c.title,c.url,c.tags_json tags"
 	}
@@ -49,6 +49,7 @@ func readRelayScope(tx *Store, req M, projectOnly bool) (*relayScope, error) {
 			continue
 		}
 		c["project"] = project
+		c["imported"] = truth(c["imported"])
 		c["manual"] = memoryRoot(str(c["cwd"])) == "" && str(c["linked"]) != ""
 		delete(c, "cwd")
 		delete(c, "linked")

@@ -126,6 +126,7 @@ def package(release=False):
                     LSMinimumSystemVersion="14.0",
                     LSApplicationCategoryType="public.app-category.productivity",
                     NSHighResolutionCapable=True, NSPrincipalClass="NSApplication",
+                    NSLocalNetworkUsageDescription="Pair with another device to transfer selected chats and project memories. 配对另一台设备以传输选中的对话和项目记忆。",
                     NSAppTransportSecurity=dict(NSAllowsLocalNetworking=True))
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
         shutil.copy2(DIST / "MemoDock", contents / "MacOS")

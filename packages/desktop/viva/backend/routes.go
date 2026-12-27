@@ -130,7 +130,7 @@ func (s *service) api(w http.ResponseWriter, r *http.Request, route string, body
 			return nil, bad("filename is required")
 		}
 		res, err := s.withSyncLock(func() (M, error) {
-			return s.Restore(name)
+			return s.restoreWithDevices(name)
 		})
 		if err != nil {
 			if strings.HasPrefix(err.Error(), "未找到备份文件") {

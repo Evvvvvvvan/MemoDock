@@ -1,0 +1,221 @@
+package devicelink
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// 仅保存在本机独立文件中，不进入归档、项目接力、MCP或浏览器设置。
+type Config struct {
+	ID, Name, Endpoint, Token string
+	Pin                       []byte
+	Listen                    string
+	DER, Key                  []byte
+	Members                   []Member
+}
+
+var errCenter = errors.New("无法连接设备中心，请检查地址、证书和网络")
+var errAddress = errors.New("请填写设备名、监听IP和其他设备可达的地址，两处地址均需端口")
+var hostPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$`)
+var memberPattern = regexp.MustCompile(`^[A-Z2-7]{26}$`)
+
+func endpointOK(address string) bool {
+	host, port, err := net.SplitHostPort(address)
+	n, e := strconv.ParseUint(port, 10, 16)
+	if e != nil || err != nil || n == 0 {
+		return false
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip.Zone() == "" && !ip.IsUnspecified() && !ip.IsMulticast()
+	}
+	return hostPattern.MatchString(host)
+}
+
+func Create(name, listen, endpoint string) (*Config, error) {
+	addr, err := netip.ParseAddrPort(listen)
+	if !ValidName(name) || err != nil || addr.Port() == 0 || addr.Addr().Zone() != "" || addr.Addr().IsMulticast() || !endpointOK(endpoint) {
+		return nil, errAddress
+	}
+	der, key, err := certificate(time.Now().AddDate(10, 0, 0))
+	if err != nil {
+		return nil, err
+	}
+	pin := sha256.Sum256(der)
+	c := &Config{ID: rand.Text(), Name: name, Endpoint: endpoint, Token: rand.Text(), Listen: listen, DER: der, Key: key, Pin: pin[:]}
+	c.Members = []Member{{ID: c.ID, Name: name, Hash: hubHash(c.Token)}}
+	return c, nil
+}
+
+func (c *Config) Start(save func([]Member) error) (*Hub, func(), error) {
+	cert, err := x509.ParseCertificate(c.DER)
+	pin := sha256.Sum256(c.DER)
+	if err != nil || len(c.Key) != ed25519.PrivateKeySize || !bytes.Equal(pin[:], c.Pin) || !ed25519.PrivateKey(c.Key).Public().(ed25519.PublicKey).Equal(cert.PublicKey) ||
+		len(c.Members) == 0 || c.Members[0] != (Member{ID: c.ID, Name: c.Name, Hash: hubHash(c.Token)}) {
+		return nil, nil, errCenter
+	}
+	addr, err := netip.ParseAddrPort(c.Listen)
+	if err != nil || addr.Port() == 0 || !endpointOK(c.Endpoint) {
+		return nil, nil, errAddress
+	}
+	ln, err := net.ListenTCP("tcp", net.TCPAddrFromAddrPort(addr))
+	if err != nil {
+		return nil, nil, errors.New("设备中心未能启动，请检查监听地址和端口占用")
+	}
+	h := NewHub(c.Members, save)
+	cfg := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{{Certificate: [][]byte{c.DER}, PrivateKey: ed25519.PrivateKey(c.Key)}}}
+	server := &http.Server{Handler: h, ReadHeaderTimeout: 8 * time.Second, ReadTimeout: time.Minute, WriteTimeout: 2 * time.Minute,
+		IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192, ErrorLog: log.New(io.Discard, "", 0)}
+	go func() {
+		if err := server.Serve(tls.NewListener(ln, cfg)); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			h.Close()
+		}
+	}()
+	return h, func() {
+		server.Close()
+		h.Close()
+	}, nil
+}
+
+func (c *Config) Invitation(h *Hub) string {
+	secret := rand.Text()
+	h.Invite(secret)
+	return "MD2/" + base64.RawURLEncoding.EncodeToString([]byte(c.Endpoint)) + "/" + base64.RawURLEncoding.EncodeToString(c.Pin) + "/" + secret
+}
+
+func Join(ctx context.Context, name, invite string) (*Config, error) {
+	fields := strings.Split(strings.TrimSpace(invite), "/")
+	if len(fields) != 4 || fields[0] != "MD2" || !ValidName(name) || !memberPattern.MatchString(fields[3]) {
+		return nil, ErrInvitation
+	}
+	address, err := base64.RawURLEncoding.Strict().DecodeString(fields[1])
+	pin, e := base64.RawURLEncoding.Strict().DecodeString(fields[2])
+	if err != nil || e != nil || len(pin) != sha256.Size || !endpointOK(string(address)) {
+		return nil, ErrInvitation
+	}
+	c := &Config{Name: name, Endpoint: string(address), Pin: pin, Token: fields[3]}
+	token := rand.Text()
+	body, _ := json.Marshal(map[string]string{"name": name, "token": token})
+	var peer Peer
+	if _, err := c.request(ctx, "join", nil, body, &peer); err != nil {
+		return nil, err
+	}
+	if !memberPattern.MatchString(peer.ID) || peer.Name != name {
+		return nil, ErrInvitation
+	}
+	c.ID, c.Token = peer.ID, token
+	return c, nil
+}
+
+func (c *Config) request(ctx context.Context, action string, params url.Values, body []byte, out any) (int, error) {
+	address := c.Endpoint
+	if c.Listen != "" {
+		// 中心本机不依赖路由器回环或公网域名解析。
+		local, err := netip.ParseAddrPort(c.Listen)
+		if err != nil {
+			return 0, errAddress
+		}
+		if local.Addr().IsUnspecified() {
+			ip := netip.IPv6Loopback()
+			if local.Addr().Is4() {
+				ip = netip.AddrFrom4([4]byte{127, 0, 0, 1})
+			}
+			local = netip.AddrPortFrom(ip, local.Port())
+		}
+		address = local.String()
+	}
+	if !endpointOK(address) || len(c.Pin) != sha256.Size {
+		return 0, errCenter
+	}
+	u := url.URL{Scheme: "https", Host: address, Path: "/" + action, RawQuery: params.Encode()}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
+	if err != nil {
+		return 0, errAddress
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	timeout := 12 * time.Second
+	if action == "send" || action == "get" || action == "vaultPut" || action == "vaultGet" {
+		timeout = time.Minute
+	}
+	client := &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Transport: &http.Transport{TLSClientConfig: pinned(c.Pin), DisableKeepAlives: true, DisableCompression: true, TLSHandshakeTimeout: 6 * time.Second}}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, errCenter
+	}
+	defer resp.Body.Close()
+	status := resp.StatusCode
+	switch status {
+	case 200, 204:
+	case 401, 403:
+		return status, errors.New("设备授权或邀请已失效，请重新配对")
+	case 409:
+		return status, errors.New("设备名已使用或设备组已满")
+	case 404:
+		return status, errors.New("内容已失效或没有接收权限")
+	default:
+		return status, errors.New("设备中心拒绝请求，请刷新成员并检查容量")
+	}
+	if out == nil {
+		return status, nil
+	}
+	raw, binary := out.(*[]byte)
+	limit := 1 << 20
+	if binary {
+		limit = hubMaxPayload
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit+1)))
+	if err != nil || len(data) > limit {
+		return status, errCenter
+	}
+	if binary {
+		*raw = data
+	} else if json.Unmarshal(data, out) != nil {
+		return status, errCenter
+	}
+	return status, nil
+}
+
+func (c *Config) List(ctx context.Context) (Roster, error) {
+	var result Roster
+	_, err := c.request(ctx, "list", nil, nil, &result)
+	return result, err
+}
+
+func (c *Config) Send(ctx context.Context, targets []string, raw []byte) (Delivery, error) {
+	var result Delivery
+	_, err := c.request(ctx, "send", url.Values{"to": targets}, raw, &result)
+	return result, err
+}
+
+func (c *Config) Get(ctx context.Context, id string) ([]byte, error) {
+	var raw []byte
+	_, err := c.request(ctx, "get", url.Values{"id": {id}}, nil, &raw)
+	return raw, err
+}
+
+func (c *Config) Action(ctx context.Context, action, id string) (int, error) {
+	return c.request(ctx, action, url.Values{"id": {id}}, nil, nil)
+}
+
+func (c *Config) Vault(ctx context.Context, action, name string, data []byte, out any) error {
+	_, err := c.request(ctx, action, url.Values{"name": {name}}, data, out)
+	return err
+}

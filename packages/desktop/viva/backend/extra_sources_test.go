@@ -38,11 +38,12 @@ func TestCollectRootsForExtraSources(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(home, "claude-config", "projects"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	profile := filepath.Join(home, ".antigravity", "p", "work", ".gemini", "antigravity-cli", "brain")
+	profileRoot := filepath.Join(home, "ag-profiles")
+	profile := filepath.Join(profileRoot, "work", ".gemini", "antigravity-cli", "brain")
 	if err := os.MkdirAll(profile, 0755); err != nil {
 		t.Fatal(err)
 	}
-	roots, err := collectRootsFor(M{"extraSourceDirs": M{"claude_code": []string{configDir}, "antigravity": []string{filepath.Join(home, ".antigravity", "p")}}})
+	roots, err := collectRootsFor(M{"extraSourceDirs": M{"claude_code": []string{configDir}, "antigravity": []string{profileRoot}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,10 +119,11 @@ func TestExtraSourceDirsSaveMergeAndClear(t *testing.T) {
 	}
 }
 
-func TestAntigravityProfileAutoDiscoveryAndMedia(t *testing.T) {
+func TestAntigravityExtraSourceAndMedia(t *testing.T) {
 	home := t.TempDir()
 	setFixtureHome(t, home)
-	brain := filepath.Join(home, ".antigravity", "p", "profile-1", ".gemini", "antigravity-cli", "brain")
+	extraRoot := filepath.Join(home, "ag-profiles")
+	brain := filepath.Join(extraRoot, "profile-1", ".gemini", "antigravity-cli", "brain")
 	session := filepath.Join(brain, "ag-session-1")
 	logPath := filepath.Join(session, ".system_generated", "logs", "transcript.jsonl")
 	uploadPath := filepath.Join(session, ".user_uploaded", "shot.png")
@@ -138,12 +140,15 @@ func TestAntigravityProfileAutoDiscoveryAndMedia(t *testing.T) {
 	}) + "\n"
 	writeCollectFixture(t, logPath, []byte(line), 20)
 	s := newStoreFixture(t)
+	if _, err := s.SaveConfig(M{"extraSourceDirs": M{"antigravity": []string{extraRoot}}}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.Sync("antigravity", s.Config()); err != nil {
 		t.Fatal(err)
 	}
 	conv, err := s.One("SELECT id,attachment_count FROM conversations WHERE platform='antigravity'")
 	if err != nil || conv == nil || integer(conv["attachment_count"]) != 1 {
-		t.Fatalf("profile session or attachment missing: %#v %v", conv, err)
+		t.Fatalf("extra source session or attachment missing: %#v %v", conv, err)
 	}
 	rows, err := s.Detect()
 	if err != nil {
@@ -156,7 +161,7 @@ func TestAntigravityProfileAutoDiscoveryAndMedia(t *testing.T) {
 		}
 	}
 	if !foundRoot {
-		t.Fatalf("Detect rootPaths missing profile brain: %#v", rows)
+		t.Fatalf("Detect rootPaths missing extra brain: %#v", rows)
 	}
 }
 

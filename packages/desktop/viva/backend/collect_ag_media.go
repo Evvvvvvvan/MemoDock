@@ -24,13 +24,7 @@ func defaultAntigravityBrain(home, brain string) bool {
 			return true
 		}
 	}
-	profile := filepath.Join(home, ".antigravity", "p")
-	rel, err := filepath.Rel(profile, brain)
-	if err != nil || !filepath.IsLocal(rel) {
-		return false
-	}
-	parts := strings.Split(rel, string(filepath.Separator))
-	return len(parts) == 4 && parts[0] != "" && !strings.HasPrefix(parts[0], ".") && parts[1] == ".gemini" && (parts[2] == "antigravity" || parts[2] == "antigravity-cli" || parts[2] == "antigravity-ide") && parts[3] == "brain"
+	return false
 }
 
 func collectDeclaredMime(mime string) string {

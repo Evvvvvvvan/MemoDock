@@ -190,21 +190,6 @@ func collectRootsFor(cfg M) (map[string][]string, error) {
 		trae = append(trae, filepath.Join(local, "Programs", "Trae CN", "Trae CN.exe"))
 	}
 	ag := []string{filepath.Join(home, ".gemini/antigravity/brain"), filepath.Join(home, ".gemini/antigravity-cli/brain"), filepath.Join(home, ".gemini/antigravity-ide/brain")}
-	profileRoot := filepath.Join(home, ".antigravity", "p")
-	if entries, e := os.ReadDir(profileRoot); e == nil {
-		slices.SortFunc(entries, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
-		for _, profile := range entries {
-			if !profile.IsDir() || strings.HasPrefix(profile.Name(), ".") {
-				continue
-			}
-			for _, name := range []string{"antigravity", "antigravity-cli", "antigravity-ide"} {
-				candidate := filepath.Join(profileRoot, profile.Name(), ".gemini", name, "brain")
-				if existingDir(candidate) {
-					ag = appendRoot(ag, candidate)
-				}
-			}
-		}
-	}
 	extra := obj(cfg["extraSourceDirs"])
 	ag = expandAntigravityRoots(ag, texts(extra["antigravity"]))
 	claude := []string{filepath.Join(home, ".claude/projects")}

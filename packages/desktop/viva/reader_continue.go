@@ -212,6 +212,7 @@ func (m *model) openTraeDraft(text string) {
 
 func (m *model) continuePanel() {
 	d := m.reading.draft
+	showLabels := m.readerPaneWidth() >= 600
 	gap, pad := float32(10), float32(14)
 	if ui.PageBounds().Height < 700 {
 		gap, pad = 6, 9
@@ -222,6 +223,18 @@ func (m *model) continuePanel() {
 			ui.Spacer()
 			if d.tab == "导入会话" && !d.reviewing && d.info.Count > 0 {
 				m.destinationSwitch(d)
+			} else if d.tab == "续聊稿" && !d.editing {
+				if showLabels {
+					ui.Text(tr("选择消息")).Muted().FontSize(12)
+				}
+				if ui.Select(&d.mode, []int{6, 12, 24, 0}, func(v int) string {
+					if v == 0 {
+						return tr("自选消息")
+					}
+					return fmt.Sprintf(tr("最近 %d 条"), v)
+				}).Width(135).Small().Changed() {
+					m.updateContinue(false)
+				}
 			}
 		})
 		ui.Key(d.tab)
@@ -242,6 +255,7 @@ func (m *model) continuePanel() {
 			m.continueOptions(d)
 		}
 		ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+			ui.Text(tr("续聊预览")).Bold().FontSize(14)
 			ui.Text(d.status).FontSize(12).Muted().Width(0).Grow(1).Ellipsis().EllipsisTooltip(true)
 			if d.original != "" {
 				if d.preserved {
@@ -278,13 +292,22 @@ func (m *model) continuePanel() {
 		} else if d.original != d.prompt {
 			hint = tr("复制时会使用你的编辑。请检查私人信息。")
 		}
-		ui.Text(hint).FontSize(11).Muted().Ellipsis().EllipsisTooltip(true)
+		ui.Wrap(hint).FillWidth().FontSize(12).LineHeight(16).Muted()
 		ui.Row().FillWidth().Gap(7).Items(ui.Center).Children(func() {
 			disabled := d.loading || d.headerConflict || strings.TrimSpace(d.prompt) == ""
 			if ui.Button(tr("复制续聊稿")).Small().Outline().Disabled(disabled).Clicked() {
 				m.copyReaderText(d.prompt)
 			}
 			ui.Spacer()
+			if showLabels {
+				ui.Text(tr("目标平台")).Muted().FontSize(12)
+			}
+			ui.Select(&d.destination, []string{"Antigravity", "Trae CN", "Grok Bot", "ChatGPT", "Claude", "Gemini", "DeepSeek"}, func(v string) string {
+				if continueSites[v] != "" {
+					return tr("网页AI") + " · " + v
+				}
+				return tr("本地Agent") + " · " + v
+			}).Width(186).Small()
 			if d.destination == "Grok Bot" {
 				if ui.Button(tr("填入 Grok Bot")).Small().Primary().Disabled(disabled).Clicked() {
 					status, problem := openBotDraft(d.prompt)
@@ -317,24 +340,6 @@ func (m *model) continuePanel() {
 }
 
 func (m *model) continueOptions(d *continueDraft) {
-	ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
-		ui.Text(tr("目标平台")).Muted().FontSize(12)
-		ui.Select(&d.destination, []string{"Antigravity", "Trae CN", "Grok Bot", "ChatGPT", "Claude", "Gemini", "DeepSeek"}, func(v string) string {
-			if continueSites[v] != "" {
-				return tr("网页AI") + " · " + v
-			}
-			return tr("本地Agent") + " · " + v
-		}).Width(186).Small()
-		ui.Spacer()
-		if ui.Select(&d.mode, []int{6, 12, 24, 0}, func(v int) string {
-			if v == 0 {
-				return tr("自选消息")
-			}
-			return fmt.Sprintf(tr("最近 %d 条"), v)
-		}).Width(135).Small().Changed() {
-			m.updateContinue(false)
-		}
-	})
 	if d.mode == 0 {
 		m.continueSelection(d)
 	}

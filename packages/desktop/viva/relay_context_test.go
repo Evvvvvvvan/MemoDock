@@ -89,3 +89,28 @@ func TestProjectContextPanel(t *testing.T) {
 		driver.Close()
 	}
 }
+
+func TestContextEvidenceReturn(t *testing.T) {
+	m := relayFixture(t)
+	m.pending, m.requests = map[int64]callback{}, make(chan []byte, 8)
+	r := &m.relayState
+	r.panel, r.contextTab = "context", "需要核对"
+	board, err := json.Marshal(r.board)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.context = backend.ProjectContext{ProjectID: "old"}
+	source := detail{summary: summary{ID: "c1"}, Messages: []message{{ID: "original", Seq: 0, Role: "user", Content: "source"}}}
+	m.showLoadedMessage(source, 0)
+	if m.pane != "" || r.context.ProjectID != "" {
+		t.Fatal("跳转到原文时未清空旧项目数据")
+	}
+	m.goBack()
+	if m.pane != "relay" || r.panel != "context" || r.contextTab != "需要核对" || !r.busy {
+		t.Fatal("原文返回时未重新读取原项目上下文")
+	}
+	m.dispatch(packet{ID: m.nextID, Result: board})
+	if !r.contextBusy {
+		t.Fatal("项目读取完成后没有刷新上下文")
+	}
+}

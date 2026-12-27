@@ -288,7 +288,7 @@ func TestHandoffScreens(t *testing.T) {
 			control(tr("重新生成"), false)
 			capture("preserved")
 			control(tr("返回阅读"), true)
-			control(tr("导入到记忆坞"), true)
+			control(tr("导入与同步"), true)
 			control(tr("返回全部对话"), false)
 			capture("archive")
 			m.pane, m.attachQuery = "attachments", file.Filename

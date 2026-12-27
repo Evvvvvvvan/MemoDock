@@ -190,10 +190,10 @@ func (m *model) relayJump(e *relayEntry) {
 	if e == nil {
 		return
 	}
-	rev := m.relayState.revision
+	rev, output := m.relayState.revision, m.relayState.outputRevision
 	var data struct{ Conversation detail }
 	m.api("GET", "/api/conversations/"+url.PathEscape(e.ConversationID), nil, &data, func(err error) {
-		if m.pane != "relay" || rev != m.relayState.revision {
+		if m.pane != "relay" || rev != m.relayState.revision || output != m.relayState.outputRevision {
 			return
 		}
 		if err != nil {

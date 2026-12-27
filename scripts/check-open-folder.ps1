@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory=$true)][int]$ProcessId,
     [Parameter(Mandatory=$true)][string]$Directory,
     [Parameter(Mandatory=$true)][string]$SettingsLabel,
+    [Parameter(Mandatory=$true)][string]$StorageLabel,
     [Parameter(Mandatory=$true)][string]$ChangelogLabel,
     [Parameter(Mandatory=$true)][string]$DoneLabel,
     [Parameter(Mandatory=$true)][string]$OpenLabel
@@ -25,6 +26,11 @@ function Invoke-MemoDockButton([string[]]$Labels) {
                 [System.Windows.Automation.AutomationElement]::NameProperty, $label)
             $control = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
             if ($null -eq $control -or !$control.Current.IsEnabled) { continue }
+            $selection = $null
+            if ($control.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection)) {
+                $selection.Select()
+                return
+            }
             $invoke = $null
             if ($control.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
                 $invoke.Invoke()
@@ -42,6 +48,7 @@ Invoke-MemoDockButton @("Changelog", $ChangelogLabel)
 $previous = Select-String -Path "$PSScriptRoot/../CHANGELOG.md" -Pattern '^## MemoDock ([0-9.]+)$' | Select-Object -Skip 1 -First 1
 Invoke-MemoDockButton @($previous.Matches[0].Groups[1].Value)
 Invoke-MemoDockButton @("Done", $DoneLabel)
+Invoke-MemoDockButton @("Data & backup", $StorageLabel)
 Invoke-MemoDockButton @("Open folder", $OpenLabel)
 $shell = New-Object -ComObject Shell.Application
 $deadline = [DateTime]::UtcNow.AddSeconds(15)

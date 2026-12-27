@@ -137,7 +137,12 @@ func TestDesktopLayoutBounds(t *testing.T) {
 					t.Fatal("提示未关闭或关闭后外观设置发生偏移")
 				}
 				m.pane = "import"
-				check(tr("本地文档"), tr("管理来源"), tr("本地Agent"), tr("网页AI"), tr("配对扩展"), tr("Pi 会话文件…"), tr("oh-my-pi 会话文件…"), tr("Trae CN 导出文件…"))
+				check(tr("导入与同步"), tr("文件导入"), tr("本地同步"), tr("网页扩展"), tr("本地文档"), tr("Pi 会话文件…"), tr("oh-my-pi 会话文件…"), tr("Trae CN 导出文件…"))
+				m.pane = "webpair"
+				check(tr("生成配对码"), tr("复制地址"))
+				m.pane, m.adminState.settings.tab = "settings", "配对与安全"
+				check(tr("配对扩展"), tr("我的设备组"), tr("MCP接入"), tr("数据与备份"))
+				m.pane = "import"
 				m.doc = documentPreview{Text: "Atlas", Format: "Pi CLI · 4", ConversationID: "pi-sample"}
 				check(tr("确认导入对话"), tr("内容预览"))
 				m.doc = documentPreview{}
@@ -146,7 +151,7 @@ func TestDesktopLayoutBounds(t *testing.T) {
 					{Agent: "trae_cn", Name: "Trae CN", Exists: true, RootPath: "~/.trae-cn/memodock"},
 					{Agent: "pi", Name: "Pi CLI", Exists: true, RootPath: "~/.pi/agent/sessions"},
 				}}
-				check("Trae CN", "Pi CLI", tr("开启新对话收录"), tr("导入历史对话…"))
+				check(tr("本地Agent"), tr("同步已启用来源"), "Trae CN", "Pi CLI", tr("开启新对话收录"), tr("导入历史对话…"))
 				m.adminState.sources.traeOn = true
 				m.adminState.sources.traeAccess = "available"
 				check(tr("待写入"), tr("关闭新对话收录"), tr("授权收录目录"))

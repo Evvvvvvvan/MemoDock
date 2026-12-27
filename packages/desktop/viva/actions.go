@@ -256,7 +256,7 @@ func (m *model) goBack() {
 		return
 	}
 	if m.pane == "commands" && m.commandFrom != "" && m.commandFrom != "commands" {
-		m.openView(m.commandFrom, "")
+		m.openView(m.commandFrom, m.commandRoute)
 		return
 	}
 	if m.back == "commands" {
@@ -278,14 +278,24 @@ func (m *model) leavePane() {
 	m.clearImage()
 	if m.pane == "relay" {
 		m.relayLeave()
+	} else if m.pane == "device" {
+		m.closeDevice()
 	}
 	m.pane, m.back = "", ""
 	m.wake.Invalidate()
 }
 
+// 离开上下文时释放项目数据，返回时根据原页签重新读取。
+func (m *model) returnPane() string {
+	if m.pane == "relay" && m.relayState.panel == "context" {
+		return "context"
+	}
+	return m.pane
+}
+
 // 接力与MCP证据只显示校验过版本和消息序号的原文。
 func (m *model) showLoadedMessage(d detail, seq int) {
-	from := m.pane
+	from := m.returnPane()
 	m.leavePane()
 	m.back = from
 	if m.stopRead != nil {
@@ -318,19 +328,35 @@ func (m *model) openView(view, id string) {
 	m.clearImage()
 	if view == "commands" {
 		if m.pane != "commands" {
-			m.commandFrom = m.pane
+			m.commandFrom, m.commandRoute = m.returnPane(), ""
+			if m.pane == "device" && m.relayState.device != nil {
+				m.commandRoute = m.relayState.device.route
+			}
 		}
 		m.commandFocus, m.command = true, ""
 	}
 	if m.pane == "relay" && view != "relay" {
 		m.relayLeave()
+	} else if m.pane == "device" && view != "device" {
+		m.closeDevice()
 	}
-	m.back = ""
+	if m.pane != view {
+		m.back = ""
+		// 从设置里的配对和备份入口进入时，返回到原设置页签。
+		if m.pane == "settings" && (view == "webpair" || view == "device" && id != "") {
+			m.back = "settings"
+		}
+	}
+	if view == "context" {
+		view, m.relayState.panel = "relay", "context"
+	}
 	m.pane = view
 	switch view {
 	case "relay":
 		m.relayEnter()
-	case "agents", "settings", "mcp":
+	case "device":
+		m.openDevicePage(id)
+	case "agents", "settings", "mcp", "webpair":
 		m.adminEnter()
 	case "attachments":
 		m.attachSearch(false)

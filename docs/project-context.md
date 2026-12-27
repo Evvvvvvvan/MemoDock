@@ -4,23 +4,23 @@
 
 ## Quick start
 
-Open MemoDock 0.0.20 or later once. Sync your sources. Under **Project handoff → Context**, check the full path and the items in **Loaded**. Chats with a working directory belong to that exact directory. Link chats without one manually. By default, a sibling with the same name, a parent folder, a subfolder and a separate worktree each have their own context.
+Open MemoDock 0.0.20 or later once. Sync your sources under **Import &amp; sync → Local sync**. Under **Project handoff → Context**, check the full path and the items in **Loaded**. Chats with a working directory belong to that exact directory. Link chats without one manually. By default, a sibling with the same name, a parent folder, a subfolder and a separate worktree each have their own context.
 
-1. **Start a trusted client.** Choose **Project Stdio** on the MCP page. Preview and confirm the entry, then start your client from the project root. Reconnect on project switches. The MCP server uses the working directory of its own process. Some clients start servers in another folder or ignore initialization instructions. Check `get_project_context` first. For a fixed project, use the HTTP option below.
-2. **Control what loads.** Short user statements may supply facts and preferences. Background and assistant reports stay labeled as unverified. Use **Hide** to omit a suggestion or **Confirm** to save it. For competing rules, check the original messages and update or retire the obsolete rule. Turn off extraction to keep only confirmed memory and any preferences you explicitly accepted.
-3. **Share a preference.** Confirm a rule in its source project, then choose **Share preference**. Turn on **Use shared preferences** in each receiving project. Only the chosen text and time are shared. Editing or unlinking the source stops sharing. Use **Stop sharing** to revoke it.
-4. **Limit an integration.** Turn on strict pairing, then choose **Context → Connect an agent → Create and copy key**. Store the key in private client settings. The project key only works at the project endpoint. Reissuing it invalidates the old key. Revocation takes effect on subsequent requests.
+1. **Start a trusted client.** Choose **Project Stdio** under **Settings &amp; data → MCP clients → Clients**. Preview and confirm the entry, then start your client from the project root. Reconnect on project switches. The MCP server uses the working directory of its own process. Some clients start servers in another folder or ignore initialization instructions. Check `get_project_context` first. For a fixed project, use the HTTP option below.
+2. **Control what loads.** Short user statements may supply facts and preferences. Background and assistant reports stay labeled as unverified. Use **Hide** to omit a suggestion or **Confirm memory** to save it. For competing rules, check the original messages and update or retire the obsolete rule. Turn off extraction to keep only confirmed memory and any preferences you explicitly accepted.
+3. **Share a preference.** Confirm a rule in its source project, then choose **Share preference**. In each receiving project, turn on **Use shared preferences** under **Context → Loaded**. Only the chosen text and time are shared. Editing or unlinking the source stops sharing. Use **Stop sharing** to revoke it.
+4. **Limit an integration.** Enable **Strict pairing** under **Settings &amp; data → Pairing &amp; security**, then choose **Project handoff → Context → Connect an agent → Create and copy key**. Store the key in private client settings. The project key only works at the project endpoint. Reissuing it invalidates the old key. Revocation takes effect on subsequent requests.
 
 MemoDock extracts context on your computer without a model download. An agent can send its inputs to its configured provider. Use a local model and offline client settings for private work. A client that has archive credentials, broad MCP access, or your filesystem permissions can still access those resources. Keep those permissions separate from limited integrations. Turning off strict pairing disables project keys and allows ordinary local HTTP clients to use the existing archive endpoints.
 
 ## 中文上手
 
-先启动一次0.0.20或更高版本，再同步来源。在「项目接力 → 上下文」核对完整目录和「自动装载」里的内容。带工作目录的对话按完整目录归类，缺少目录的对话需要手动关联。同名目录、父子目录和不同工作树默认分别处理。
+先启动一次0.0.20或更高版本，再到「导入与同步 → 本地同步」同步来源。在「项目接力 → 上下文」核对完整目录和「自动装载」里的内容。带工作目录的对话按完整目录归类，缺少目录的对话需要手动关联。同名目录、父子目录和不同工作树默认分别处理。
 
-1. **接入常用客户端。** 在「MCP接入」选择「项目Stdio」，预览并确认，在项目根目录启动客户端。换项目请重新连接。部分客户端会从其他目录启动服务，或者忽略开场资料。先用`get_project_context`核对结果。需要固定授权一个项目时，用下方的HTTP方式。
+1. **接入常用客户端。** 在「数据与设置 → MCP接入 → 客户端」选择「项目Stdio」，预览并确认，在项目根目录启动客户端。换项目请重新连接。部分客户端会从其他目录启动服务，或者忽略开场资料。先用`get_project_context`核对结果。需要固定授权一个项目时，用下方的HTTP方式。
 2. **决定留下什么。** 本机按规则从简短的用户原话中提取事实和偏好。项目背景和助手自述保留待核实标签。自动项可隐藏或确认。出现冲突请核对原文，再编辑或替代旧决定。关闭自动提炼后，仍会保留已确认记忆和你选用的个人偏好。
-3. **按需共享个人偏好。** 在来源项目确认一条经验规则，选「共享为个人偏好」，再在目标项目勾选「接收共享的个人偏好」。只共享选中的文字和时间。编辑或解绑原文后停止共享，也可以主动撤销。
-4. **限制第三方访问。** 开启严格配对，在「上下文 → 接入Agent」签发项目密钥。请存入客户端的私密设置。重新签发会使旧密钥失效，撤销后下一次请求即被拒绝。
+3. **按需共享个人偏好。** 在来源项目确认一条经验规则，选「共享为个人偏好」，再到目标项目的「上下文 → 自动装载」勾选「接收共享的个人偏好」。只共享选中的文字和时间。编辑或解绑原文后停止共享，也可以主动撤销。
+4. **限制第三方访问。** 在「数据与设置 → 配对与安全」开启「严格配对」，再到「项目接力 → 上下文 → 接入Agent」点「签发并复制密钥」。请存入客户端的私密设置。重新签发会使旧密钥失效，撤销后下一次请求即被拒绝。
 
 提炼和装载在本机执行，无需下载模型。客户端可能把收到的资料发给它配置的模型。私密项目请配合离线客户端和本地模型使用。仍有文件系统权限、全库凭据或旧MCP连接的程序可以继续使用这些权限。请勿把它们交给只应访问一个项目的调用方。关闭严格配对会停用项目密钥，并允许普通本机HTTP客户端直接使用原有全库接口。
 
@@ -58,9 +58,9 @@ This starts new conversations with context. Experimental direct import into Anti
 
 ## CLI
 
-Run these commands in the project root. Set `MEMODOCK_BIN` to the absolute executable path shown on the MCP page. On Windows, use `MemoDock.exe` and capture stdout through a pipe. The examples use a POSIX shell. `MEMODOCK_DATA_DIR` selects a non-default archive.
+Run these commands in the project root. Set `MEMODOCK_BIN` to the absolute executable path shown under **Settings &amp; data → MCP clients → Clients**. On Windows, use `MemoDock.exe` and capture stdout through a pipe. The examples use a POSIX shell. `MEMODOCK_DATA_DIR` selects a non-default archive.
 
-在项目根目录运行。`MEMODOCK_BIN`指向「MCP接入」显示的可执行文件，Windows使用`MemoDock.exe`并通过管道读取输出。下列示例采用POSIX终端。自定义数据目录可设置`MEMODOCK_DATA_DIR`。
+在项目根目录运行。`MEMODOCK_BIN`指向「数据与设置 → MCP接入 → 客户端」显示的可执行文件，Windows使用`MemoDock.exe`并通过管道读取输出。下列示例采用POSIX终端。自定义数据目录可设置`MEMODOCK_DATA_DIR`。
 
 ```sh
 export MEMODOCK_BIN="/Applications/MemoDock.app/Contents/MacOS/MemoDock"
@@ -145,9 +145,9 @@ try {
 
 ## Exchange format
 
-Use **Context → Export memory** or **Import memory**. The CLI exports UTF-8 JSON to stdout and imports it from stdin. Use a private destination and a new filename.
+Under **Project handoff → Context → Loaded**, choose **Export memory** or **Import memory**. The CLI exports UTF-8 JSON to stdout and imports it from stdin. Use a private destination and a new filename.
 
-在「上下文」导出或导入，也可以使用CLI。导出的是UTF-8明文，请使用私有目录和未占用的文件名。
+在「项目接力 → 上下文 → 自动装载」点「导出记忆」或「导入记忆」，也可以使用CLI。导出的是UTF-8明文，请使用私有目录和未占用的文件名。
 
 ```sh
 (umask 077 && set -C && "$MEMODOCK_BIN" --project . export > MemoDock.memory.json)

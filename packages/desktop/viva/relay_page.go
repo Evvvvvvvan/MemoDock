@@ -24,13 +24,14 @@ func relayKindName(value string) string { return tr(relayLabels[value]) }
 func (m *model) relayPage() {
 	r := &m.relayState
 	t := ui.PageTheme()
+	tabs := []string{"", "history", "overview", "review", "context"}
 	ui.Column().Width(0).Grow(1).FillHeight().EllipsisTooltip(true).Children(func() {
-		ui.Row().Height(60).FillWidth().PadX(20).Gap(10).Items(ui.Center).Children(func() {
-			if r.panel != "" {
-				if ui.Button(tr("返回")).Icon(m.symbol("chevron.left")).Small().Ghost().PadX(4).Clicked() {
-					m.goBack()
-				}
-				title := map[string]string{"device": tr("设备互联"), "context": tr("项目上下文"), "links": tr("关联项目对话"), "overview": tr("记忆概览"), "history": tr("进度记录"), "review": tr("待审核记忆"), "edit": tr("项目记忆"), "skill": tr("技能预览"), "privacy": tr("交接前检查"), "digest": tr("项目复盘"), "replace": tr("替代旧决定")}
+		ui.Row().Height(56).FillWidth().PadX(20).Gap(8).Items(ui.Center).Children(func() {
+			if r.panel != "" && ui.Button(tr("返回")).Icon(m.symbol("chevron.left")).Small().Ghost().PadX(4).Clicked() {
+				m.goBack()
+			}
+			if !slices.Contains(tabs, r.panel) {
+				title := map[string]string{"device": tr("设备互联"), "links": tr("关联项目对话"), "edit": tr("项目记忆"), "skill": tr("技能预览"), "privacy": tr("交接前检查"), "digest": tr("项目复盘"), "replace": tr("替代旧决定")}
 				ui.Text(title[r.panel]).FontSize(19).Bold()
 				project := r.project
 				if d := r.device; d != nil {
@@ -42,9 +43,7 @@ func (m *model) relayPage() {
 				}
 				ui.Text(project).Grow(1).Muted().FontSize(12).Ellipsis().EllipsisTooltip(true)
 			} else {
-				if !useEnglish.Load() || ui.PageBounds().Width-m.sidebarWidth() >= 920 || r.project == "" {
-					ui.Text(tr("项目接力")).Bold().FontSize(19)
-				}
+				ui.Text(tr("项目接力")).Bold().FontSize(19)
 				if len(r.board.Projects) > 0 {
 					keys := make([]string, 0, len(r.board.Projects))
 					titles := map[string]string{}
@@ -57,35 +56,32 @@ func (m *model) relayPage() {
 						}
 					}
 					selected := r.project
-					if ui.Select(&selected, keys, func(s string) string { return titles[s] }).Width(0).Grow(1).Small().ListMaxWidth(640).FontSize(13).Disabled(r.writing).Changed() {
+					if ui.Select(&selected, keys, func(s string) string { return titles[s] }).Width(0).Grow(1).Small().ListMaxWidth(640).FontSize(13).Disabled(r.writing || r.contextBusy).Changed() {
 						m.relayRestore(map[string]any{"type": "read", "project": selected})
 					}
 				} else {
 					ui.Spacer()
 				}
-				if r.project != "" {
-					if ui.Button(tr("上下文")).Small().Outline().PadX(7).Disabled(r.busy).Clicked() {
-						r.panel, r.contextTab, r.contextPage = "context", "自动装载", 0
-						m.contextRequest("read", nil)
-					}
-					if ui.Button(tr("关联对话")).Small().Ghost().PadX(7).Disabled(r.busy).Clicked() {
-						r.panel = "links"
-					}
-					if ui.Button(tr("记忆概览")).Small().Ghost().PadX(7).Clicked() {
-						r.panel = "overview"
-					}
-					if ui.Button(tr("进度记录")).Small().Ghost().PadX(7).Disabled(len(r.board.Snapshots) == 0).Clicked() {
-						r.panel = "history"
-					}
+				if r.project != "" && ui.Button(tr("关联对话")).Small().Outline().Disabled(r.busy || r.contextBusy).Clicked() {
+					r.back()
+					r.panel = "links"
 				}
-				if ui.Button(tr("设备互联")).Small().Outline().PadX(7).Disabled(r.busy || r.refining).Clicked() {
+				device := ui.Button(tr("设备互联")).Icon(m.symbol("point.3.connected.trianglepath.dotted")).Small().Outline().Disabled(r.busy || r.refining || r.contextBusy)
+				if r.project != "" {
+					device.Tooltip(tr("选择当前项目的对话发送到其他设备"))
+				}
+				if device.Clicked() {
+					r.back()
 					m.openDevice()
 				}
 			}
-			if r.device == nil && ui.Button(tr("刷新")).Small().Outline().Disabled(r.busy).Clicked() {
+			if r.device == nil && ui.Button(tr("刷新")).Small().Ghost().Disabled(r.busy || r.contextBusy).Clicked() {
 				m.relayEnter()
 			}
 		})
+		if r.project != "" && slices.Contains(tabs, r.panel) {
+			m.relayTabs(tabs)
+		}
 		divider()
 		if r.errorText != "" {
 			ui.Row().FillWidth().PadX(20).PadY(7).Gap(10).Items(ui.Center).Background(t.Muted).Children(func() {
@@ -130,6 +126,32 @@ func (m *model) relayPage() {
 			})
 		}
 	})
+}
+
+func (m *model) relayTabs(tabs []string) {
+	r := &m.relayState
+	labels := map[string]string{
+		"": tr("整理交接"), "history": tr("进度记录"), "overview": tr("记忆概览"),
+		"review": fmt.Sprintf(tr("待审核 %d"), len(r.rules)+len(r.board.Proposals)), "context": tr("上下文"),
+	}
+	next := r.panel
+	if !ui.Tabs(&next, tabs, func(tab string) string { return labels[tab] }).Line().FillWidth().PadX(20).Gap(8).Height(34).FontSize(13).Disabled(r.busy || r.contextBusy).Changed() {
+		return
+	}
+	// 切换项目内页时保留交接稿和筛选条件，撤销旧面板尚未返回的结果。
+	r.back()
+	r.panel = next
+	switch r.panel {
+	case "context":
+		r.contextTab, r.contextPage = "自动装载", 0
+		m.contextRequest("read", nil)
+	case "review":
+		r.checked, r.included = map[string]bool{}, map[string]bool{}
+		for _, e := range r.rules {
+			r.included[e.Stamp] = true
+		}
+		m.relayEnter()
+	}
 }
 
 func (r *relayState) back() {
@@ -177,23 +199,10 @@ func (m *model) relayFeed() {
 				if useEnglish.Load() && ui.PageBounds().Width-m.sidebarWidth() < 980 {
 					title = tr("动态")
 				}
-				ui.Text(title).FontSize(16).Bold().Shrink(0)
+				ui.Text(title).FontSize(14).Bold().Shrink(0)
 				ui.Textf(tr("%d 段对话"), len(b.Conversations)).Muted().FontSize(12).Width(0).Grow(1).Ellipsis().EllipsisTooltip(true)
 				if ui.Button(tr("复盘")).Small().PadX(7).Ghost().Tooltip(tr("根据当前筛选结果生成复盘")).Disabled(len(r.items) == 0 || r.busy).Clicked() {
 					m.relayTool("digest", r.items)
-				}
-				n := len(r.rules) + len(b.Proposals)
-				review := ui.Button(fmt.Sprintf(tr("待审核 %d"), n)).Small().PadX(8).Outline().Disabled(r.busy)
-				if n > 0 {
-					review.Color(ui.PageTheme().Info)
-				}
-				if review.Clicked() {
-					r.checked, r.included = map[string]bool{}, map[string]bool{}
-					for _, e := range r.rules {
-						r.included[e.Stamp] = true
-					}
-					r.panel = "review"
-					m.relayEnter()
 				}
 			})
 			tabs := []string{"全部", "上次之后", "今天", "项目记忆", "含历史"}
@@ -401,7 +410,7 @@ func (m *model) relayDraft() {
 	}
 	ui.Column().Grow(1).Width(0).FillHeight().Background(t.Muted).PadX(20).PadY(pad).Gap(gap).Children(func() {
 		if r.reviewDraft != "" {
-			ui.Text(tr("手写稿")).Bold().FontSize(16)
+			ui.Text(tr("手写稿")).Bold().FontSize(14)
 			relayHint(tr("原文有变动，已保留手写稿。请核对内容并选择有效原文。"))
 			ui.TextArea(&r.reviewDraft, tr("手写稿"), "").ReadOnly(true).FillWidth().Grow(1)
 			relayLine(30, func() {
@@ -421,7 +430,7 @@ func (m *model) relayDraft() {
 			return
 		}
 		relayLine(28, func() {
-			ui.Text(tr("交接稿")).Bold().FontSize(16)
+			ui.Text(tr("交接稿")).Bold().FontSize(14)
 			ui.Text(filepath.Base(r.project)).Muted().FontSize(12).Width(0).Grow(1).Ellipsis().EllipsisTooltip(true)
 			title := tr("编辑")
 			if r.manual {

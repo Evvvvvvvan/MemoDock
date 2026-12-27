@@ -20,10 +20,13 @@ func (m *model) open() error {
 	config := app.Config{
 		Title: "MemoDock", Width: max(minWindowWidth, m.layout.width), Height: max(minWindowHeight, m.layout.height), MinWidth: minWindowWidth, MinHeight: minWindowHeight,
 		OnFileDrop: func(e gfx.FileDropEvent) gfx.EventResult {
-			if m.pane != "import" {
+			if m.pane != "import" && m.pane != "agents" && m.pane != "webpair" || m.importing || m.doc.Text != "" {
 				return gfx.EventResult{}
 			}
 			if e.Phase == gfx.FileDropDrop && len(e.Paths) > 0 {
+				if m.pane != "import" {
+					m.openView("import", "")
+				}
 				m.importFile(e.Paths[0])
 			}
 			return gfx.EventResult{Handled: true, Repaint: true}
@@ -124,13 +127,15 @@ func (m *model) page() {
 				switch m.pane {
 				case "relay":
 					m.relayPage()
+				case "device":
+					m.devicePage()
 				case "import":
 					m.importPage()
 				case "attachments":
 					m.attachPage()
 				case "commands":
 					m.commandsPage()
-				case "settings", "agents", "mcp":
+				case "settings", "agents", "mcp", "webpair":
 					m.adminPage()
 				default:
 					if !m.readerOnly() && !m.emptyLibrary() {
@@ -333,6 +338,8 @@ func (m *model) backLabel() string {
 		return tr("返回上一页")
 	case m.back == "attachments":
 		return tr("返回附件")
+	case m.back == "settings":
+		return tr("返回上一页")
 	case m.back != "" || m.compact:
 		return tr("返回上一页")
 	default:
@@ -373,13 +380,32 @@ func (m *model) sidebar() {
 				m.goBack()
 			}
 		}
+		command := hit(ui.Row().FillWidth().Height(32).PadX(9).Items(ui.Center).Gap(8).Background(t.Background).Border(1, t.Border), tr("快速命令"), m.pane == "commands")
+		command.Tooltip(tr("快速命令搜索 ") + commandKeys).Children(func() {
+			m.icon("tool:magnifyingglass", 16)
+			if !m.compact {
+				ui.Text(tr("快速命令")).FontSize(12).Muted().Width(0).Grow(1).Ellipsis()
+				ui.Text(commandKeys).FontSize(11).Muted()
+			}
+		})
+		if command.Clicked() && m.pane != "commands" {
+			m.openView("commands", "")
+		}
+		ui.Row().Height(4)
+		browsing := m.pane == ""
+		m.nav("tray.full", tr("全部对话"), m.stats.TotalConversations, browsing && m.filter == "" && m.manage.tag == "" && m.manage.sourceArchive == "" && !m.starred, func() { m.choose("", false) })
+		m.nav("star", tr("我的收藏"), m.stats.StarredCount, browsing && m.starred, func() { m.choose("", true) })
+		m.nav("paperclip", tr("附件"), m.stats.TotalAttachments, m.pane == "attachments", func() { m.openView("attachments", "") })
+		m.nav("arrow.triangle.branch", tr("项目接力"), -1, m.pane == "relay" && m.relayState.device == nil, func() {
+			if m.pane == "relay" && m.relayState.device != nil {
+				m.goBack()
+			} else {
+				m.openView("relay", "")
+			}
+		})
+		ui.Row().Height(3)
+		divider()
 		ui.Scroll().Grow(1).FillWidth().Gap(2).Scrollbars().Children(func() {
-			browsing := m.pane == ""
-			m.nav("tray.full", tr("全部对话"), m.stats.TotalConversations, browsing && m.filter == "" && m.manage.tag == "" && m.manage.sourceArchive == "" && !m.starred, func() { m.choose("", false) })
-			m.nav("square.and.arrow.down", tr("导入到记忆坞"), -1, m.pane == "import", func() { m.openView("import", "") })
-			m.nav("star", tr("我的收藏"), m.stats.StarredCount, browsing && m.starred, func() { m.choose("", true) })
-			m.nav("paperclip", tr("附件"), m.stats.TotalAttachments, m.pane == "attachments", func() { m.openView("attachments", "") })
-			m.nav("arrow.triangle.branch", tr("项目接力"), -1, m.pane == "relay", func() { m.openView("relay", "") })
 			// 优先显示已归档或正在筛选的来源，同类零记录来源共用一个入口。
 			// 每一类的空来源只在本组内展开；新资料库也能看见本机Agent与网页AI的区别。
 			for i, group := range []struct{ category, title, more string }{
@@ -449,58 +475,25 @@ func (m *model) sidebar() {
 			}
 		})
 		divider()
-		command := hit(ui.Row().FillWidth().Height(30).PadX(9).Items(ui.Center).Gap(9), tr("快速命令"), m.pane == "commands")
-		command.Tooltip(tr("快速命令搜索 ") + commandKeys).Children(func() {
-			m.icon("tool:command", 16)
-			if !m.compact {
-				ui.Text(tr("快速命令")).FontSize(13)
-				ui.Spacer()
-				ui.Text(commandKeys).FontSize(11).Muted()
+		// 常驻入口不随来源滚动。各页内的切换只改变当前分组的内容。
+		sources := m.pane == "import" || m.pane == "agents" || m.pane == "webpair"
+		m.nav("tool:square.and.arrow.down", tr("导入与同步"), -1, sources, func() {
+			if !sources {
+				m.openView("import", "")
 			}
 		})
-		if command.Clicked() {
-			m.openView("commands", "")
-		}
-		m.nav("tool:externaldrive", tr("本地同步"), -1, m.pane == "agents", func() { m.openView("agents", "") })
-		m.nav("tool:point.3.connected.trianglepath.dotted", tr("MCP接入"), -1, m.pane == "mcp", func() { m.openView("mcp", "") })
-		m.nav("tool:gearshape", tr("数据与设置"), -1, m.pane == "settings", func() { m.openView("settings", "") })
-		title := tr("立即同步")
-		if m.syncing {
-			title = tr("正在同步…")
-		}
-		divider()
-		ui.Row().Height(41).FillWidth().Items(ui.Center).PadX(2).Gap(2).Children(func() {
-			sync := hit(ui.Row().Height(30).Shrink(0).Items(ui.Center).PadX(4).Gap(5), title, false)
-			sync.Tooltip(title).Children(func() {
-				m.icon("arrow.triangle.2.circlepath", 16)
-				if !m.compact {
-					caption := tr("同步")
-					if m.syncing {
-						caption = tr("同步中")
-					}
-					ui.Text(caption).Color(t.Info).FontSize(12)
-				}
-			})
-			if sync.Clicked() {
-				m.sync()
-			}
-			if !m.compact {
-				ui.Spacer()
-				theme := m.service.Theme
-				if ui.Select(&theme, []string{"system", "light", "dark"}, func(key string) string {
-					switch key {
-					case "light":
-						return tr("浅色")
-					case "dark":
-						return tr("深色")
-					default:
-						return tr("跟随系统")
-					}
-				}).Width(min(104, width-96)).Small().Changed() {
-					m.changeTheme(theme)
-				}
+		m.nav("tool:point.3.connected.trianglepath.dotted", tr("设备互联"), -1, m.relayState.device != nil, func() {
+			if m.relayState.device == nil {
+				m.openView("device", "")
 			}
 		})
+		settings := m.pane == "settings" || m.pane == "mcp"
+		m.nav("tool:gearshape", tr("数据与设置"), -1, settings, func() {
+			if !settings {
+				m.openView("settings", "")
+			}
+		})
+		ui.Row().Height(6)
 	})
 }
 

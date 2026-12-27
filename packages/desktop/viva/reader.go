@@ -67,6 +67,14 @@ func (m *model) resetReader() {
 
 func (m *model) readerOnly() bool { return m.wideReading && m.reader.ID != "" && m.pane == "" }
 
+func (m *model) readerPaneWidth() float32 {
+	width := ui.PageBounds().Width - m.sidebarWidth()
+	if !m.readerOnly() {
+		width -= m.listSplit.Pos
+	}
+	return width
+}
+
 func (m *model) findReader() {
 	if m.reader.ID == "" {
 		return
@@ -469,23 +477,33 @@ func (m *model) readerEmpty() {
 			if ui.Button(tr("重试")).Small().Clicked() {
 				m.refresh()
 			}
-		case m.query != "" || m.filter != "" || m.starred || m.manage.timeRange != "" || m.manage.tag != "" || m.manage.sourceArchive != "":
+		case m.query != "" || m.filter != "" || m.manage.timeRange != "" || m.manage.tag != "" || m.manage.sourceArchive != "":
 			m.icon("tool:magnifyingglass", 32)
 			ui.Text(tr("没有匹配的对话")).FontSize(18).Bold()
 			if ui.Button(tr("清除筛选")).Small().Clicked() {
 				m.query = ""
 				m.choose("", false)
 			}
+		case m.starred:
+			m.icon("tool:star", 32)
+			ui.Text(tr("还没有收藏的对话")).FontSize(18).Bold()
+			ui.Text(tr("点对话标题旁的星标，就能在这里找到它。")).Muted().FontSize(12)
+			if ui.Button(tr("返回全部对话")).Small().Outline().Clicked() {
+				m.choose("", false)
+			}
 		default:
 			m.icon("memodock", 68)
 			ui.Text(tr("在本机归档你的AI对话")).Bold().FontSize(20)
-			ui.Wrap(tr("同步本地开发工具，或导入已有的对话文件。")).Muted()
+			ui.Wrap(tr("同步本机对话、导入文件，或从其他设备恢复资料。")).Muted()
 			ui.Row().Gap(8).Children(func() {
 				if ui.Button(tr("同步本地来源")).Primary().Disabled(m.syncing).Clicked() {
 					m.sync()
 				}
-				if ui.Button(tr("导入到记忆坞")).Outline().Clicked() {
+				if ui.Button(tr("从文件导入")).Outline().Clicked() {
 					m.openView("import", "")
+				}
+				if ui.Button(tr("设备互联")).Outline().Clicked() {
+					m.openView("device", "")
 				}
 			})
 		}
@@ -532,7 +550,16 @@ func (m *model) readerHeader() {
 			if r.panel == "continue" {
 				return
 			}
-			outline := m.tool("list.bullet", tr("目录")).Shrink(0).Tooltip(tr("提问目录")).Disabled(len(r.questions) == 0)
+			// 窄窗优先保留操作名称，给来源、标签和更新时间留出空间。
+			width := m.readerPaneWidth()
+			action := func(name, label string) ui.Box {
+				button := ui.Button(label).Ghost().XSmall().PadX(4).Height(28).Shrink(0)
+				if width >= 680 {
+					button.Icon(m.symbol(name))
+				}
+				return button
+			}
+			outline := action("list.bullet", tr("目录")).Tooltip(tr("提问目录")).Disabled(len(r.questions) == 0)
 			if r.panel == "questions" {
 				outline.Background(t.Selection)
 			}
@@ -543,25 +570,25 @@ func (m *model) readerHeader() {
 					r.panel = "questions"
 				}
 			}
-			find := m.tool("magnifyingglass", tr("查找")).Shrink(0).Tooltip(tr("查找当前对话 ") + searchKeys)
+			find := action("magnifyingglass", tr("查找")).Tooltip(tr("查找当前对话 ") + searchKeys)
 			if r.panel == "find" || r.text != "" {
 				find.Background(t.Selection)
 			}
 			if find.Clicked() {
 				m.findReader()
 			}
-			ui.Column().Size(1, 15).Background(t.Border)
-			if m.tool("doc.on.doc", tr("复制全文")).Shrink(0).Clicked() {
+			if action("doc.on.doc", tr("复制全文")).Clicked() {
 				m.copyReaderMarkdown(d.ID)
 			}
+			ui.Column().Size(1, 15).Background(t.Border)
 			if m.wideReading {
-				if ui.Button(tr("显示列表")).Icon(m.symbol("arrow.down.right.and.arrow.up.left")).Small().Ghost().Shrink(0).Tooltip(tr("退出专注阅读")).Clicked() {
+				if action("arrow.down.right.and.arrow.up.left", tr("显示列表")).Tooltip(tr("退出专注阅读")).Clicked() {
 					m.wideReading = false
 				}
-			} else if m.tool("arrow.up.left.and.arrow.down.right", tr("专注")).Shrink(0).Tooltip(tr("专注阅读")).Clicked() {
+			} else if action("arrow.up.left.and.arrow.down.right", tr("专注")).Tooltip(tr("专注阅读")).Clicked() {
 				m.wideReading = true
 			}
-			more := m.tool("ellipsis", tr("更多")).Shrink(0).Tooltip(tr("重命名、管理标签、导出和删除"))
+			more := action("ellipsis", tr("更多")).Tooltip(tr("重命名、管理标签、导出和删除"))
 			if r.panel == "meta" {
 				more.Background(t.Selection)
 			}

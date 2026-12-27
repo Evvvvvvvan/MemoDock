@@ -143,12 +143,18 @@ func (m *model) deviceGroupView(d *devicePanel) {
 			m.groupRequest("group", "")
 		}
 	})
-	if ui.Choice(&g.tab, []string{"管理设备", "组内发送", "收件箱"}, tr).FillWidth().Height(28).Disabled(busy).DisabledOptions([]bool{false, m.relayState.project == "", false}).Changed() {
+	if ui.Choice(&g.tab, []string{"管理设备", "组内发送", "收件箱"}, tr).FillWidth().Height(28).Disabled(busy).DisabledOptions([]bool{false, m.pane != "device" && m.relayState.project == "", false}).Changed() {
 		m.revokeGroupInvite(g.Invite)
 		m.clearDeviceSecrets(d)
+		if m.pane == "device" && g.tab == "组内发送" {
+			m.loadDeviceProjects(d, d.source.Project)
+		}
 	}
 	switch g.tab {
 	case "组内发送":
+		if m.pane == "device" && !m.deviceSource(d) {
+			return
+		}
 		ui.Row().FillWidth().Gap(12).Items(ui.Center).Children(func() {
 			ui.Wrap(tr("本次投递给勾选的设备。中心可读并在内存中暂存内容5分钟，离线设备须在到期前连接。")).Width(0).Grow(1).FontSize(12).LineHeight(18).Muted()
 			count := len(g.recipients())
@@ -285,9 +291,18 @@ func (m *model) groupStorage(d *devicePanel) {
 func (m *model) deviceGroupSetup(d *devicePanel) {
 	g := &d.group
 	busy := d.busy != ""
+	if m.pane == "device" {
+		ui.Row().FillWidth().PadX(14).PadY(11).Gap(12).Items(ui.Center).Background(ui.PageTheme().Muted).Radius(9).Children(func() {
+			adminCaption(tr("用网盘同步多台电脑？"), tr("已有网盘同步文件夹或 WebDAV，可以直接设置自动同步，无需建立中心。"))
+			if ui.Button(tr("设置自动同步")).Small().Outline().Disabled(busy).Clicked() {
+				m.openDevicePage("自动同步与备份")
+			}
+		})
+	}
 	relayHint(tr("选一台自己的设备作为中心，其他设备用邀请加入。中心可读取中转内容，请只加入可信的设备组。"))
 	if ui.Choice(&g.setup, []string{"建立中心", "加入设备组"}, tr).FillWidth().Height(30).Disabled(busy).Changed() {
-		d.code, m.relayState.errorText = "", ""
+		d.code = ""
+		m.setDeviceError("")
 	}
 	relayLine(34, func() {
 		ui.Text(tr("本机名称")).Width(125).FontSize(13)

@@ -40,6 +40,24 @@ func (s *service) deviceAction(ctx context.Context, req M) (M, error) {
 	case "addresses":
 		addresses, err := devicelink.Addresses()
 		return M{"addresses": addresses}, err
+	case "projects":
+		// 发送页只读取项目范围和对话标题，不加载原文或替换项目接力的编辑快照。
+		var result M
+		err := s.View(func(tx *Store) error {
+			scope, err := loadRelayScope(tx, M{"project": project})
+			if err != nil {
+				return err
+			}
+			chats := make([]M, 0, len(scope.conversations))
+			for _, c := range scope.conversations {
+				if !truth(c["imported"]) {
+					chats = append(chats, M{"id": c["id"], "title": c["title"], "platform": c["platform"]})
+				}
+			}
+			result = M{"project": scope.project, "projects": scope.projects, "folderScope": scope.folders.scope(scope.project), "conversations": chats}
+			return nil
+		})
+		return result, err
 	}
 	// 每台设备同时只保留一次授权或一份预览。旧窗口的回调不能确认、取消另一批内容。
 	s.deviceMu.Lock()

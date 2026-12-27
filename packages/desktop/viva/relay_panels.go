@@ -20,6 +20,11 @@ func (m *model) relayPanel() {
 	case "skill", "digest":
 		m.relayOutputPanel()
 		return
+	case "context":
+		if r.context.ProjectID != "" {
+			ui.Row().FillWidth().PadX(20).PadTop(16).Children(m.contextTabs)
+			ui.Key(r.project + "-" + r.contextTab)
+		}
 	}
 	ui.Scroll().FillWidth().Grow(1).PadX(20).PadY(16).Gap(12).Scrollbars().Children(func() {
 		switch r.panel {
@@ -38,6 +43,10 @@ func (m *model) relayPanel() {
 		case "privacy":
 			m.relayChecks()
 		case "history":
+			if len(r.board.Snapshots) == 0 {
+				relayHint(tr("还没有进度记录。切到「整理交接」，勾选原文后点击「记录进度」。"))
+				return
+			}
 			relayHint(tr("恢复已选原文和目标，保留当前标记并跳过已失效内容。进度记录不包含手写稿。"))
 			for _, s := range r.board.Snapshots {
 				ui.KeyInt(s.ID)
@@ -133,7 +142,7 @@ func (m *model) relayLinks() {
 		}
 	}
 	divider()
-	ui.Text(tr("待关联对话")).Bold().FontSize(16)
+	ui.Text(tr("待关联对话")).Bold().FontSize(14)
 	if len(r.board.Loose) == 0 {
 		relayHint(tr("没有未关联的对话。导入已有记录后，可在此关联项目。"))
 		if ui.Button(tr("导入到记忆坞")).Outline().Small().Clicked() {
@@ -178,7 +187,7 @@ func (m *model) relayLinks() {
 		}
 		if first {
 			divider()
-			ui.Text(tr("手动关联的对话")).Bold().FontSize(16)
+			ui.Text(tr("手动关联的对话")).Bold().FontSize(14)
 			first = false
 		}
 		ui.Key(c.ID)
@@ -217,7 +226,7 @@ func (m *model) relayChecks() {
 	}
 	c := r.composed.Counts
 	ui.Column().FillWidth().Pad(14).Radius(9).Background(ui.PageTheme().Muted).Gap(6).Children(func() {
-		ui.Textf(tr("已遮盖 %d 处疑似凭据"), c.Secrets).Bold().FontSize(15)
+		ui.Textf(tr("已遮盖 %d 处疑似凭据"), c.Secrets).Bold().FontSize(14)
 		ui.Wrap(fmt.Sprintf(tr("识别到 %d 处目录、%d 个链接、%d 处附件、%d 条思考过程。"), c.Paths, c.Links, c.Files, c.Thinking)).FillWidth().FontSize(13)
 	})
 	for _, stamp := range r.selected {
@@ -290,7 +299,7 @@ func (m *model) relayEditor() {
 	ui.Scroll().FillWidth().Grow(1).Pad(15).Radius(9).Background(ui.PageTheme().Muted).Scrollbars().Children(func() {
 		ui.Wrap(short(e.Content, 2800)).FontSize(14).LineHeight(22).FillWidth()
 	})
-	ui.Text(tr("记忆摘要")).Bold().FontSize(16)
+	ui.Text(tr("记忆摘要")).Bold().FontSize(14)
 	ui.TextArea(&r.editSummary, tr("记忆摘要"), tr("填写需要保留的结论"), ui.MaxLength(2000), ui.ShowCount()).FillWidth().Height(168).Disabled(r.writing)
 	relayHint(tr("确认后，已接入的 Agent 可读取摘要和出处。请先移除敏感信息。"))
 	relayLine(28, func() {
@@ -376,7 +385,7 @@ func (m *model) relayReview() {
 		ui.Column().FillWidth().PadY(40).Gap(8).Items(ui.Center).Children(func() {
 			m.icon("tool:checkmark.circle", 28)
 			ui.Text(tr("目前没有待审核建议")).Bold().FontSize(16)
-			ui.Text(tr("当前列表中的用户要求和 Agent 提交的候选会显示在这里。")).Muted().FontSize(13)
+			ui.Text(tr("当前列表中的用户要求和 Agent 提交的候选会显示在这里。")).Muted().FontSize(12)
 		})
 		return
 	}
@@ -391,7 +400,7 @@ func (m *model) relayReview() {
 			}
 		}
 		relayLine(34, func() {
-			ui.Text(tr("当前列表中的用户要求")).Bold().FontSize(16).Grow(1)
+			ui.Text(tr("当前列表中的用户要求")).Bold().FontSize(14).Grow(1)
 			label := tr("全选")
 			if len(rules) > 0 {
 				label = tr("取消全选")
@@ -429,7 +438,7 @@ func (m *model) relayReview() {
 	}
 	checked, available, conflict := r.reviewSelection()
 	relayLine(34, func() {
-		ui.Text(tr("Agent 提交的候选")).Bold().FontSize(16).Grow(1)
+		ui.Text(tr("Agent 提交的候选")).Bold().FontSize(14).Grow(1)
 		if ui.Button(tr("选中无冲突项")).Small().Ghost().Disabled(r.busy || len(available) == 0).Clicked() {
 			r.checked = map[string]bool{}
 			for _, id := range available {
@@ -495,7 +504,7 @@ func (m *model) relayOverview() {
 	ui.Row().FillWidth().Pad(16).Gap(24).Radius(9).Background(t.Muted).Children(func() {
 		ui.Column().Width(0).Grow(1).Gap(8).Children(func() {
 			relayLine(22, func() {
-				ui.Text(tr("项目来源")).Bold().FontSize(16)
+				ui.Text(tr("项目来源")).Bold().FontSize(14)
 				ui.Spacer()
 				ui.Textf(tr("%d 段对话"), len(b.Conversations)).Muted().FontSize(12)
 			})
@@ -518,7 +527,7 @@ func (m *model) relayOverview() {
 				peak = max(peak, day.Messages)
 			}
 			relayLine(22, func() {
-				ui.Text(tr("近 7 日活动")).Bold().FontSize(16)
+				ui.Text(tr("近 7 日活动")).Bold().FontSize(14)
 				ui.Spacer()
 				ui.Textf(tr("%d 条消息"), total).Muted().FontSize(12)
 			})
@@ -551,7 +560,7 @@ func (m *model) relayOverview() {
 		if b.Embedding {
 			title, button = tr("已开启"), tr("关闭语义检索")
 		}
-		ui.Text(tr("本机语义检索")).Bold().FontSize(16)
+		ui.Text(tr("本机语义检索")).Bold().FontSize(14)
 		ui.Text(title).Muted().FontSize(12).Grow(1)
 		if ui.Button(button).Small().Outline().Disabled(r.busy || r.project == "").Clicked() {
 			m.relayLoad(map[string]any{"type": "embedding", "enabled": !b.Embedding})
@@ -561,7 +570,7 @@ func (m *model) relayOverview() {
 	divider()
 	records, counts := r.memories()
 	relayLine(34, func() {
-		ui.Text(tr("已确认记忆")).Bold().FontSize(16).Grow(1)
+		ui.Text(tr("已确认记忆")).Bold().FontSize(14).Grow(1)
 		kinds := []string{""}
 		for _, kind := range relayKinds {
 			if counts[kind] > 0 || r.memoryFilter == kind {

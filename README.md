@@ -157,11 +157,11 @@ I liked the opening line we worked on a few days ago. Was it in Claude or ChatGP
 
 You can also search for `opening-draft.txt`. Choose **Source** in **Attachments** to jump to the message with the file. Saved chats stay readable offline even if you switch accounts.
 
-Drop a ChatGPT, Claude or DeepSeek export or Google Takeout’s Gemini activity into **Import to MemoDock**. Bring Markdown and plain text notes along, too. [Supported files](docs/guide.md#import-files)
+Drop a ChatGPT, Claude or DeepSeek export or Google Takeout’s Gemini activity into **Import &amp; sync → Files**. Bring Markdown and plain text notes along, too. [Supported files](docs/guide.md#import-files)
 
 If a ChatGPT export exceeds 200 MiB or contains numbered JSON files, choose the original ZIP. The desktop reads the parts in order and saves the attachments they reference. [Limits and troubleshooting](docs/guide.md#import-files)
 
-Use **Filter → Source archive** to find chats you archived in the original app. If the list looks incomplete, expand the app in **Local sync** to see which records MemoDock could read and why others were skipped. You can [rescan that app](docs/guide.md#local-sources) on its own.
+Use **Filter → Source archive** to find chats you archived in the original app. If the list looks incomplete, expand the app in **Import &amp; sync → Local sync** to see which records MemoDock could read and why others were skipped. You can [rescan that app](docs/guide.md#local-sources) on its own.
 
 The desktop app syncs changes from supported local tools. Pair the Chrome or Edge extension and open a web conversation to save the messages it can read on that page.
 
@@ -197,12 +197,12 @@ I like seeing AI companies compete. I can use whichever tool works best today an
 
 Sizes refer to downloads. The Mac app has an ad hoc signature and no Apple notarization. Windows executables are unsigned. [Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/SHA256SUMS.txt) before opening it.
 
-1. **Launch the desktop app.** On a Mac, drag MemoDock into Applications first and launch it there. [Trouble updating?](docs/guide.md#update-memodock) MemoDock syncs supported local histories on first launch. Adjust individual sources under **Local sync**. To try only the samples, use a separate computer account with no personal history.
-2. **Pair the extension if you use web chats.** Unzip the extension, enable developer mode in your browser’s extension manager and choose **Load unpacked**. Enter the six-digit code from the app’s pairing settings in the extension side panel. The extension saves the visible conversation when a reply finishes.
-3. **Find a message.** Press `⌘ K` or `Ctrl+K` and type a phrase or filename. Open a result and select **Import &amp; continue** to choose a destination.
-4. **Use more than one computer.** In **Project handoff → Devices**, choose a synced folder, WebDAV or your own hub. [Set up sync and recovery](docs/devices.md).
+1. **Launch the desktop app.** On a Mac, drag MemoDock into Applications first and launch it there. [Trouble updating?](docs/guide.md#update-memodock) MemoDock syncs supported local histories on first launch. Adjust individual sources under **Import &amp; sync → Local sync**. To try only the samples, use a separate computer account with no personal history.
+2. **Pair the extension if you use web chats.** Unzip the extension, enable developer mode in your browser’s extension manager and choose **Load unpacked**. In MemoDock, choose **Import &amp; sync → Web extension → Generate code**. Enter the six digits in the extension side panel. The extension saves the visible conversation when a reply finishes.
+3. **Find a message.** Open **Quick actions** at the top of the sidebar (`⌘ K` or `Ctrl+K`) and type a phrase or filename. Open a result and select **Import &amp; continue** to choose a destination.
+4. **Use more than one computer.** Choose **Devices → Sync &amp; backup** at the bottom of the sidebar to use a synced folder, WebDAV or your own hub. For a hub, first open **Devices → Device group**. [Set up sync and recovery](docs/devices.md).
 
-**Try these examples.** Open [nine fictional chats with two text attachments](docs/readme/cases/chats-en.json), choose **Download raw file** and drop the JSON into **Import to MemoDock**. Search for `first step` and open “The opening line I want to keep”. To try project memory, link “Shorter answers, please” and “Keep it in my voice” to the same project and choose which messages to keep.
+**Try these examples.** Open [nine fictional chats with two text attachments](docs/readme/cases/chats-en.json), choose **Download raw file** and drop the JSON into **Import &amp; sync → Files**. Search for `first step` and open “The opening line I want to keep”. To try project memory, link “Shorter answers, please” and “Keep it in my voice” to the same project and choose which messages to keep.
 
 [Use the indigo workshop example to separate decisions from open questions](docs/guide.md#try-five-everyday-chats) · [View the handoff](docs/images/decisions-en.png)
 
@@ -269,7 +269,7 @@ Codex, Claude Code, Gemini CLI, Cursor, OpenCode, DeepSeek Harness, Hermes, Pi C
 
 **Switch agents without repeating the setup.** Open **Project handoff → Context** and check what will be loaded. Project Stdio and HTTP project keys expose six tools for context, changes, evidence and proposals. See [startup commands, SDK and memory exchange](docs/project-context.md).
 
-The original archive connection offers [10 tools](docs/mcp.md#tools). Select a client in the desktop MCP panel, review the configuration, confirm the write and reload MCP in your client. Stdio starts the server on demand. Local Streamable HTTP requires the desktop app to stay open.
+The original archive connection offers [10 tools](docs/mcp.md#tools). Select a client under **Settings &amp; data → MCP clients → Clients**, review the configuration, confirm the write and reload MCP in your client. Stdio starts the server on demand. Local Streamable HTTP requires the desktop app to stay open.
 
 | Task | Tool | Behavior |
 | --- | --- | --- |

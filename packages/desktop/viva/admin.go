@@ -53,7 +53,7 @@ func (m *model) adminChanged(kind string) {
 		a.mcp.clearResults()
 		a.mcp.activities = nil
 	}
-	if m.pane != "agents" && m.pane != "mcp" && m.pane != "settings" {
+	if m.pane != "agents" && m.pane != "mcp" && m.pane != "settings" && m.pane != "webpair" {
 		return
 	}
 	switch kind {
@@ -66,7 +66,7 @@ func (m *model) adminChanged(kind string) {
 		}
 		return
 	case "sync_completed", "conversation_upserted", "conversation_deleted":
-		if m.pane == "mcp" || (m.pane == "settings" && a.settings.tab != "数据与备份") {
+		if m.pane == "mcp" || m.pane == "webpair" || (m.pane == "settings" && a.settings.tab != "数据与备份") {
 			return
 		}
 	case "config_changed", "backup_restored":
@@ -93,6 +93,9 @@ func (m *model) adminReload() {
 	switch m.pane {
 	case "agents":
 		m.loadAdminSources()
+	case "webpair":
+		var auth adminAuth
+		m.adminRead("/api/auth/status", &auth, func() { a.settings.auth = auth })
 	case "settings":
 		m.loadAdminSettings()
 	case "mcp":
@@ -157,43 +160,75 @@ func (m *model) adminPatch(key string, value any, note string) {
 	})
 }
 
+func (m *model) sourceTabs() {
+	view := m.pane
+	if ui.Choice(&view, []string{"import", "agents", "webpair"}, func(id string) string {
+		switch id {
+		case "agents":
+			return tr("本地同步")
+		case "webpair":
+			return tr("网页扩展")
+		default:
+			return tr("文件导入")
+		}
+	}).Width(364).Height(30).FontSize(13).Changed() {
+		m.openView(view, "")
+	}
+}
+
+func (m *model) settingsTabs() {
+	a := &m.adminState
+	tab := a.settings.tab
+	if m.pane == "mcp" {
+		tab = "MCP接入"
+	} else if tab == "" {
+		tab = "常规"
+	}
+	width := float32(378)
+	if useEnglish.Load() {
+		width = 464
+	}
+	if ui.Choice(&tab, []string{"常规", "配对与安全", "MCP接入", "数据与备份"}, tr).Width(width).Height(30).FontSize(12).Changed() {
+		if tab == "MCP接入" {
+			m.openView("mcp", "")
+		} else {
+			a.settings.tab = tab
+			if m.pane == "settings" {
+				m.adminReload()
+			} else {
+				m.openView("settings", "")
+			}
+		}
+	}
+}
+
 func (m *model) adminPage() {
 	a := &m.adminState
-	title := tr("本地同步")
-	if m.pane == "settings" {
-		title = tr("数据与设置")
-	}
-	if m.pane == "mcp" {
-		title = tr("MCP 接入")
+	sources := m.pane == "agents" || m.pane == "webpair"
+	title := tr("数据与设置")
+	if sources {
+		title = tr("导入与同步")
 	}
 	ui.Key(m.pane)
 	toolPane(title, func() {
-		if a.busy != "" {
-			ui.Text(a.busy + "…").Muted().FontSize(12)
+		if sources {
+			m.sourceTabs()
+		} else {
+			m.settingsTabs()
 		}
-		if a.loaded {
-			switch m.pane {
-			case "settings":
-				width := float32(306)
-				if useEnglish.Load() {
-					width = 366
-				}
-				if ui.Choice(&a.settings.tab, []string{"常规", "配对与安全", "数据与备份"}, tr).Width(width).Height(28).FontSize(12).Changed() {
-					m.adminReload()
-				}
-			case "mcp":
-				if ui.Choice(&a.mcp.tab, []string{"客户端", "检索试跑", "取用记录"}, tr).Width(270).Height(28).FontSize(12).Changed() && a.mcp.tab == "取用记录" {
-					m.loadAdminActivity()
-				}
-			}
-		}
-		if ui.Button(tr("刷新")).Small().Height(28).Ghost().Disabled(a.busy != "").Clicked() {
-			m.adminReload()
-		}
-		if m.pane == "agents" && ui.Button(tr("同步已启用来源")).Small().Height(28).Primary().Disabled(m.syncing || a.busy != "" || !a.loaded).Clicked() {
-			m.syncAdminSource("", false)
+		if !sources {
+			m.adminRefresh()
 		}
 	}, func() {
+		if a.busy != "" {
+			ui.Row().FillWidth().PadX(20).PadTop(6).Children(func() { ui.Text(a.busy + "…").Muted().FontSize(12) })
+		}
+		if m.pane == "mcp" && a.loaded {
+			if ui.Tabs(&a.mcp.tab, []string{"客户端", "检索试跑", "取用记录"}, tr).Line().PadX(20).Height(36).FontSize(13).Changed() && a.mcp.tab == "取用记录" {
+				m.loadAdminActivity()
+			}
+			divider()
+		}
 		// 分段导航固定在标题栏，各子页保留独立的滚动位置。
 		if m.pane == "settings" {
 			ui.Key(a.settings.tab)
@@ -202,7 +237,12 @@ func (m *model) adminPage() {
 		}
 		ui.Scroll().FillWidth().Grow(1).Scrollbars().Pad(20).Gap(18).Children(func() {
 			if a.warning != "" {
-				m.adminEmpty("tool:xmark.circle.fill", tr("部分数据未能更新，请刷新重试"), a.warning)
+				adminLine(func() {
+					adminCaption(tr("部分数据未能更新，请刷新重试"), a.warning)
+					if sources && !a.loaded {
+						m.adminRefresh()
+					}
+				})
 			}
 			if !a.loaded {
 				if a.warning == "" {
@@ -211,6 +251,8 @@ func (m *model) adminPage() {
 				return
 			}
 			switch m.pane {
+			case "webpair":
+				m.browserPairing()
 			case "agents":
 				m.sourcesPage()
 			case "settings":
@@ -220,6 +262,12 @@ func (m *model) adminPage() {
 			}
 		})
 	})
+}
+
+func (m *model) adminRefresh() {
+	if ui.Button(tr("刷新")).Small().Height(28).Outline().Disabled(m.adminState.busy != "").Clicked() {
+		m.adminReload()
+	}
 }
 
 func adminGroup(title string, body func()) {
@@ -302,6 +350,7 @@ type adminSources struct {
 	health      map[string]adminHealth
 	last        adminLastSync
 	expanded    string
+	showMissing bool
 	traeOn      bool
 	traeProblem string
 	traeAccess  string
@@ -504,6 +553,7 @@ func (m *model) sourcesPage() {
 		}
 	})
 	enabled := 0
+	var available, missing []*adminAgent
 	for i := range s.rows {
 		source := &s.rows[i]
 		if on, ok := a.config.EnabledAgents[source.Agent]; ok {
@@ -512,16 +562,39 @@ func (m *model) sourcesPage() {
 		if source.Enabled {
 			enabled++
 		}
+		// 没有本机文件的来源仍可配置。已有归档、采集报错或正在收录的来源始终放在前面。
+		h := s.health[source.Agent]
+		if source.Exists || source.SyncedConversations > 0 || h.SuspectedGaps+h.FailedFiles > 0 ||
+			source.Agent == "trae_cn" && (s.traeOn || s.traeProblem != "" || s.traeAccess == "managed") ||
+			slices.ContainsFunc(s.last.Results, func(item adminSyncRow) bool {
+				return item.Agent == source.Agent && len(item.Errors) != 0
+			}) {
+			available = append(available, source)
+		} else {
+			missing = append(missing, source)
+		}
+	}
+	if len(available) == 0 {
+		available, missing = missing, nil
 	}
 	ui.Column().FillWidth().Gap(8).Children(func() {
-		ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+		adminLine(func() {
 			ui.Text(tr("本地Agent")).Bold().FontSize(14)
 			if len(s.rows) > 0 {
 				ui.Textf(tr("已启用 %d / %d"), enabled, len(s.rows)).Muted().FontSize(12)
 			}
-			ui.Spacer()
 			if s.last.FinishedAt != "" {
-				ui.Textf(tr("最近同步 %s  ·  新增或更新 %d 条"), adminDate(s.last.FinishedAt), s.last.TotalSynced).Muted().FontSize(12)
+				ui.Textf(tr("最近同步 %s  ·  新增或更新 %d 条"), adminDate(s.last.FinishedAt), s.last.TotalSynced).Width(0).Grow(1).Muted().FontSize(12).Ellipsis().EllipsisTooltip(true)
+			} else {
+				ui.Spacer()
+			}
+			m.adminRefresh()
+			label := tr("同步已启用来源")
+			if m.syncing {
+				label = tr("正在同步…")
+			}
+			if ui.Button(label).Small().Height(28).Primary().Disabled(busy || !a.loaded || enabled == 0).Clicked() {
+				m.syncAdminSource("", false)
 			}
 		})
 		if len(s.rows) == 0 {
@@ -538,17 +611,45 @@ func (m *model) sourcesPage() {
 				ui.Text(tr("本机文件")).Width(74).FontSize(12).Muted()
 				ui.Text(tr("可识别")).Width(65).FontSize(12).Muted()
 				ui.Text(tr("已收录")).Width(56).FontSize(12).Muted()
-				ui.Text(tr("本轮未变化")).Width(78).FontSize(12).Muted()
+				if ui.PageBounds().Width-m.sidebarWidth() >= 860 {
+					ui.Text(tr("本轮未变化")).Width(78).FontSize(12).Muted()
+				}
 				ui.Text(tr("最近成功")).Width(108).FontSize(12).Muted()
 				ui.Text(tr("单次")).Width(54).TextCenter().FontSize(12).Muted()
 				ui.Text(tr("启用")).Width(46).TextCenter().FontSize(12).Muted()
 			})
-			for i := range s.rows {
+			for i, source := range available {
 				if i > 0 {
 					divider()
 				}
-				ui.Key(s.rows[i].Agent)
-				m.sourceRow(&s.rows[i], busy)
+				ui.Key(source.Agent)
+				m.sourceRow(source, busy)
+			}
+			if len(missing) > 0 {
+				divider()
+				label := fmt.Sprintf(tr("其他来源 · %d"), len(missing))
+				row := hit(ui.Row().FillWidth().Height(36).PadX(12).Gap(8).Items(ui.Center), label, false)
+				row.Children(func() {
+					arrow := "chevron.right"
+					if s.showMissing {
+						arrow = "chevron.down"
+					}
+					m.icon("tool:"+arrow, 10)
+					ui.Text(label).FontSize(13).Bold()
+					ui.Text(tr("暂未检测到本机文件，可展开设置收录方式。")).FontSize(12).Muted().Width(0).Grow(1).Ellipsis().EllipsisTooltip(true)
+				})
+				if row.Clicked() {
+					s.showMissing = !s.showMissing
+				}
+				if s.showMissing {
+					ui.Column().FillWidth().PadLeft(16).Children(func() {
+						for _, source := range missing {
+							divider()
+							ui.Key(source.Agent)
+							m.sourceRow(source, busy)
+						}
+					})
+				}
 			}
 		})
 		adminHint(tr("文件与会话不一一对应。可识别按上次扫描去重，已收录含本机保留的历史，未变化按文件计。"))
@@ -659,7 +760,9 @@ func (m *model) sourceRow(source *adminAgent, busy bool) {
 			ui.Text(state).Width(74).FontSize(12).Muted()
 			ui.Text(identified).Width(65).FontSize(12)
 			ui.Textf("%d", source.SyncedConversations).Width(56).FontSize(12)
-			ui.Textf("%d", h.SkippedUnchanged).Width(78).FontSize(12).Muted()
+			if ui.PageBounds().Width-m.sidebarWidth() >= 860 {
+				ui.Textf("%d", h.SkippedUnchanged).Width(78).FontSize(12).Muted()
+			}
 			ui.Text(adminDate(h.LastSuccessAt)).Width(108).FontSize(12).Muted()
 			action := tr("同步")
 			if warning {
@@ -690,6 +793,12 @@ func (m *model) sourceRow(source *adminAgent, busy bool) {
 						m.adminCopy(source.RootPath)
 					}
 				})
+				if ui.PageBounds().Width-m.sidebarWidth() < 860 {
+					adminLine(func() {
+						ui.Text(tr("本轮未变化")).FontSize(12).Muted()
+						ui.Text(strconv.Itoa(h.SkippedUnchanged)).FontSize(12)
+					})
+				}
 				if id == "trae_cn" {
 					m.traeControls(busy)
 				}

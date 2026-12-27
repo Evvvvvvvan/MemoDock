@@ -2,12 +2,15 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/desktop"
 )
@@ -88,8 +91,10 @@ func TestNativeAdminViews(t *testing.T) {
 	defer runtime.UnlockOSThread()
 	for _, tc := range []struct{ pane, tab, button string }{
 		{"agents", "", "重试"},
-		{"settings", "常规", "保存端口"},
-		{"settings", "配对与安全", "生成配对码"},
+		{"settings", "常规", "登录时启动"},
+		{"settings", "配对与安全", "保存端口"},
+		{"settings", "配对与安全", "配对扩展"},
+		{"webpair", "", "生成配对码"},
 		{"settings", "数据与备份", "新建快照"},
 		{"mcp", "客户端", "预览并写入…"},
 		{"mcp", "检索试跑", "试跑"},
@@ -103,9 +108,13 @@ func TestNativeAdminViews(t *testing.T) {
 		a.sources = adminSources{rows: []adminAgent{
 			{Agent: "deepseek_harness", Name: "DeepSeek Harness", Exists: true, RootPath: "/tmp/deepseek/sessions", DetectedFiles: 1234, SyncedConversations: 321},
 			{Agent: "codex", Name: "Codex"},
+			{Agent: "cursor", Name: "Cursor", Enabled: true},
 		}, health: map[string]adminHealth{"codex": {SuspectedGaps: 1}}}
 		a.mcp = adminMCP{tab: tc.tab, target: "codex", targets: []string{"codex"}, platforms: []string{""}, budget: 9600, activities: []adminAudit{{ID: "a", Query: "检索"}}}
 		a.mcp.config = adminClientConfig{Exists: true, Clients: map[string]adminClient{"codex": {Name: "Codex", ConfigPath: "/tmp/config.toml", SkillPath: "/tmp/SKILL.md", HTTPConfig: json.RawMessage(`"[mcp_servers.memodock]"`)}}}
+		if tc.tab == "数据与备份" {
+			a.settings.backups = []adminBackup{{Filename: "4.db"}, {Filename: "3.db"}, {Filename: "2.db"}, {Filename: "1.db"}}
+		}
 		page := ui.NewPage(ui.PageConfig{View: func() { ui.Row().Fill().Children(m.adminPage) }})
 		driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 752, Height: 610}), nil)
 		if err != nil {
@@ -124,20 +133,45 @@ func TestNativeAdminViews(t *testing.T) {
 			if hit.Label == tc.button {
 				found = true
 			}
-			if (tc.pane == "settings" || tc.pane == "mcp") && hit.Label == tc.tab && hit.Bounds.Y+hit.Bounds.Height > 56 {
+			limit := float32(56)
+			if tc.pane == "mcp" {
+				limit = 100
+			}
+			if (tc.pane == "settings" || tc.pane == "mcp") && hit.Label == tc.tab && hit.Bounds.Y+hit.Bounds.Height > limit {
 				t.Errorf("%s 没有固定在标题栏", tc.tab)
 			}
 		}
-		if tc.pane == "agents" {
+		click := func(label string) {
+			t.Helper()
 			for _, h := range driver.Snapshot().Hits {
-				if h.Label == "DeepSeek Harness" && !h.IsLabel && !h.Backdrop {
+				if h.Label == label && !h.IsLabel && !h.Backdrop {
 					r := h.Bounds
 					if err := driver.Click(r.X+r.Width/2, r.Y+r.Height/2); err != nil {
-						t.Error(err)
+						t.Fatal(err)
 					}
-					break
+					return
 				}
 			}
+			t.Fatal("未找到可操作的入口", label)
+		}
+		if tc.tab == "数据与备份" {
+			click("查看全部 4 份快照")
+			click("只显示最近三份")
+			if a.settings.allBackups || len(a.settings.backups) != 4 {
+				t.Fatal("收起旧快照不应删除备份")
+			}
+		}
+		if tc.pane == "agents" {
+			if slices.Contains(labels, "Cursor") || !slices.Contains(labels, "Codex") {
+				t.Fatal("未检测的来源应收起，有异常的来源需要保持可见")
+			}
+			click("其他来源 · 1")
+			click("Cursor")
+			click("其他来源 · 1")
+			if a.sources.showMissing || !a.sources.rows[2].Enabled {
+				t.Fatal("收起未检测来源不应修改同步开关")
+			}
+			click("DeepSeek Harness")
 			visible := false
 			for _, h := range driver.Snapshot().Hits {
 				if h.Label == "复制路径" && !h.IsLabel && !h.Backdrop {
@@ -150,20 +184,7 @@ func TestNativeAdminViews(t *testing.T) {
 		}
 		if tc.pane == "mcp" && tc.tab == "客户端" {
 			for _, title := range []string{"管理技能", "Stdio", "检索试跑", "关键词检索"} {
-				clicked := false
-				for _, hit := range driver.Snapshot().Hits {
-					if hit.Label == title && !hit.IsLabel && !hit.Backdrop {
-						r := hit.Bounds
-						if err := driver.Click(r.X+r.Width/2, r.Y+r.Height/2); err != nil {
-							t.Error(err)
-						}
-						clicked = true
-						break
-					}
-				}
-				if !clicked {
-					t.Errorf("未找到可操作的 %s", title)
-				}
+				click(title)
 			}
 			if !a.mcp.skill || a.mcp.transport != "stdio" || a.mcp.tab != "检索试跑" || !a.mcp.basic {
 				t.Errorf("客户端、技能和检索方式未按选择切换")
@@ -172,6 +193,128 @@ func TestNativeAdminViews(t *testing.T) {
 		driver.Close()
 		if !found {
 			t.Errorf("%s %s 缺少 %s，实际 %s", tc.pane, tc.tab, tc.button, strings.Join(labels, "、"))
+		}
+	}
+}
+
+// 使用空资料库和真实本机服务，验证侧栏、分组页签和跨页返回落在同一处。
+func TestWorkspaceNavigation(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer useEnglish.Store(useEnglish.Load())
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "CODEX_HOME"} {
+		t.Setenv(key, home)
+	}
+	for _, english := range []bool{false, true} {
+		useEnglish.Store(english)
+		screen := newDeviceScreen(t)
+		m := screen.model
+		m.backend("getRuntime", nil, nil, func(raw json.RawMessage, err error) {
+			if err != nil || json.Unmarshal(raw, &m.service) != nil || m.service.Port == 0 {
+				t.Fatal("未连接测试资料库", err)
+			}
+		})
+		screen.wait()
+		m.delivery, m.client = new(app.Delivery), &http.Client{}
+		t.Cleanup(m.client.CloseIdleConnections)
+		m.icons = map[string]gfx.Bitmap{}
+		m.sidebarSplit.Pos = minSidebarWidth
+		m.loadSymbols()
+		page := ui.NewPage(ui.PageConfig{View: m.page})
+		driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: minWindowWidth, Height: minWindowHeight, Delivery: m.delivery, Invalidator: &m.wake}), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(driver.Close)
+		click := func(label string, sidebar bool) {
+			t.Helper()
+			end := time.Now().Add(4 * time.Second)
+			for {
+				screen.wait()
+				if err := driver.Paint(); err != nil {
+					t.Fatal(err)
+				}
+				for _, h := range driver.Snapshot().Hits {
+					r := h.Bounds
+					if h.Backdrop || h.IsLabel || h.Label != tr(label) || (r.X < m.sidebarWidth()) != sidebar {
+						continue
+					}
+					if r.Width <= 0 || r.X < 0 || r.Right() > minWindowWidth+1 || r.Y < 0 || r.Y+r.Height > minWindowHeight+1 {
+						t.Fatal("入口超出最小窗口", label, r)
+					}
+					if err := driver.Click(r.X+r.Width/2, r.Y+r.Height/2); err != nil {
+						t.Fatal(err)
+					}
+					screen.wait()
+					return
+				}
+				if time.Now().After(end) {
+					t.Fatal("未找到入口", label, m.pane, m.adminState.warning)
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+		}
+		click("设备互联", true)
+		click("设置自动同步", false)
+		if m.pane != "device" || !m.device.vault.loaded || m.device.vault.Enabled {
+			t.Fatal("空库不能直接配置同步，或打开页面就启动了同步")
+		}
+		click("导入与同步", true)
+		click("本地同步", false)
+		click("网页扩展", false)
+		click("生成配对码", false)
+		click("复制配对码", false)
+		if len(m.adminState.settings.code.Code) != 6 {
+			t.Fatal("未从网页扩展生成本机配对码")
+		}
+		click("数据与设置", true)
+		if m.adminState.settings.code.Code != "" {
+			t.Fatal("进入设置后仍保留配对码")
+		}
+		click("配对与安全", false)
+		click("配对扩展", false)
+		if m.pane != "webpair" || m.back != "settings" {
+			t.Fatal("扩展配对没有保留原入口")
+		}
+		click("返回上一页", true)
+		click("MCP接入", false)
+		click("检索试跑", false)
+		if m.pane != "mcp" || m.adminState.mcp.tab != "检索试跑" {
+			t.Fatal("未切换到MCP检索")
+		}
+		click("数据与备份", false)
+		click("前往设备互联", false)
+		if m.pane != "device" || m.device.route != "自动同步与备份" {
+			t.Fatal("备份未直达同步配置")
+		}
+		click("返回上一页", true)
+		if m.pane != "settings" || m.adminState.settings.tab != "数据与备份" {
+			t.Fatal("未返回数据与备份")
+		}
+		click("项目接力", true)
+		click("设备互联", false)
+		if m.device == nil || m.pane != "relay" {
+			t.Fatal("未打开当前项目的设备面板")
+		}
+		click("项目接力", true)
+		if m.device != nil || m.panel != "" || m.pane != "relay" {
+			t.Fatal("侧栏未返回项目接力")
+		}
+		m.openView("import", "")
+		click("切换侧栏", true)
+		click("设备互联", true)
+		if !m.compact || m.pane != "device" {
+			t.Fatal("紧凑侧栏无法打开设备页")
+		}
+		for query, id := range map[string]string{
+			"我的设备组": "device", "邀请设备": "device", "Device group": "device", "WebDAV": "vault",
+			"网盘": "vault", "Web extension": "webpair", "导入与同步": "import", "Data & backup": "storage",
+		} {
+			actions := m.quickActions(strings.ToLower(query))
+			if len(actions) == 0 || actions[0].id != id {
+				t.Error("命令没有定位到相应功能", query, id)
+			}
 		}
 	}
 }

@@ -63,6 +63,7 @@ func (m *model) contextRequest(action string, args map[string]any) {
 					e.Suggestion.Kind, _ = args["kind"].(string)
 					e.Suggestion.Summary, _ = args["summary"].(string)
 				}
+				r.back()
 				m.relayEdit(&e, nil)
 			} else {
 				m.relayJump(&e)
@@ -138,19 +139,29 @@ func (m *model) contextRequest(action string, args map[string]any) {
 	})
 }
 
-func (m *model) contextPanel() {
+func (m *model) contextTabs() {
 	r := &m.relayState
 	view := &r.context
-	if view.ProjectID == "" {
-		if r.contextBusy {
-			relayHint(tr("正在读取项目…"))
+	labels := []string{"自动装载", "需要核对", "目录管理", "接入Agent"}
+	if ui.Choice(&r.contextTab, labels, func(tab string) string {
+		switch tab {
+		case "自动装载":
+			return fmt.Sprintf("%s · %d", tr(tab), len(view.Items))
+		case "需要核对":
+			return fmt.Sprintf("%s · %d", tr(tab), view.ReviewCount+view.Proposals)
 		}
-		return
+		return tr(tab)
+	}).FillWidth().Height(30).FontSize(12).Changed() {
+		r.contextPage = 0
 	}
-	busy := r.busy || r.contextBusy
+}
+
+func (m *model) contextPreferences(busy bool) {
+	r := &m.relayState
+	view := &r.context
 	ui.Column().FillWidth().Pad(14).Gap(8).Radius(9).Background(ui.PageTheme().Muted).Children(func() {
 		relayLine(26, func() {
-			ui.Textf(tr("%d 段对话 · %d 条消息"), view.Conversations, view.Messages).Bold().FontSize(15).Grow(1)
+			ui.Textf(tr("%d 段对话 · %d 条消息"), view.Conversations, view.Messages).Bold().FontSize(14).Grow(1)
 			if ui.Button(tr("导入记忆")).Small().Outline().Disabled(busy).Clicked() {
 				args := map[string]any{}
 				run := m.contextAction("import", args)
@@ -179,18 +190,18 @@ func (m *model) contextPanel() {
 		})
 		relayHint(tr("仅加载本项目。共享偏好需要在来源项目逐条选择。关闭自动提炼后保留已确认记忆和已选择的个人偏好。"))
 	})
-	labels := []string{"自动装载", "需要核对", "目录管理", "接入Agent"}
-	if ui.Choice(&r.contextTab, labels, func(tab string) string {
-		switch tab {
-		case "自动装载":
-			return fmt.Sprintf("%s · %d", tr(tab), len(view.Items))
-		case "需要核对":
-			return fmt.Sprintf("%s · %d", tr(tab), view.ReviewCount+view.Proposals)
+}
+
+func (m *model) contextPanel() {
+	r := &m.relayState
+	view := &r.context
+	if view.ProjectID == "" {
+		if r.contextBusy {
+			relayHint(tr("正在读取项目…"))
 		}
-		return tr(tab)
-	}).FillWidth().Height(30).Changed() {
-		r.contextPage = 0
+		return
 	}
+	busy := r.busy || r.contextBusy
 	items := view.Items
 	switch r.contextTab {
 	case "目录管理":
@@ -203,13 +214,16 @@ func (m *model) contextPanel() {
 		items = view.Review
 		relayHint(tr("此处内容不会自动装载。核对原文后可编辑并确认，或隐藏不再需要的记录。"))
 		if view.Proposals > 0 && ui.Button(fmt.Sprintf(tr("审核外部候选 · %d"), view.Proposals)).Small().Outline().Disabled(busy).Clicked() {
+			r.back()
 			r.checked, r.included, r.panel = map[string]bool{}, map[string]bool{}, "review"
 			m.relayEnter()
+			return
 		}
 		if view.ReviewCount > len(items) {
 			relayHint(tr("先显示最近100条，处理后会补入更早的记录。"))
 		}
 	default:
+		m.contextPreferences(busy)
 		relayHint(tr("背景和助手报告仅供核对。自动项可隐藏，已确认项可在记忆概览编辑或忘记。"))
 		if view.Goal != nil {
 			ui.Wrap(tr("上次保存的目标") + " · " + view.Goal.Summary).FillWidth().FontSize(14).LineHeight(21)
@@ -287,7 +301,7 @@ func (m *model) contextFolders(busy bool) {
 	view := r.context
 	relayHint(tr("只合并你选中的完整目录。各目录都能检索整个项目，原始对话仍留在原目录。不会包含未选中的子目录。自动提炼开关作用于全部成员。"))
 	relayLine(30, func() {
-		ui.Textf(tr("项目目录 · %d"), len(view.Folders)).Bold().Grow(1)
+		ui.Textf(tr("项目目录 · %d"), len(view.Folders)).Bold().FontSize(14).Grow(1)
 		if ui.Button(tr("添加目录")).Small().Outline().Disabled(busy).Clicked() {
 			args := map[string]any{"scope": view.FolderScope}
 			run := m.contextAction("addFolder", args)
@@ -322,13 +336,13 @@ func (m *model) contextAccess(busy bool) {
 		}
 		divider()
 	}
-	ui.Text(tr("按工作目录启动")).Bold().FontSize(16)
+	ui.Text(tr("按工作目录启动")).Bold().FontSize(14)
 	relayHint(tr("将Stdio配置合入可信客户端，在项目根目录启动。按实际工作目录匹配，不自动查找上级目录。客户端若忽略开场资料，请调用get_project_context。"))
 	if ui.Button(tr("复制Stdio配置")).Small().Outline().Disabled(busy).Clicked() {
 		m.contextRequest("config", nil)
 	}
 	divider()
-	ui.Text(tr("反重力开场")).Bold().FontSize(16)
+	ui.Text(tr("反重力开场")).Bold().FontSize(14)
 	relayHint(tr("需要Node.js。将脚本保存在可信的私人目录，把复制的配置合入反重力的hooks.json。新会话会将项目开场资料发给所选模型。项目目录变化后请重新导出。"))
 	if ui.Button(tr("导出开场脚本并复制配置")).Small().Outline().Disabled(busy).Clicked() {
 		view := m.relayState.context
@@ -340,7 +354,7 @@ func (m *model) contextAccess(busy bool) {
 		})
 	}
 	divider()
-	ui.Text(tr("仅授权当前项目")).Bold().FontSize(16)
+	ui.Text(tr("仅授权当前项目")).Bold().FontSize(14)
 	relayHint(tr("先在数据与设置开启严格配对。使用下方地址和项目密钥进行Bearer认证。旧的全库连接仍可访问全部资料，请分开使用。"))
 	url := m.service.APIBaseURL + backend.ProjectMCPPath
 	relayLine(28, func() {

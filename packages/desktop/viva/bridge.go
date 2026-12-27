@@ -78,7 +78,7 @@ func (m *model) windowsKey(e gfx.KeyEvent) gfx.EventResult {
 	if e.Key != gfx.KeyEscape || e.Release || e.Modifiers != 0 {
 		return gfx.EventResult{}
 	}
-	if m.pane == "commands" || m.pane == "" && m.reading.panel == "find" {
+	if m.pane == "commands" || m.relayState.device != nil || m.pane == "" && m.reading.panel == "find" {
 		m.menuAction(11)
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
@@ -99,7 +99,7 @@ func (m *model) menuAction(tag int) {
 	case 5:
 		m.refresh()
 		switch m.pane {
-		case "agents", "settings", "mcp":
+		case "agents", "settings", "mcp", "webpair":
 			m.adminReload()
 		case "relay":
 			m.relayChanged()

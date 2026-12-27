@@ -11,6 +11,8 @@
 | Use multiple computers | [Set up sync, a device group and cloud backups](devices.md). |
 | Move my archive to another computer | Check [what the two backup formats include](#backup-and-restore). |
 
+Use **Quick actions** at the top of the sidebar to find a chat or command. Below it are **All chats**, **Starred**, **Attachments** and **Project handoff**. **Import &amp; sync**, **Devices** and **Settings &amp; data** stay at the bottom as you scroll through sources.
+
 ## Install the desktop app
 
 Open the [latest release](https://github.com/Evvvvvvvan/MemoDock/releases/latest) and choose one file for your system. You don’t need a GitHub account. The table on a development branch can list an upcoming version before the files are available.
@@ -47,7 +49,7 @@ On first launch MemoDock reads supported local histories automatically. To try t
 
 Check **Settings &amp; data → General** for `0.0.25` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
 
-The app follows your system language. Select English or Simplified Chinese and restart MemoDock to override it. If the executable moved, check the path in any [Stdio client configuration](mcp.md).
+Under **Settings &amp; data → General**, you can change the appearance and language or turn on **Launch at login**. The app follows your system language by default. Select English or Simplified Chinese and restart MemoDock to override it. If the executable moved, check the path in any [Stdio client configuration](mcp.md).
 
 ### Update MemoDock
 
@@ -84,7 +86,7 @@ To go back, keep a backup of any newer work and reinstall the earlier package us
 
 Open [everyday-en.json](examples/everyday-en.json) on GitHub and choose **Download raw file**. Keep the `.json` extension. You can try these five fictional chats and two text attachments without signing in to any AI service. MemoDock automatically syncs supported local history on first launch. Use a separate system account without personal history if you want just the samples.
 
-1. Open **Import to MemoDock**. Leave automatic detection on and drop in the JSON. Choose **Back to all chats** when it finishes. Reimporting the file updates the same five chats.
+1. Open **Import &amp; sync → Files**. Leave automatic detection on and drop in the JSON. Choose **Back to all chats** when it finishes. Reimporting the file updates the same five chats.
 2. [Search for indigo](images/found-en.png) to find the ChatGPT invitation and the Claude waiting list discussion. Try searching for `box`, `rise` and `ramp` as well.
 3. In [Attachments](images/files-en.png), search for `workshop.txt` and click **Source**. Check the seat and kit counts in message 3. Return to the list and try `entrances.txt`.
 4. Open **Import &amp; continue → Handoff draft → Custom**. Clear the selection, pick the last two messages and ask for a shorter group announcement that keeps the waiting list details. [Edit the preview](images/selected-en.png). Use **Copy draft** to share just those lines. The **Import chat** tab uses the full exchange for both web drafts and local imports.
@@ -95,7 +97,7 @@ Open [everyday-en.json](examples/everyday-en.json) on GitHub and choose **Downlo
 The [Atlas example](examples/atlas-en.json) is a fictional Antigravity conversation about an offline map. You can try the archive and draft without installing Antigravity or Codex.
 
 1. Open the JSON file on GitHub and choose **Download raw file**. Keep the `.json` extension.
-2. Open **Import to MemoDock** in the sidebar. Drop in the file or click **Choose file…**. Leave the format on automatic detection. The import runs immediately. Importing the same example again updates the existing example.
+2. Click **Import &amp; sync** in the sidebar, then choose **Files**. Drop in the file or click **Choose file…**. Leave the format on automatic detection. The import runs immediately. Importing the same example again updates the existing example.
 3. Choose **Back to all chats** and search for `Atlas`. The conversation has four messages. In **Attachments**, [search for `route-test.txt`](images/attachment-en.png) and click **Source** to return to the third message about the zoom level.
 4. Open **Import &amp; continue → Handoff draft**. Choose **Custom**, click **Clear** and select the last two messages. Add a test request. Check that only those two messages appear in the excerpts.
 5. Switch to **Import chat → Review messages**. The [read-only preview](images/review-en.png) shows all four messages. The attachment stays in MemoDock. You can stop here without sharing anything.
@@ -107,7 +109,7 @@ The sample contains no application code. It demonstrates what the next assistant
 
 The desktop app starts with automatic sync enabled for local sources. The default interval is 60 seconds. On macOS, closing the window leaves the app running in the menu bar. Quit the app to stop desktop sync and its HTTP service.
 
-In local sync, select a tool name to inspect its paths and last check. A source switch controls scheduled sync and the batch sync button. The individual sync button still runs that source once. Sync reads existing files and uses modification times and a scan cache to skip unchanged work.
+Under **Import &amp; sync → Local sync**, select a tool name to inspect its paths and last check. A source switch controls scheduled sync and the batch sync button. The individual sync button still runs that source once. Sync reads existing files and uses modification times and a scan cache to skip unchanged work.
 
 **If chats seem to be missing, expand the app name first.** One database can hold many chats. One chat can span several files. For example, an app might have eight identifiable chats and seven of those saved locally. If MemoDock also kept two older chats whose files moved away, **Saved** shows nine. The expanded row still shows one chat to recover.
 
@@ -138,10 +140,10 @@ Grok Bot accepts `id`, `title`, `messages[{role,content}]` or `conversationId`, 
 
 ### Trae CN
 
-- **Older chats.** Export Markdown from Trae CN, then select **Import to MemoDock → Trae CN Markdown…**. Check the speakers before confirming. If no speaker labels are recognized, the text stays together as one message. Dropping Markdown on the generic import area saves a document.
-- **New chats.** Capture is off by default. Expand Trae CN in **Local sync** and enable capture. MemoDock backs up an existing `~/.trae-cn/hooks.json` before adding [two local hooks](https://docs.trae.cn/ide_hook-configuration-reference). On Windows, `~` means `%USERPROFILE%`. In Trae CN, turn on **Configured Hooks** under **Settings → Hooks → Global**. They save prompts and final replies as plain text in the folder above for all your projects, even when MemoDock is closed. Pausing sync only pauses indexing. Turn off capture in the same row to stop writes. Saved files remain.
+- **Older chats.** Export Markdown from Trae CN, then select **Import &amp; sync → Files → Trae CN Markdown…**. Check the speakers before confirming. If no speaker labels are recognized, the text stays together as one message. Dropping Markdown on the generic import area saves a document.
+- **New chats.** Capture is off by default. Expand Trae CN in **Import &amp; sync → Local sync** and enable capture. MemoDock backs up an existing `~/.trae-cn/hooks.json` before adding [two local hooks](https://docs.trae.cn/ide_hook-configuration-reference). On Windows, `~` means `%USERPROFILE%`. In Trae CN, turn on **Configured Hooks** under **Settings → Hooks → Global**. They save prompts and final replies as plain text in the folder above for all your projects, even when MemoDock is closed. Pausing sync only pauses indexing. Turn off capture in the same row to stop writes. Saved files remain.
 - **Still waiting after an Agent reply?** MemoDock has registered the commands but found no capture files. Look for `UserPromptSubmit` (prompt) and `Stop` (final reply) in the [Hooks run log](https://docs.trae.cn/ide_automate-actions-with-hooks?lang=zh). If both are missing, check the global switch and the command path. Check for `File permission denied` even if the exit code is 0. Keep the full log private because it can contain chat text.
-- **If the sandbox denies writes**, leave it on. Choose **Local sync → Trae CN → Grant folder access** in MemoDock. Once you confirm, MemoDock backs up Trae CN’s [global permission settings (in Chinese)](https://docs.trae.cn/ide_custom-global-permission-configuration-reference?lang=zh) and adds read/write access only to `~/.trae-cn/memodock`. Sandboxed commands in all projects can then read and change the plain-text chats in this folder. If the settings file is missing, open the resource permissions under Trae CN’s global permission settings and refresh MemoDock. Existing read-only restrictions are preserved.
+- **If the sandbox denies writes**, leave it on. Choose **Import &amp; sync → Local sync → Trae CN → Grant folder access** in MemoDock. Once you confirm, MemoDock backs up Trae CN’s [global permission settings (in Chinese)](https://docs.trae.cn/ide_custom-global-permission-configuration-reference?lang=zh) and adds read/write access only to `~/.trae-cn/memodock`. Sandboxed commands in all projects can then read and change the plain-text chats in this folder. If the settings file is missing, open the resource permissions under Trae CN’s global permission settings and refresh MemoDock. Existing read-only restrictions are preserved.
 - **Check and revoke access.** Try a new sample chat, wait for the reply and click **Sync**. If the rule hasn’t taken effect, restart Trae CN and try again. Import missed chats manually. **Stop capturing** and **Revoke folder access** are separate actions. MemoDock only revokes a rule it can verify it added. If the write list has changed, review and manage it in Trae CN.
 - **Continue in Trae CN.** Choose **Import chat → Local agents → Trae CN**, review the text and click **Copy & open Trae CN**. Paste it in the target window and decide when to send it. MemoDock leaves the protected history database alone.
 
@@ -149,7 +151,7 @@ Grok Bot accepts `id`, `title`, `messages[{role,content}]` or `conversationId`, 
 
 ## Import files
 
-Drop a file on the import page or select it there. ZIP and JSON archives import immediately. Markdown and plain text open in a preview first.
+Open **Import &amp; sync → Files** and drop a file there or click **Choose file…**. ZIP and JSON archives import immediately. Markdown and plain text open in a preview first.
 
 **Keep the original ZIP for large ChatGPT exports.** Select it in the desktop app even when it exceeds 200 MiB. MemoDock reads `conversations-000.json`, `conversations-001.json` and other numbered parts in order and looks up attachments across the ZIP. It checks the JSON and ZIP checksums of all conversation parts before saving chats. If a part is damaged, download or export again. Reimporting the same chat ID updates its existing copy.
 
@@ -161,7 +163,7 @@ The conversation JSON in one ZIP can total up to 4 GiB uncompressed. Each chat, 
 | Claude | Export ZIP or JSON with messages, available attachments and separate `thinking` blocks. |
 | DeepSeek | ZIP or JSON. The importer follows the active branch and separates `THINK` from `RESPONSE`. |
 | Gemini | Google Takeout activity in JSON or a ZIP containing it. The importer recognizes English and Chinese activity prefixes. |
-| MemoDock | Conversation ZIP or JSON. Use settings to restore a database snapshot. |
+| MemoDock | Conversation ZIP or JSON. Restore a database snapshot under **Settings &amp; data → Data &amp; backup**. |
 | Local notes | One UTF-8 `.md` or `.txt` file up to 2 MiB. Identical text is skipped. Link it to a project after import. |
 
 ## Browser extension
@@ -178,9 +180,11 @@ npm run build:extension
 ```
 
 1. Open `chrome://extensions` or `edge://extensions`, enable developer mode and choose **Load unpacked**. Select the folder containing `manifest.json`, or `packages/extension/dist/` for a source build. To update, replace the extension files in the same folder and click **Reload**.
-2. Start MemoDock. In the desktop pairing settings, generate a six-digit code. Enter it in the extension side panel. Each code works once and expires after 120 seconds or five failed attempts.
+2. In MemoDock, choose **Import &amp; sync → Web extension → Generate code**. Enter the six digits in the extension side panel and click **Pair**. Each code works once and expires after 120 seconds or five failed attempts.
 3. Open a supported conversation. The extension captures messages available on the page as replies finish. The floating control lets you sync immediately. Use an export for older chats you have never opened.
 4. Search and read in the side panel. To continue a chat, copy the draft or insert it into the active composer. Check the destination and the text before sending. If insertion fails, the extension tries the clipboard.
+
+**Settings &amp; data → Pairing &amp; security** has a **Pair extension** shortcut and controls for strict pairing and the startup port. To pair another computer, use **Device group** there or open [Devices](devices.md) in the sidebar.
 
 | Web service | Pages covered by the extension |
 | --- | --- |
@@ -218,7 +222,7 @@ MemoDock saves active search terms, filters and positions in `desktop-layout.jso
 
 Open a chat from the list to see the newest message. Scroll up for earlier messages and down to read the replies. You can scroll through the whole conversation, even when you start at a search result or an attachment’s source. Choose **Back to start** to go straight to the first message. When you restart MemoDock, it reopens the last chat where you left off.
 
-Use these shortcuts to switch between search and reading. Focus mode hides the list. You can rename a conversation, tag it or export it from the reader.
+Next to the title, star the chat or choose **Import &amp; continue**. Below the title, use **Outline**, **Find** or **Copy chat**. Choose **Focus** to hide the list and **Show list** to bring it back. Open **More** to rename, tag or export the chat.
 
 | Action | macOS | Windows |
 | --- | --- | --- |
@@ -288,7 +292,7 @@ For a separate file, choose **Save JSONL…** before importing. The file include
 
 #### Pi CLI
 
-1. Sync Pi CLI under **Local sync** or select **Import to MemoDock → Pi JSONL…** to preview a [Pi session file](https://docs.pi.dev/latest/session-format). Manual Pi, oh-my-pi and Trae CN imports accept up to 32 MiB per file. Sync checks `PI_CODING_AGENT_SESSION_DIR`, then Pi’s `sessionDir` setting. The default follows `PI_CODING_AGENT_DIR`. The desktop process must see these variables.
+1. Sync Pi CLI under **Import &amp; sync → Local sync** or select **Import &amp; sync → Files → Pi JSONL…** to preview a [Pi session file](https://docs.pi.dev/latest/session-format). Manual Pi, oh-my-pi and Trae CN imports accept up to 32 MiB per file. Sync checks `PI_CODING_AGENT_SESSION_DIR`, then Pi’s `sessionDir` setting. The default follows `PI_CODING_AGENT_DIR`. The desktop process must see these variables.
 2. Open a chat, choose **Import chat → Local agents → Pi CLI**, confirm the project and click **Import now**. Copy the resume command and run the full command with `pi --session` in a terminal where Pi is installed. MemoDock does not send a prompt.
 3. Sync again after continuing. New turns on the same branch extend the chat. Sync reads the active branch each time. Previously archived branches remain separate. An older file cannot replace later messages.
 
@@ -296,7 +300,7 @@ For a separate file, choose **Save JSONL…** before importing. The file include
 
 #### oh-my-pi
 
-Select **oh-my-pi** in **Local sync**. Pi CLI and oh-my-pi sessions stay separate even when they share an ID. For JSONL outside the default directory, choose **Import to MemoDock → oh-my-pi JSONL…**. Dragging an older file without a title line may identify it as Pi.
+Select **oh-my-pi** in **Import &amp; sync → Local sync**. Pi CLI and oh-my-pi sessions stay separate even when they share an ID. For JSONL outside the default directory, choose **Import &amp; sync → Files → oh-my-pi JSONL…**. Dragging an older file without a title line may identify it as Pi.
 
 To continue a chat, choose **Import chat → Local agents → oh-my-pi**. Confirm the project and click **Import now**. Run the copied command in a terminal with omp installed. MemoDock writes the conversation text and leaves the next message to you. The client uses its own model settings. If the client has compressed this session into an archive, restore it in the client first.
 
@@ -304,7 +308,7 @@ To continue a chat, choose **Import chat → Local agents → oh-my-pi**. Confir
 
 #### Hermes
 
-1. **From Hermes.** Choose Hermes in **Local sync** and sync once. Select Hermes in the sidebar and search for a phrase you remember. Open the result to read it or use **Import &amp; continue** to take it to Codex or another tool.
+1. **From Hermes.** Choose Hermes in **Import &amp; sync → Local sync** and sync once. Select Hermes in the sidebar and search for a phrase you remember. Open the result to read it or use **Import &amp; continue** to take it to Codex or another tool.
 2. **Into Hermes.** Create a local chat in Hermes first. Open the source conversation in MemoDock and choose **Import &amp; continue → Import chat → Hermes**. Check the project folder and the messages, then click **Import now**. The new session contains the reviewed messages. Account details, tool permissions, files and model settings stay behind.
 3. **Continue.** Click **Open chat** to pass the session ID to Hermes Desktop. The sidebar may take a moment to refresh. If nothing opens, use **Copy title** to find the chat or run the copied resume command in a terminal or Windows PowerShell. It switches to the project folder and runs `hermes --resume` for that session. Check the last question before you send a new message.
 
@@ -362,21 +366,21 @@ These options affect only the draft. If you switch back to **Import chat**, the 
 
 ## Project handoff
 
-1. Select the full project path. Local chats with a working directory are grouped automatically. Link chats and documents without one manually. Unlinking keeps the originals.
-2. Select recent exchanges or add a message from the reader. Mark decisions, verified results, open checks and next steps. Explicitly replace an old decision to retire it. The history view keeps its source.
+1. Choose the full project path at the top of **Project handoff**. Local chats with a working directory are grouped automatically. Link chats and documents without one manually. Unlinking keeps the originals.
+2. Under **Prepare handoff**, click **Recent Q&amp;A** or choose **Add to handoff** in the reader. For grouped messages, hover over a message or focus it with the keyboard to reveal **Add to handoff** and **Copy**. Mark decisions, verified results, open checks and next steps. Explicitly replace an old decision to retire it. The history view keeps its source.
 3. Set the goal and review the handoff. By default the project draft hides paths, links, filenames and separately stored reasoning. Check the final text for private details. If a reference becomes invalid while you’re working in the same project, your edits stay visible for review. Select a valid source, check the draft and choose **Resume editing**.
-4. Save progress to keep the goal and references to up to 40 messages. Restoring a checkpoint uses current marks and skips invalid sources. It does not restore a handwritten draft. The changes view shows new messages and updated marks. A retrospective covers only loaded, filtered results.
-5. Review a memory suggestion against its source. You can review up to 40 distinct user requirements at once. Agent proposals have their own queue. Confirm or ignore nonconflicting items together and review conflicts separately. Forgetting a summary leaves the conversation intact.
+4. Save progress to keep the goal and references to up to 40 messages. Restoring from **Checkpoints** uses current marks and skips invalid sources. It does not restore a handwritten draft. The changes view shows new messages and updated marks. A retrospective covers only loaded, filtered results.
+5. Check a memory suggestion against its source. Open **Review** to check up to 40 distinct user requirements at once. Agent proposals have their own queue. Confirm or ignore nonconflicting items together and review conflicts separately. Forgetting a summary leaves the conversation intact.
 
-The memory overview shows sources, seven days of activity, confirmed rules, facts and procedures. Preview and save a procedure as a local skill file. MemoDock does not install or execute it. Project retrieval uses keywords by default. An optional [local embedding model](local-memory-search.md) can rank matches for a specific project. The setup and evaluation notes are in Chinese.
+**Memory overview** shows sources, seven days of activity, confirmed rules, facts and procedures. Preview and save a procedure as a local skill file. MemoDock does not install or execute it. Project retrieval uses keywords by default. An optional [local embedding model](local-memory-search.md) can rank matches for a specific project. The setup and evaluation notes are in Chinese.
 
 In MemoDock 0.0.23 and later, use **Context → Folders** to link multiple folders. Both frontend and backend folders can then search the same project. For setup and automatic context in new Antigravity sessions, see [Multiple folders and Antigravity](project-context.md#multiple-folders-and-antigravity).
 
 ### Start with the project in view
 
-Open **Context** to check what the next agent can load. MemoDock extracts short facts and preferences locally and labels historical background and assistant reports for verification. Follow a source or choose **Hide**. Turning off extraction keeps confirmed memory. Personal preferences require a choice at both ends.
+Open **Context → Loaded** to check what the next agent can load. MemoDock extracts short facts and preferences locally and labels historical background and assistant reports for verification. Follow a source or choose **Hide**. Turning off extraction keeps confirmed memory. Personal preferences require a choice at both ends.
 
-Choose **Project Stdio** under MCP and start the client in the project root. Reconnect on project switches. To grant access to a fixed project, turn on strict pairing and create a key under **Context → Connect an agent**. See [Project context](project-context.md) for Pi, oh-my-pi and Codex CLI examples, the exchange file format and the SDK.
+Choose **Project Stdio** under **Settings &amp; data → MCP clients → Clients** and start the client in the project root. Reconnect on project switches. To grant access to a fixed project, enable **Strict pairing** under **Settings &amp; data → Pairing &amp; security** and create a key under **Project handoff → Context → Connect an agent**. See [Project context](project-context.md) for Pi, oh-my-pi and Codex CLI examples, the exchange file format and the SDK.
 
 ### Retrieve a decision later
 
@@ -384,7 +388,7 @@ For the Atlas example, link the conversation to a project first. Save the requir
 
 After [connecting a trusted MCP client](mcp.md), ask it to use `read_project_memory` for the full project path and show the sources for the offline requirement. This tool returns confirmed summaries with valid source locations. It skips a summary if its source changes or the decision is superseded. To check the original wording, ask for excerpts with `recall` and set `includeThinking` to `false` to exclude separate reasoning fields.
 
-**On an archive connection**, the project path filters this lookup. Other MCP tools can still search the entire archive. Browsers must pair with the desktop service. Turn on **Strict pairing** to require a token from other local HTTP clients too. Downloading a missing remote image contacts its host.
+**On an archive connection**, the project path filters this lookup. Other MCP tools can still search the entire archive. Browsers must pair with the desktop service. Turn on **Strict pairing** under **Settings &amp; data → Pairing &amp; security** to require a token from other local HTTP clients too. Downloading a missing remote image contacts its host.
 
 ## Backup and restore
 
@@ -393,14 +397,16 @@ Before an upgrade, open **Settings &amp; data → Data &amp; backup**. Choose **
 | Format | Keeps | Restore or open |
 | --- | --- | --- |
 | Database snapshot | SQLite records, project links, progress and confirmed memory. Attachment files are stored separately. | Restoring a snapshot replaces the active database. MemoDock first saves a `pre-restore-*` snapshot. Attachments stay as they are. |
-| Full conversation ZIP | Conversations and archived attachment files. Project links, progress and confirmed memory are excluded. | Import as a conversation archive. |
+| Full conversation ZIP | Conversations and archived attachment files. Project links, progress and confirmed memory are excluded. | Open **Import &amp; sync → Files** and select the ZIP. |
 | Markdown | A readable copy of a conversation. | Open in a text editor. |
+
+For [automatic sync and backup](devices.md), choose **Open Devices** under **Settings &amp; data → Data &amp; backup**. This opens **Devices → Sync &amp; backup**.
 
 The default directory is `~/.memodock/` on Mac and `%USERPROFILE%\.memodock` on Windows. Set `MEMODOCK_DATA_DIR` to use another location. Keep `memodock.db`, `attachments/`, `backups/`, `config.json`, `runtime.json` and `auth-token` private. The browser extension also has its own local storage.
 
 For a rollback, keep the current archive intact. With MemoDock closed, copy the earlier snapshot to `backups/` in a separate data directory. Start the earlier build with `MEMODOCK_DATA_DIR` pointing there. Restore the snapshot from the list, then import the matching full conversation ZIP if you need the saved files. Check a few conversations, their attachments and your project decisions before relying on the restored copy.
 
-The desktop app uses a Go backend with SQLite WAL and FTS5. It stores attachments by SHA-256 digest and takes live snapshots with `VACUUM INTO`. If search looks incomplete, check the database and rebuild the index in settings. A busy database is not evidence of corruption. If corruption is detected, MemoDock can isolate the damaged file and attempt recovery. Keep independent backups.
+The desktop app uses a Go backend with SQLite WAL and FTS5. It stores attachments by SHA-256 digest and takes live snapshots with `VACUUM INTO`. Under **Settings &amp; data → Data &amp; backup**, use **Storage &amp; health** to open the local data folder, check database health or rebuild the index. A busy database is not evidence of corruption. If corruption is detected, MemoDock can isolate the damaged file and attempt recovery. Keep independent backups.
 
 ## How the archive works
 

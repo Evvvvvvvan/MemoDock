@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net"
+	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
@@ -24,8 +25,20 @@ type deviceScreen struct {
 	run    func(string)
 }
 
-// 每个窗口独立启动原生服务和临时归档；邀请仅在回环上生效，剪贴板由离屏驱动隔离。
 func startDeviceScreen(t *testing.T, send bool) deviceScreen {
+	var titles []string
+	if send {
+		titles = []string{"Atlas"}
+	}
+	s := newDeviceScreen(t, titles...)
+	s.openView("relay", "")
+	s.wait()
+	s.run("设备互联")
+	return s
+}
+
+// 每个窗口独立启动原生服务和临时归档；邀请仅在回环上生效，剪贴板由离屏驱动隔离。
+func newDeviceScreen(t *testing.T, titles ...string) deviceScreen {
 	check := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -37,12 +50,12 @@ func startDeviceScreen(t *testing.T, send bool) deviceScreen {
 	check(err)
 	_, err = s.SaveConfig(backend.M{"autoSyncAgents": false, "requirePairingToken": true})
 	check(err)
-	if send {
-		_, err = s.Upsert(backend.M{"workspaceCwd": t.TempDir(), "platform": "codex", "title": "Atlas", "externalId": "one", "messages": []backend.M{{"role": "user", "content": "本项目使用 LakeDB。"}}})
+	for _, title := range titles {
+		_, err = s.Upsert(backend.M{"workspaceCwd": t.TempDir(), "platform": "codex", "title": title, "externalId": title, "messages": []backend.M{{"role": "user", "content": "本项目使用 LakeDB。"}}})
 		check(err)
 	}
 	check(s.Close())
-	m := &model{ctx: t.Context(), pane: "relay", requests: make(chan []byte, 8), pending: map[int64]callback{}}
+	m := &model{ctx: t.Context(), requests: make(chan []byte, 8), pending: map[int64]callback{}}
 	replies := make(chan packet, 8)
 	done := make(chan error, 1)
 	go func() {
@@ -72,9 +85,14 @@ func startDeviceScreen(t *testing.T, send bool) deviceScreen {
 			}
 		}
 	}
-	m.relayEnter()
-	wait()
-	page := ui.NewPage(ui.PageConfig{View: func() { ui.Row().Fill().Children(m.relayPage) }})
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		switch m.pane {
+		case "relay":
+			ui.Row().Fill().Children(m.relayPage)
+		case "device":
+			ui.Row().Fill().Children(m.devicePage)
+		}
+	}})
 	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 760, Height: 570}), nil)
 	check(err)
 	t.Cleanup(driver.Close)
@@ -107,8 +125,101 @@ func startDeviceScreen(t *testing.T, send bool) deviceScreen {
 		click(tr(label))
 		wait()
 	}
-	run("设备互联")
 	return deviceScreen{m, driver, click, wait, run}
+}
+
+func TestDevicePage(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer useEnglish.Store(useEnglish.Load())
+	for _, english := range []bool{false, true} {
+		useEnglish.Store(english)
+		b := newDeviceScreen(t)
+		b.openView("device", "")
+		b.wait()
+		receiver := b.relayState.device
+		if receiver == nil || receiver.route != "我的设备组" || b.nextID != 1 {
+			t.Fatal("空归档未直接打开设备组")
+		}
+		address := deviceLoopback(t)
+		receiver.group.name, receiver.group.listen, receiver.group.endpoint = "Hub", address, address
+		b.run("建立并启动中心")
+		b.run("邀请设备")
+		b.click(tr("复制邀请"))
+		a := newDeviceScreen(t, "Atlas", "Orbit")
+		a.project, a.panel, a.errorText = "original", "review", "saved"
+		a.hasDraft, a.draftBase, a.draft = true, "base", "edited"
+		a.openView("device", "")
+		a.wait()
+		d := a.relayState.device
+		a.run("加入设备组")
+		d.group.name = "Member"
+		a.driver.SetClipboard(b.driver.Clipboard())
+		a.click(tr("粘贴"))
+		a.run("确认加入")
+		a.run("组内发送")
+		if d.group.Role != "member" || d.group.tab != "组内发送" || len(d.source.Projects) != 2 {
+			t.Fatal("未从独立页进入组内发送或加载本机项目")
+		}
+		b.run("自动同步与备份")
+		if !receiver.vault.loaded || receiver.vault.Enabled || b.driver.Clipboard() != "" {
+			t.Fatal("未独立读取同步状态或擅自开启同步")
+		}
+		b.run("局域网直连")
+		b.run("发送")
+		if receiver.mode != "发送" || receiver.source.Project != "" || receiver.errorText != "" {
+			t.Fatal("空归档未显示发送指引")
+		}
+		b.run("接收")
+		a.openView("device", "局域网直连")
+		a.run("发送")
+		if len(d.source.Projects) != 2 || len(d.source.Conversations) != 1 || len(d.source.Entries) != 0 {
+			t.Fatal("发送页的项目和可选对话不符")
+		}
+		second := d.source.Projects[1].Key
+		old := d.source.Conversations[0]
+		a.click("codex · " + old.Title)
+		a.click(tr("包含项目记忆"))
+		if !d.selected[old.ID] || !d.memories {
+			t.Fatal("发送前无法勾选对话和记忆")
+		}
+		a.click(tr("发送项目"))
+		a.click(filepath.Base(second) + "   " + filepath.Dir(second))
+		a.wait()
+		if d.source.Project != second || len(d.source.Conversations) != 1 || d.source.Conversations[0].ID == old.ID || len(d.selected) != 0 || d.memories {
+			t.Fatal("切换项目后仍带有旧项目的发送内容")
+		}
+		d.Addresses, d.address = []string{"127.0.0.1"}, "127.0.0.1"
+		a.click("codex · " + d.source.Conversations[0].Title)
+		a.run("创建邀请")
+		a.click(tr("复制邀请"))
+		a.openView("device", "")
+		if a.relayState.device != d || d.State != "offering" || d.Invite == "" || a.driver.Clipboard() != d.Invite {
+			t.Fatal("重复点击设备互联中断了有效邀请")
+		}
+		receiver.target = t.TempDir()
+		b.driver.SetClipboard(d.Invite)
+		b.click(tr("粘贴"))
+		b.run("连接并预览")
+		if receiver.State != "preview" || len(receiver.Titles) != 1 || receiver.Titles[0] != d.source.Conversations[0].Title || receiver.Memories != 0 {
+			t.Fatal("预览与切换后的项目不符")
+		}
+		b.openView("import", "")
+		b.wait()
+		a.menuAction(2)
+		a.wait()
+		if a.pane != "commands" || b.pane != "import" || a.relayState.device != nil || b.relayState.device != nil || a.driver.Clipboard() != "" || d.Invite != "" {
+			t.Fatal("离开设备页后仍保留邀请或预览")
+		}
+		a.goBack()
+		if a.pane != "device" || a.relayState.device == d || a.relayState.device.route != "局域网直连" || a.relayState.device.State != "" {
+			t.Fatal("返回未恢复原标签或复用了旧会话")
+		}
+		a.goBack()
+		if a.project != "original" || a.panel != "review" || a.errorText != "saved" || a.draft != "edited" || !a.editedDraft() {
+			t.Fatal("独立设备页改动了项目接力的编辑状态")
+		}
+	}
 }
 
 func TestDevicePanel(t *testing.T) {
@@ -202,14 +313,8 @@ func checkDeviceDirect(t *testing.T, a, b deviceScreen) {
 	}
 }
 
-func checkDeviceGroup(t *testing.T, a, b deviceScreen) deviceScreen {
-	// 三台设备共用私有中心，一端接收重复记录，另一端先放弃预览再重新领取。
-	a.run("设备互联")
-	b.run("设备互联")
-	c := startDeviceScreen(t, false)
-	for _, client := range []deviceScreen{a, b, c} {
-		client.run("我的设备组")
-	}
+func deviceLoopback(t *testing.T) string {
+	t.Helper()
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -218,6 +323,18 @@ func checkDeviceGroup(t *testing.T, a, b deviceScreen) deviceScreen {
 	if err := listener.Close(); err != nil {
 		t.Fatal(err)
 	}
+	return address
+}
+
+func checkDeviceGroup(t *testing.T, a, b deviceScreen) deviceScreen {
+	// 三台设备共用私有中心，一端接收重复记录，另一端先放弃预览再重新领取。
+	a.run("设备互联")
+	b.run("设备互联")
+	c := startDeviceScreen(t, false)
+	for _, client := range []deviceScreen{a, b, c} {
+		client.run("我的设备组")
+	}
+	address := deviceLoopback(t)
 	hub := &a.relayState.device.group
 	hub.name, hub.listen, hub.endpoint = "Atlas hub", address, address
 	if hub.hostStorage || hub.capacity != devicelink.DefaultVaultLimit {

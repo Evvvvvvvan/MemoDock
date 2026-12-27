@@ -274,7 +274,7 @@ func (m *model) adminClientChange(remove bool) {
 		path, verb = "/api/mcp/uninstall", tr("移除")
 	}
 	valid := func() bool {
-		return m.pane == "mcp" && s.target == target && s.transport == transport && s.skill == skill
+		return m.pane == "mcp" && s.tab == "客户端" && s.target == target && s.transport == transport && s.skill == skill
 	}
 	var preview adminConfigChange
 	m.adminAction(tr("正在检查目标文件"), path, adminInstallBody(target, transport, skill, remove, true), &preview, func() {
@@ -584,8 +584,12 @@ func adminEvidenceMatches(src detail, e adminEvidence, captured string) bool {
 	return true
 }
 func (m *model) openAdminEvidence(e adminEvidence, captured string) {
+	tab := m.adminState.mcp.tab
 	var result struct{ Conversation detail }
 	m.adminRead("/api/conversations/"+url.PathEscape(e.ConversationID), &result, func() {
+		if m.adminState.mcp.tab != tab {
+			return
+		}
 		if !adminEvidenceMatches(result.Conversation, e, captured) {
 			m.notice(tr("对话已更新或原文范围不完整，请重新检索"))
 			return

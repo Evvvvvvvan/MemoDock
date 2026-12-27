@@ -299,16 +299,20 @@ func (m *model) attachPage() {
 			})
 			return
 		}
+		filtered := m.attachKind != "all" || strings.TrimSpace(m.attachQuery) != ""
+		clearFilters := func() {
+			m.attachQuery, m.attachKind = "", "all"
+			m.locatingAttachment = nil
+			m.attachSearch(false)
+		}
 		if len(m.attachList) == 0 {
-			if m.attachKind != "all" || strings.TrimSpace(m.attachQuery) != "" {
+			if filtered {
 				ui.Column().FillWidth().Grow(1).Items(ui.Center).Justify(ui.Center).Gap(10).Children(func() {
 					m.icon("tool:magnifyingglass", 25)
 					ui.Text(tr("没有匹配的附件")).FontSize(16).Bold()
 					ui.Text(tr("尝试其他关键词，或选择全部类型。")).Muted()
 					if ui.Button(tr("清除筛选")).Small().Clicked() {
-						m.attachQuery, m.attachKind = "", "all"
-						m.locatingAttachment = nil
-						m.attachSearch(false)
+						clearFilters()
 					}
 				})
 			} else {
@@ -321,16 +325,27 @@ func (m *model) attachPage() {
 		if compact {
 			gap = 6
 		}
+		var reset bool
 		ui.Row().FillWidth().Height(36).PadX(20).Gap(gap).Items(ui.Center).Children(func() {
 			if m.attachTotal == 1 {
-				ui.Text(tr("1 条附件记录")).FontSize(12).Muted().Grow(1)
+				ui.Text(tr("1 条附件记录")).FontSize(12).Muted()
 			} else {
-				ui.Textf(tr("%d 条附件记录"), m.attachTotal).FontSize(12).Muted().Grow(1)
+				ui.Textf(tr("%d 条附件记录"), m.attachTotal).FontSize(12).Muted()
 			}
-			ui.Text(tr("大小")).Width(78).TextEnd().FontSize(12).Muted()
-			ui.Text(tr("时间")).Width(130).TextCenter().FontSize(12).Muted()
+			reset = filtered && ui.Button(tr("清除筛选")).Ghost().XSmall().Color(t.Info).Clicked()
+			ui.Spacer()
+			if compact {
+				ui.Text(tr("大小") + " · " + tr("时间")).Width(130).TextEnd().FontSize(12).Muted()
+			} else {
+				ui.Text(tr("大小")).Width(78).TextEnd().FontSize(12).Muted()
+				ui.Text(tr("时间")).Width(130).TextCenter().FontSize(12).Muted()
+			}
 			ui.Text(tr("操作")).Width(160).TextCenter().FontSize(12).Muted()
 		})
+		if reset {
+			clearFilters()
+			return
+		}
 		divider()
 		v := &m.fileView
 		if v.ids == nil {
@@ -383,8 +398,15 @@ func (m *model) attachPage() {
 				if file.Clicked() {
 					m.previewAttachment(a)
 				}
-				ui.Text(attachmentSize(a)).Width(78).TextEnd().Muted().FontSize(12)
-				ui.Text(adminDate(a.CreatedAt)).Width(130).TextCenter().Muted().FontSize(12)
+				if compact {
+					ui.Column().Width(130).Gap(5).Children(func() {
+						ui.Text(attachmentSize(a)).FillWidth().TextEnd().FontSize(12)
+						ui.Text(adminDate(a.CreatedAt)).FillWidth().TextEnd().Muted().FontSize(12)
+					})
+				} else {
+					ui.Text(attachmentSize(a)).Width(78).TextEnd().Muted().FontSize(12)
+					ui.Text(adminDate(a.CreatedAt)).Width(130).TextCenter().Muted().FontSize(12)
+				}
 				ui.Row().Width(160).Items(ui.Center).Gap(4).Children(func() {
 					pending := m.locatingAttachment != nil && m.locatingAttachment.ID == a.ID
 					if ui.Button(tr("查看原文")).Small().Ghost().PadX(6).Width(76).Disabled(pending).Clicked() {

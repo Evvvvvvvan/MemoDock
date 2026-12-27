@@ -25,6 +25,15 @@ func TestDeviceFusion(t *testing.T) {
 			t.Fatal(err)
 		}
 		scope := projectView(t, s.memory, a, "").FolderScope
+		source, err := s.deviceAction(t.Context(), M{"type": "projects", "project": a})
+		if err != nil || source["project"] != a || source["folderScope"] != scope || len(maps(source["conversations"])) != 2 {
+			t.Fatal("发送页未沿用项目关联目录范围", err)
+		}
+		for _, chat := range maps(source["conversations"]) {
+			if chat["id"] == outside || len(chat) != 3 || chat["title"] == nil || chat["platform"] == nil {
+				t.Fatal("发送页返回了项目以外的对话或多余字段")
+			}
+		}
 		if _, err := from.deviceExport(t.Context(), a, "", []string{id}, true); !errors.Is(err, errFolderConflict) {
 			t.Fatal("发送未核对关联目录", err)
 		}
@@ -71,6 +80,10 @@ func TestDeviceFusion(t *testing.T) {
 		}
 		if _, err := to.deviceExport(t.Context(), b, "", nil, true); !errors.Is(err, errDeviceEmpty) {
 			t.Fatal("接收的记忆被再次发送", err)
+		}
+		received, err := newService(t.Context(), to, "app").deviceAction(t.Context(), M{"type": "projects", "project": b})
+		if err != nil || len(maps(received["conversations"])) != 0 {
+			t.Fatal("发送页列出了接收的对话", err)
 		}
 		rows, err := to.Query("SELECT id FROM conversations WHERE workspace_cwd=?", b)
 		if err != nil || len(rows) != 2 {

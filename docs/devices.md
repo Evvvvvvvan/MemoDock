@@ -2,18 +2,18 @@
 
 [User guide](guide.md) · [简体中文](devices.zh-CN.md)
 
-Open **Project handoff → Devices** on each computer. An empty archive can receive data. Cross-device features are off by default. MemoDock operates no hub, relay or backup service.
+Choose **Devices** at the bottom of the sidebar on each computer. It opens **Device group**. Switch to **Local network** for a direct transfer or **Sync &amp; backup** for continuous sync. An empty archive can receive data. Cross-device features are off by default. MemoDock operates no hub, relay or backup service.
 
 | Goal | Setup |
 | --- | --- |
-| Work on several computers and add a new one later | Choose **Sync & backup**, the same destination and recovery code, and two-way sync on each computer. |
+| Work on several computers and add a new one later | Choose **Sync &amp; backup**, the same destination and recovery code, and two-way sync on each computer. |
 | Back up to your own storage | Use backup only on the source and pull only on the destination. |
 | Connect computers on different networks | Host your own device group. Invite each member, then enable full sync separately. |
-| Share a few chats or project memories | Choose Local network or Device group. Preview and merge on the receiving computer. |
+| Share a few chats or project memories | Choose **Local network → Send** or **Device group → Send to devices**. Preview and merge on the receiving computer. |
 
 ## Continuous sync
 
-1. Make a separate [local backup](guide.md#backup-and-restore). On your first computer choose a dedicated location below. Keep the live database, its data folder and parent folders outside your cloud sync folder.
+1. Make a separate [local backup](guide.md#backup-and-restore). On your first computer, open **Devices → Sync &amp; backup** and choose a dedicated location below. Keep the live database, its data folder and parent folders outside your cloud sync folder.
 2. Generate a recovery code and save it separately in a password manager. For an existing backup, use its original code. Confirm you saved it, choose a direction and start sync. Check the result and let your drive client finish uploading.
 3. Point the other computers at the same destination and enter the same recovery code. You can start with pull only. Check an old chat, an attachment and a decision. To change direction, stop sync and configure it again with the same code.
 4. Leave the app running. Sync runs at startup, after setup and every five minutes. Each computer writes its own index so they can work concurrently. Two-way sync pulls other devices’ changes before uploading changed chats. After an outage, the next round catches up. You can check progress, view the last successful sync and cancel one run without undoing imports or stopping future runs. For an immediate check, choose **Sync now** on the sender, then on the receiver.
@@ -42,11 +42,13 @@ Your hub sees member names, presence, delivery metadata and file sizes. Connecti
 
 ## Share selected chats
 
-Select a project and chats. Including project memories sends eligible summaries from the entire project, including linked folders and chats outside the selection. Chat transfers include titles, user and assistant text and timestamps. They skip attachment files, separate reasoning fields and tool records. Review the source for sensitive information even with automatic masking.
+Under **Local network → Send** or **Device group → Send to devices**, choose the **Source project** and select chats. If you already chose a project in **Project handoff**, click **Devices** there to open **Local network → Send** with that project selected.
+
+**Include project memories** sends eligible summaries from the entire project, including linked folders and chats outside the selection. Chat transfers include titles, user and assistant text and timestamps. They skip attachment files, separate reasoning fields and tool records. Review the source for sensitive information even with automatic masking.
 
 - For a local transfer, choose a private IPv4 address. The first device to connect with the invitation can download. Only allow access on trusted networks.
 - In a group, select several recipients. Each refreshes the inbox, chooses a local project, previews and confirms. Limits are 100 chats, 20,000 messages and 32 MiB per batch. Leaving the sending page cancels outstanding transfers.
-- Matching histories extend existing copies. Divergent versions stay separate. Project summaries go to review. If the queue fills, review some entries and receive the rest again. Archive-wide search and authorized full-library MCP clients can read merged chats. A recipient using two-way sync or backup only will also upload those chats to its own storage.
+- Matching histories extend existing copies. Divergent versions stay separate. Review project summaries under **Project handoff → Review**. If the queue fills, review some entries and receive the rest again. Archive-wide search and authorized full-library MCP clients can read merged chats. A recipient using two-way sync or backup only will also upload those chats to its own storage.
 
 ## Coverage and recovery
 

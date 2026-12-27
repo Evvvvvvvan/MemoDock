@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"memodock/desktop/backend"
 	"slices"
 	"strings"
 	"testing"
@@ -337,6 +338,9 @@ func TestRelayNavigationAndCancel(t *testing.T) {
 	defer driver.Close()
 	click := func(label string) {
 		t.Helper()
+		if err := driver.Paint(); err != nil {
+			t.Fatal(err)
+		}
 		for _, hit := range driver.Snapshot().Hits {
 			if hit.Label == label && !hit.IsLabel && !hit.Backdrop {
 				rect := hit.Bounds
@@ -361,6 +365,53 @@ func TestRelayNavigationAndCancel(t *testing.T) {
 		t.Fatal("未返回接力主视图")
 	}
 	r.hasDraft, r.draftBase, r.draft = true, r.composed.Value, "手写稿"
+	r.manual, r.board.Snapshots = true, nil
+	click("进度记录")
+	if r.panel != "history" {
+		t.Fatal("首次保存前也应能查看如何记录进度")
+	}
+	click("记忆概览")
+	if r.panel != "overview" {
+		t.Fatal("进度记录应能直接切换到记忆概览")
+	}
+	click("整理交接")
+	if r.panel != "" || r.tab != "含历史" || !r.manual || r.draft != "手写稿" || !slices.Equal(r.selected, []string{"a"}) || len(m.requests) != 0 {
+		t.Fatal("项目内切换不应重载项目、重置筛选或清空交接稿")
+	}
+	for _, count := range []int{2, 3} {
+		click("上下文")
+		if r.panel != "context" || !r.contextBusy || r.contextTab != "自动装载" || r.context.ProjectID != "" {
+			t.Fatal("每次进入上下文都应重新读取当前项目")
+		}
+		raw, err := json.Marshal(backend.ProjectContext{ProjectID: backend.StableID("project", r.project), Messages: count})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.dispatch(packet{ID: m.nextID, Result: raw})
+		if r.context.Messages != count {
+			t.Fatal("上下文未更新")
+		}
+		click("目录管理")
+		click("整理交接")
+		if r.panel != "" || r.context.ProjectID != "" || !r.manual || r.draft != "手写稿" {
+			t.Fatal("离开上下文应清理项目资料并保留正在编辑的手写稿")
+		}
+	}
+	click("待审核 2")
+	if r.panel != "review" || r.read == 0 || !r.included["a"] {
+		t.Fatal("待审核页应刷新候选并选中当前列表中的用户要求")
+	}
+	raw, err := json.Marshal(r.board)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.dispatch(packet{ID: r.read, Result: raw})
+	m.dispatch(packet{ID: m.nextID, Result: json.RawMessage(`{"value":"手写稿"}`)})
+	click("返回")
+	if r.panel != "" || !r.manual || r.draft != "手写稿" || r.composed == nil || r.composed.Value != r.draft {
+		t.Fatal("查看候选后应能继续编辑并预览原交接稿")
+	}
+	r.manual = false
 	click("目录")
 	if r.privacy["paths"] || r.composed == nil || !r.editedDraft() {
 		t.Fatal("未确认时不得改变隐私选项或清除手写稿")

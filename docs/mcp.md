@@ -12,23 +12,23 @@
 
 MCP lets a trusted AI client look up old messages or confirmed project memory without copying a draft. A client with access to the server can also search the **whole archive**. Choosing a project or using a client-specific URL does not isolate access.
 
-1. Open the desktop MCP panel. Choose a client and transport. Use **Stdio** to let the client launch `MemoDock --stdio` without a desktop window. Use **Streamable HTTP** while the desktop app is running.
+1. In MemoDock, open **Settings &amp; data → MCP clients → Clients**. Choose a client and transport. Use **Stdio** to let the client launch `MemoDock --stdio` without a desktop window. Use **Streamable HTTP** while the desktop app is running.
 2. Choose whether to install the [`memodock-recall` skill](../packages/desktop/viva/backend/recall-skill.md). Preview the target paths, confirm the write and reload MCP in the client. MemoDock saves an existing configuration as a sibling `.bak` file before changing it.
-3. Test the connection with `sync_and_stats` and `{"runSync":false}` to read statistics without starting sync. Try a query in the desktop search playground, then inspect the retrieval history for source messages and estimated token use.
+3. Test the connection with `sync_and_stats` and `{"runSync":false}` to read statistics without starting sync. In **Test search**, choose **Recall excerpts** and run a query. Check **Recall log** for the returned excerpts and estimated token use.
 4. To disconnect, select the client in the same panel and remove the MemoDock entry. Reload MCP in the client. You can keep the skill by disabling skill management.
 
-**Strict pairing.** Browsers always need authentication for archive access. With strict pairing on, non-browser HTTP clients also need an `Authorization` header with the Bearer scheme or an `X-MemoDock-Token` header. Use the value from the local data directory’s `auth-token` file in the client's private settings. The six-digit browser pairing code is short-lived and cannot replace this token. Generated snippets omit credentials. Use Stdio if the client cannot store headers securely.
+**Strict pairing.** Browsers always need authentication for archive access. If you enable **Strict pairing** under **Settings &amp; data → Pairing &amp; security**, non-browser HTTP clients also need an `Authorization` header with the Bearer scheme or an `X-MemoDock-Token` header. Use the value from the local data directory’s `auth-token` file in the client's private settings. The six-digit browser pairing code is short-lived and cannot replace this token. Generated snippets omit credentials. Use Stdio if the client cannot store headers securely.
 
 ## 接入步骤
 
 接入MCP后，AI客户端能直接查原来的讨论。比如可以问「用MemoDock召回上周在DeepSeek里讨论的PostgreSQL慢查询优化方案，接着继续改代码」。只接入你信任的客户端。指定项目和客户端地址都不能阻止对方用其他工具检索全库。
 
-1. 在桌面端「MCP接入」选客户端和连接方式。用**Stdio**时，客户端会直接启动`MemoDock --stdio`，无需打开桌面窗口。用**Streamable HTTP**时，请保持桌面端运行。
+1. 打开桌面端「数据与设置 → MCP接入 → 客户端」，选择客户端和连接方式。用**Stdio**时，客户端会直接启动`MemoDock --stdio`，无需打开桌面窗口。用**Streamable HTTP**时，请保持桌面端运行。
 2. 选择是否同时安装[`memodock-recall`技能](../packages/desktop/viva/backend/recall-skill.md)。点「预览并写入…」，核对路径后确认，在客户端重新加载MCP。已有配置在写入前会备份到同目录的`.bak`文件。
-3. 用`{"runSync":false}`调用`sync_and_stats`，只看统计，不触发同步。也可以在「检索试跑」里输入问题，再到「取用记录」核对原文和估算的Token用量。
+3. 用`{"runSync":false}`调用`sync_and_stats`，只看统计，不触发同步。在「检索试跑」选择「原文召回」，输入问题并点「试跑」，再到「取用记录」核对返回的原文和估算的Token用量。
 4. 断开时选中客户端，点「移除配置…」，再让客户端重新加载MCP。想保留技能时，先关掉「同时管理 memodock-recall 技能」。
 
-**严格配对**开启后，除浏览器外，本机的命令行和HTTP MCP客户端访问归档也要提供令牌。请在可信客户端的私有设置里填写采用Bearer方式的`Authorization`请求头，或用`X-MemoDock-Token`。令牌取自本机数据目录的`auth-token`文件。6位配对码只用于浏览器换取令牌。自动生成的配置不含令牌，切勿把令牌写入网址、共享配置或日志。无法安全设置请求头时，选Stdio。
+在「数据与设置 → 配对与安全」开启**严格配对**后，除浏览器外，本机的命令行和HTTP MCP客户端访问归档也要提供令牌。请在可信客户端的私有设置里填写采用Bearer方式的`Authorization`请求头，或用`X-MemoDock-Token`。令牌取自本机数据目录的`auth-token`文件。6位配对码只用于浏览器换取令牌。自动生成的配置不含令牌，切勿把令牌写入网址、共享配置或日志。无法安全设置请求头时，选Stdio。
 
 ## Clients
 
@@ -45,9 +45,9 @@ MCP lets a trusted AI client look up old messages or confirmed project memory wi
 
 ## Manual configuration / 手动配置
 
-Merge only the MemoDock entry. Use the actual address or executable path shown in the desktop app. The examples use the default HTTP port and the standard macOS Applications folder.
+Merge only the MemoDock entry. Use the actual address or executable path shown under **Settings &amp; data → MCP clients → Clients**. The examples use the default HTTP port and the standard macOS Applications folder.
 
-只合并记忆坞的配置项，保留已有的其他配置。以下示例使用默认端口和macOS的应用程序目录，实际地址和程序路径以「MCP接入」页面为准。
+只合并记忆坞的配置项，保留已有的其他配置。以下示例使用默认端口和macOS的应用程序目录，实际地址和程序路径以「数据与设置 → MCP接入 → 客户端」显示的内容为准。
 
 **Antigravity · Streamable HTTP**
 
@@ -123,9 +123,9 @@ Use these arguments with `recall` to search for a slow PostgreSQL query in DeepS
 
 ## Developer CLI / 开发脚本
 
-The optional [Node.js installer](../scripts/install-mcp.mjs) uses the TypeScript build for Stdio. For the packaged Go executable, use the desktop panel. The following commands only build, print or preview.
+The optional [Node.js installer](../scripts/install-mcp.mjs) uses the TypeScript build for Stdio. For the packaged Go executable, open **Settings &amp; data → MCP clients → Clients**. The following commands only build, print or preview.
 
-可选的Node.js脚本默认用TypeScript构建产物启动Stdio。使用桌面端内置的Go服务时，请在「MCP接入」里配置。下面的命令只构建、打印或预览，不写客户端配置。
+可选的Node.js脚本默认用TypeScript构建产物启动Stdio。使用桌面端内置的Go服务时，请在「数据与设置 → MCP接入 → 客户端」里配置。下面的命令只构建、打印或预览，不写客户端配置。
 
 ```sh
 npm ci

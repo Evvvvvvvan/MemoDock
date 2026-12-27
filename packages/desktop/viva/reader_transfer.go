@@ -125,13 +125,9 @@ func (m *model) transferPanel(d *continueDraft) {
 	}
 
 	t := ui.PageTheme()
-	width := ui.PageBounds().Width - m.sidebarWidth()
-	if !m.readerOnly() {
-		width -= m.listSplit.Pos
-	}
 	ui.Key(d.destinationGroup())
 	ui.Scroll().FillWidth().Grow(1).Gap(10).PadX(4).Scrollbars().Children(func() {
-		m.transferTargets(d, width)
+		m.transferTargets(d, m.readerPaneWidth())
 		if !d.webTarget() && d.target != "grok_bot" && d.target != "trae_cn" && (d.target != "codex" || info.Codex) {
 			ui.Row().FillWidth().Height(44).PadX(10).Items(ui.Center).Gap(10).Radius(8).Background(t.Muted).Children(func() {
 				ui.Text(tr("目标项目")).FontSize(12).Muted()

@@ -389,7 +389,7 @@ func (m *model) handle(p packet) {
 				}
 			}
 			if failed > 0 {
-				m.status = fmt.Sprintf(tr("%d 个来源异常，请查看本地同步"), failed)
+				m.status = fmt.Sprintf(tr("%d 个来源异常，请查看「导入与同步 → 本地同步」"), failed)
 			}
 		}
 		m.refreshSoon()

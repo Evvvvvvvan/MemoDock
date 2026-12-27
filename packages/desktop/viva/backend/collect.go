@@ -33,7 +33,127 @@ func customCodexHome() string {
 	return ""
 }
 
-func collectRoots() (map[string][]string, error) {
+func collectRoots() (map[string][]string, error) { return collectRootsFor(nil) }
+
+func appendRoot(roots []string, path string) []string {
+	path = filepath.Clean(path)
+	if path == "." || slices.Contains(roots, path) {
+		return roots
+	}
+	return append(roots, path)
+}
+
+func existingDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+func expandClaudeRoots(roots []string, extra []string) []string {
+	for _, raw := range extra {
+		root := filepath.Clean(raw)
+		if filepath.Base(root) == "projects" && existingDir(root) {
+			roots = appendRoot(roots, root)
+			continue
+		}
+		projects := filepath.Join(root, "projects")
+		if existingDir(projects) {
+			roots = appendRoot(roots, projects)
+			continue
+		}
+		entries, _ := os.ReadDir(root)
+		found := false
+		for _, entry := range entries {
+			if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || slices.Contains([]string{"backups", "backup", "node_modules", "file-history", "session-env"}, entry.Name()) {
+				continue
+			}
+			first := filepath.Join(root, entry.Name())
+			if existingDir(filepath.Join(first, "projects")) {
+				roots = appendRoot(roots, filepath.Join(first, "projects"))
+				found = true
+			}
+			children, _ := os.ReadDir(first)
+			for _, child := range children {
+				if child.IsDir() && !strings.HasPrefix(child.Name(), ".") && !slices.Contains([]string{"backups", "backup", "node_modules", "file-history", "session-env"}, child.Name()) {
+					candidate := filepath.Join(first, child.Name(), "projects")
+					if existingDir(candidate) {
+						roots = appendRoot(roots, candidate)
+						found = true
+					}
+					grandchildren, _ := os.ReadDir(filepath.Join(first, child.Name()))
+					for _, grandchild := range grandchildren {
+						if grandchild.IsDir() && !strings.HasPrefix(grandchild.Name(), ".") && !slices.Contains([]string{"backups", "backup", "node_modules", "file-history", "session-env"}, grandchild.Name()) {
+							candidate := filepath.Join(first, child.Name(), grandchild.Name(), "projects")
+							if existingDir(candidate) {
+								roots = appendRoot(roots, candidate)
+								found = true
+							}
+						}
+					}
+				}
+			}
+		}
+		if !found && existingDir(root) {
+			fallback := false
+			for _, entry := range entries {
+				if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+					continue
+				}
+				matches, _ := filepath.Glob(filepath.Join(root, entry.Name(), "*.jsonl"))
+				for _, match := range matches {
+					if !strings.HasPrefix(filepath.Base(match), "agent-") {
+						fallback = true
+						break
+					}
+				}
+				if fallback {
+					break
+				}
+			}
+			if fallback {
+				roots = appendRoot(roots, root)
+			}
+		}
+	}
+	return roots
+}
+
+func expandAntigravityRoots(roots []string, extra []string) []string {
+	for _, raw := range extra {
+		root := filepath.Clean(raw)
+		if filepath.Base(root) == "brain" && existingDir(root) {
+			roots = appendRoot(roots, root)
+			continue
+		}
+		if existingDir(filepath.Join(root, "brain")) {
+			roots = appendRoot(roots, filepath.Join(root, "brain"))
+		}
+		entries, _ := os.ReadDir(root)
+		for _, entry := range entries {
+			if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || slices.Contains([]string{"backups", "backup", "node_modules"}, entry.Name()) {
+				continue
+			}
+			first := filepath.Join(root, entry.Name())
+			if existingDir(filepath.Join(first, "brain")) {
+				roots = appendRoot(roots, filepath.Join(first, "brain"))
+			}
+			for _, name := range []string{"antigravity", "antigravity-cli", "antigravity-ide"} {
+				candidate := filepath.Join(first, ".gemini", name, "brain")
+				if existingDir(candidate) {
+					roots = appendRoot(roots, candidate)
+				}
+			}
+		}
+		for _, name := range []string{"antigravity", "antigravity-cli", "antigravity-ide"} {
+			candidate := filepath.Join(root, ".gemini", name, "brain")
+			if existingDir(candidate) {
+				roots = appendRoot(roots, candidate)
+			}
+		}
+	}
+	return roots
+}
+
+func collectRootsFor(cfg M) (map[string][]string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
@@ -69,11 +189,34 @@ func collectRoots() (map[string][]string, error) {
 	} else if local := os.Getenv("LOCALAPPDATA"); runtime.GOOS == "windows" && local != "" {
 		trae = append(trae, filepath.Join(local, "Programs", "Trae CN", "Trae CN.exe"))
 	}
+	ag := []string{filepath.Join(home, ".gemini/antigravity/brain"), filepath.Join(home, ".gemini/antigravity-cli/brain"), filepath.Join(home, ".gemini/antigravity-ide/brain")}
+	profileRoot := filepath.Join(home, ".antigravity", "p")
+	if entries, e := os.ReadDir(profileRoot); e == nil {
+		slices.SortFunc(entries, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+		for _, profile := range entries {
+			if !profile.IsDir() || strings.HasPrefix(profile.Name(), ".") {
+				continue
+			}
+			for _, name := range []string{"antigravity", "antigravity-cli", "antigravity-ide"} {
+				candidate := filepath.Join(profileRoot, profile.Name(), ".gemini", name, "brain")
+				if existingDir(candidate) {
+					ag = appendRoot(ag, candidate)
+				}
+			}
+		}
+	}
+	extra := obj(cfg["extraSourceDirs"])
+	ag = expandAntigravityRoots(ag, texts(extra["antigravity"]))
+	claude := []string{filepath.Join(home, ".claude/projects")}
+	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); filepath.IsAbs(dir) && existingDir(dir) {
+		claude = appendRoot(claude, filepath.Join(dir, "projects"))
+	}
+	claude = expandClaudeRoots(claude, texts(extra["claude_code"]))
 	return map[string][]string{
-		"antigravity": {filepath.Join(home, ".gemini/antigravity/brain"), filepath.Join(home, ".gemini/antigravity-cli/brain"), filepath.Join(home, ".gemini/antigravity-ide/brain")},
+		"antigravity": ag,
 		"codex":       {codex, archived},
 
-		"claude_code":      {filepath.Join(home, ".claude/projects")},
+		"claude_code":      claude,
 		"gemini_cli":       {filepath.Join(home, ".gemini/tmp")},
 		"cursor":           {filepath.Join(cursor, "Cursor/User/workspaceStorage")},
 		"opencode":         {filepath.Join(home, ".local/share/opencode/storage")},
@@ -240,7 +383,7 @@ func collectStat(agent, path string) (fs.FileInfo, float64, error) {
 	return st, float64(modified.UnixNano()) / 1e6, nil
 }
 func (s *Store) Detect() ([]M, error) {
-	roots, err := collectRoots()
+	roots, err := collectRootsFor(s.Config())
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +453,19 @@ func (s *Store) Detect() ([]M, error) {
 			}
 			count++
 		}
-		row := M{"agent": id, "name": platformName(id), "rootPath": root, "exists": exists || len(files) > 0, "enabled": config[id] != false, "detectedFiles": len(files), "estimatedSessions": count, "syncedConversations": synced[id]}
+		rootPaths := []string{}
+		for _, dir := range dirs {
+			if existingDir(dir) {
+				rootPaths = append(rootPaths, dir)
+			}
+		}
+		if id == "trae_cn" {
+			rootPaths = []string{dirs[0]}
+		}
+		if len(rootPaths) == 0 {
+			rootPaths = []string{root}
+		}
+		row := M{"agent": id, "name": platformName(id), "rootPath": root, "rootPaths": rootPaths, "exists": exists || len(files) > 0, "enabled": config[id] != false, "detectedFiles": len(files), "estimatedSessions": count, "syncedConversations": synced[id]}
 		if err := s.sourceReport(row); err != nil {
 			return nil, err
 		}
@@ -325,11 +480,129 @@ func (s *Store) Sync(agent string, config M) (M, error) {
 	return s.syncSources(agent, config, false)
 }
 
+type duplicateCandidate struct {
+	path  string
+	info  fs.FileInfo
+	mtime float64
+	input M
+	err   error
+}
+
+func duplicateKey(agent, path string) string {
+	if agent == "claude_code" {
+		return strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	}
+	if agent != "antigravity" {
+		return path
+	}
+	return filepath.Base(agConversationDir(path))
+}
+
+func (s *Store) selectDuplicateWinners(agent string, files []string, scan *sourceScan) (map[string]bool, error) {
+	groups := map[string][]string{}
+	for _, path := range files {
+		groups[duplicateKey(agent, path)] = append(groups[duplicateKey(agent, path)], path)
+	}
+	suppressed := map[string]bool{}
+	for _, group := range groups {
+		if len(group) < 2 {
+			continue
+		}
+		candidates := make([]duplicateCandidate, 0, len(group))
+		for _, path := range group {
+			info, mtime, err := collectStat(agent, path)
+			candidate := duplicateCandidate{path: path, info: info, mtime: mtime, err: err}
+			if err == nil {
+				data, readErr := os.ReadFile(path)
+				if readErr != nil {
+					candidate.err = readErr
+				} else {
+					chat := &collectChat{agent: agent, path: path, id: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))}
+					if agent == "antigravity" {
+						chat.allowedBrain = filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(path))))
+					}
+					candidate.err = chat.parse(data)
+					if len(chat.messages) > 0 {
+						candidate.input = chat.record(info, mtime)
+					}
+				}
+			}
+			candidates = append(candidates, candidate)
+		}
+		exact := map[string][]duplicateCandidate{}
+		for _, candidate := range candidates {
+			if candidate.err == nil && candidate.input != nil {
+				exact[str(candidate.input["externalId"])] = append(exact[str(candidate.input["externalId"])], candidate)
+			}
+		}
+		for _, same := range exact {
+			if len(same) < 2 {
+				continue
+			}
+			best := 0
+			for i := 1; i < len(same); i++ {
+				a, b := same[i], same[best]
+				badA, badB := truth(a.input["parseHadBadLines"]), truth(b.input["parseHadBadLines"])
+				if badA != badB {
+					if !badA {
+						best = i
+					}
+					continue
+				}
+				if len(maps(a.input["messages"])) != len(maps(b.input["messages"])) {
+					if len(maps(a.input["messages"])) > len(maps(b.input["messages"])) {
+						best = i
+					}
+					continue
+				}
+				attachments := func(input M) int {
+					n := 0
+					for _, msg := range maps(input["messages"]) {
+						n += len(maps(msg["attachments"]))
+					}
+					return n
+				}
+				if attachments(a.input) != attachments(b.input) {
+					if attachments(a.input) > attachments(b.input) {
+						best = i
+					}
+					continue
+				}
+				at, bt := str(a.input["updatedAt"]), str(b.input["updatedAt"])
+				if at != bt {
+					if at > bt {
+						best = i
+					}
+					continue
+				}
+				if a.mtime != b.mtime {
+					if a.mtime > b.mtime {
+						best = i
+					}
+					continue
+				}
+				if a.path < b.path {
+					best = i
+				}
+			}
+			for i, candidate := range same {
+				if i == best {
+					continue
+				}
+				suppressed[candidate.path] = true
+				scan.recordDuplicate(candidate.path, []M{candidate.input})
+				_ = s.SetSourceScanMtime(candidate.path, candidate.mtime, "duplicate")
+			}
+		}
+	}
+	return suppressed, nil
+}
+
 func (s *Store) syncSources(agent string, config M, rescan bool) (M, error) {
 	if agent != "" && !IsLocalAgent(agent) {
 		return nil, errors.New("未知的本地来源")
 	}
-	roots, err := collectRoots()
+	roots, err := collectRootsFor(config)
 	if err != nil {
 		return nil, err
 	}
@@ -373,7 +646,18 @@ func (s *Store) syncSources(agent string, config M, rescan bool) (M, error) {
 			groups = codexGroups(files)
 		}
 		consumed := map[string]bool{}
+		suppressed := map[string]bool{}
+		if (id == "claude_code" || id == "antigravity") && len(files) > 1 {
+			suppressed, err = s.selectDuplicateWinners(id, files, scan)
+			if err != nil {
+				return nil, err
+			}
+		}
 		for _, path := range files {
+			if suppressed[path] {
+				skipped++
+				continue
+			}
 			if consumed[path] {
 				continue
 			}
@@ -443,6 +727,9 @@ func (s *Store) collectOne(agent, path string, retry bool, scan *sourceScan) (in
 		}
 	}
 	same := prev != nil && math.Abs(num(prev)-mtime) < 1
+	if cached["status"] == "duplicate" {
+		same = false
+	}
 	// 数据库可以在同一毫秒内连续提交仅归档状态不同的事务，不能丢掉WAL的亚毫秒变化。
 	if databaseAgent(agent) {
 		same = prev != nil && num(prev) == mtime
@@ -485,6 +772,9 @@ func (s *Store) collectOne(agent, path string, retry bool, scan *sourceScan) (in
 		inputs, err = collectDatabase(agent, path, mtime)
 	} else {
 		input := &collectChat{path: path, id: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), agent: agent}
+		if agent == "antigravity" {
+			input.allowedBrain = filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(path))))
+		}
 		if agent == "codex" {
 			file, e := os.Open(path)
 			if e != nil {
@@ -598,6 +888,9 @@ func (s *Store) collectOne(agent, path string, retry bool, scan *sourceScan) (in
 			}
 			if scan != nil && scan.rescan {
 				input["preserveSourceTitle"] = true
+			}
+			if cached["status"] == "duplicate" {
+				input["forceReplace"] = true
 			}
 			if databaseAgent(agent) || verifyCached || scan != nil && scan.rescan {
 				sameHistory, checkErr := s.sameSourceHistory(input)

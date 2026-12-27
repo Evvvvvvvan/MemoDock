@@ -175,6 +175,29 @@ func (s *service) events(ctx context.Context, w http.ResponseWriter) {
 	}
 }
 func validateConfig(body M, patch bool) error {
+	return validateConfigForStore(body, patch, "")
+}
+
+func sourceDirValues(v any) ([]string, bool) {
+	switch x := v.(type) {
+	case []string:
+		return x, true
+	case []any:
+		out := make([]string, len(x))
+		for i, item := range x {
+			value, ok := item.(string)
+			if !ok {
+				return nil, false
+			}
+			out[i] = value
+		}
+		return out, true
+	default:
+		return nil, false
+	}
+}
+
+func validateConfigForStore(body M, patch bool, dataDir string) error {
 	for k, v := range body {
 		switch k {
 		case "port", "syncIntervalSec":
@@ -206,6 +229,44 @@ func validateConfig(body M, patch bool) error {
 					return bad("enabledAgents." + a + "必须为布尔值")
 				}
 			}
+		case "extraSourceDirs":
+			if obj(v) == nil {
+				return bad("extraSourceDirs必须为对象")
+			}
+			for agent, raw := range obj(v) {
+				if patch && !supportsExtraSourceDirs(agent) {
+					return bad("非法的额外来源Agent配置键：" + agent)
+				}
+				dirs, ok := sourceDirValues(raw)
+				if !ok || len(dirs) > 20 {
+					return bad("extraSourceDirs." + agent + "必须为不超过20项的数组")
+				}
+				home, err := os.UserHomeDir()
+				if err != nil {
+					return bad("无法确定用户目录")
+				}
+				for _, dir := range dirs {
+					if dir == "" || strings.IndexByte(dir, 0) >= 0 || !filepath.IsAbs(dir) {
+						return bad("extraSourceDirs." + agent + "包含无效绝对路径")
+					}
+					clean := filepath.Clean(dir)
+					if filepath.Dir(clean) == clean || clean == filepath.Clean(home) {
+						return bad("extraSourceDirs." + agent + "不得指向根目录或用户目录")
+					}
+					if dataDir != "" {
+						base := filepath.Clean(dataDir)
+						relToData, relErr := filepath.Rel(base, clean)
+						relFromData, parentErr := filepath.Rel(clean, base)
+						if (relErr == nil && (relToData == "." || filepath.IsLocal(relToData) && !strings.HasPrefix(relToData, ".."+string(filepath.Separator)))) || (parentErr == nil && filepath.IsLocal(relFromData) && !strings.HasPrefix(relFromData, ".."+string(filepath.Separator))) {
+							return bad("extraSourceDirs不得与MemoDock数据目录互相包含")
+						}
+					}
+					slash := filepath.ToSlash(clean)
+					if strings.Contains(slash, "/Contents/Resources") || strings.Contains(slash, ".app/") || strings.HasSuffix(slash, ".app") {
+						return bad("extraSourceDirs不得指向应用包")
+					}
+				}
+			}
 		default:
 			if patch {
 				return bad("不允许的配置字段：" + k)
@@ -215,7 +276,7 @@ func validateConfig(body M, patch bool) error {
 	return nil
 }
 func (s *service) configure(body M) (M, error) {
-	if err := validateConfig(body, true); err != nil {
+	if err := validateConfigForStore(body, true, s.Dir); err != nil {
 		return nil, err
 	}
 	cfg, err := s.SaveConfig(body)

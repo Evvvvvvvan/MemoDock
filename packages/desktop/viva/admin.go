@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ type adminConfig struct {
 	AutoSyncAgents, RequirePairingToken bool
 	SyncIntervalSec, Port               int
 	EnabledAgents                       map[string]bool
+	ExtraSourceDirs                     map[string][]string
 	Theme                               string
 }
 
@@ -327,6 +329,7 @@ func (m *model) adminCopy(text string) {
 
 type adminAgent struct {
 	Agent, Name, RootPath                                 string
+	RootPaths                                             []string
 	Exists, Enabled                                       bool
 	DetectedFiles, EstimatedSessions, SyncedConversations int
 	RecognizedSessions, MatchedSessions                   int
@@ -796,6 +799,44 @@ func (m *model) sourceRow(source *adminAgent, busy bool) {
 						m.adminCopy(source.RootPath)
 					}
 				})
+				for _, path := range source.RootPaths {
+					if path == source.RootPath {
+						continue
+					}
+					path := path
+					ui.Key("root:" + path)
+					adminLine(func() {
+						ui.Text(path).Width(0).Grow(1).FontSize(12).Muted().Ellipsis().EllipsisTooltip(true)
+						if ui.Button(tr("复制路径")).Small().Height(28).Ghost().Clicked() {
+							m.adminCopy(path)
+						}
+					})
+				}
+				if id == "claude_code" || id == "antigravity" {
+					adminGroup(tr("额外来源目录"), func() {
+						for _, path := range m.adminState.config.ExtraSourceDirs[id] {
+							path := path
+							ui.Key(path)
+							adminLine(func() {
+								ui.Text(path).Width(0).Grow(1).FontSize(12).Ellipsis().EllipsisTooltip(true)
+								if ui.Button(tr("移除")).Small().Ghost().Disabled(busy).Clicked() {
+									next := slices.Clone(m.adminState.config.ExtraSourceDirs[id])
+									next = slices.DeleteFunc(next, func(item string) bool { return item == path })
+									if next == nil {
+										next = []string{}
+									}
+									m.adminPatch("extraSourceDirs", map[string][]string{id: next}, tr("额外来源目录已更新"))
+								}
+							})
+						}
+						if ui.Button(tr("添加目录…")).Small().Outline().Disabled(busy).Clicked() {
+							m.pickFolder("选择额外来源目录", func(path string) {
+								next := append(slices.Clone(m.adminState.config.ExtraSourceDirs[id]), filepath.Clean(path))
+								m.adminPatch("extraSourceDirs", map[string][]string{id: next}, tr("额外来源目录已更新"))
+							})
+						}
+					})
+				}
 				if ui.PageBounds().Width-m.sidebarWidth() < 860 {
 					adminLine(func() {
 						ui.Text(tr("本轮未变化")).FontSize(12).Muted()

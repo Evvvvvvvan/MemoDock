@@ -145,6 +145,7 @@ func collectMessage(id, role, body, thought, ts string) M {
 type collectChat struct {
 	folders                                         []string
 	agent, path, id, model, cwd, title, first, last string
+	allowedBrain                                    string
 	archive                                         string
 	messages                                        []M
 	bad                                             bool
@@ -371,7 +372,7 @@ func (c *collectChat) antigravity(data []byte) error {
 			text := strings.TrimSpace(collectHidden.ReplaceAllString(collectMeta.ReplaceAllString(raw, ""), ""))
 			var media collectMedia
 			for _, item := range maps(row["media"]) {
-				text = media.antigravityUpload(mediaLog, text, item)
+				text = media.antigravityUpload(mediaLog, text, item, c.allowedBrain)
 			}
 			if text == "" && len(media.files) > 0 {
 				text = media.placeholder()

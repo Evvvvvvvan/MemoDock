@@ -127,6 +127,19 @@ func (scan *sourceScan) record(path string, inputs []M) {
 	scan.next[path] = entries
 }
 
+func (scan *sourceScan) recordDuplicate(path string, inputs []M) {
+	entries := sourceEntries{}
+	for _, input := range inputs {
+		id := StableID(scan.agent, strings.TrimSpace(str(input["externalId"])))
+		entries[id] = sourceEntry{state: pickText(str(input["sourceArchive"]), "unknown"), reason: "duplicate"}
+	}
+	if len(entries) == 0 {
+		scan.skip(path, "duplicate")
+		return
+	}
+	scan.next[path] = entries
+}
+
 func (scan *sourceScan) needsRead(path string) bool {
 	return scan != nil && (scan.rescan || scan.next[path] == nil || scan.next[path][""].reason == "unreadable")
 }
@@ -244,9 +257,9 @@ func (scan *sourceScan) save(s *Store, item M, gaps int) error {
 func (s *Store) sourceReport(item M) error {
 	row, err := s.One(`SELECT h.checked_at AS scanCheckedAt, h.failed_files AS parseFailed, h.suspected_gaps AS partial,
   COUNT(i.agent) AS entries,
-  COUNT(DISTINCT CASE WHEN i.reason='' THEN i.conversation_id END) AS recognizedSessions,
-  COUNT(DISTINCT CASE WHEN i.reason='' THEN c.id END) AS matchedSessions,
-  COUNT(CASE WHEN i.reason='' THEN 1 END) - COUNT(DISTINCT CASE WHEN i.reason='' THEN i.conversation_id END) AS duplicates,
+	  COUNT(DISTINCT CASE WHEN i.reason IN ('','duplicate') THEN i.conversation_id END) AS recognizedSessions,
+	  COUNT(DISTINCT CASE WHEN i.reason IN ('','duplicate') THEN c.id END) AS matchedSessions,
+	  COUNT(CASE WHEN i.reason IN ('','duplicate') THEN 1 END) - COUNT(DISTINCT CASE WHEN i.reason IN ('','duplicate') THEN i.conversation_id END) AS duplicates,
   COUNT(CASE WHEN i.reason='empty' THEN 1 END) AS emptyRecords,
   COUNT(CASE WHEN i.reason='subagent' THEN 1 END) AS subagents,
   COUNT(CASE WHEN i.reason='volume' THEN 1 END) AS joinedFiles,

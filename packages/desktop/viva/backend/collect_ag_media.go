@@ -18,6 +18,21 @@ import (
 
 var collectMimeFormat = regexp.MustCompile(`^[a-z0-9.+_-]{1,32}/[a-z0-9.+_-]{1,100}$`)
 
+func defaultAntigravityBrain(home, brain string) bool {
+	for _, name := range []string{"antigravity", "antigravity-cli", "antigravity-ide"} {
+		if filepath.Clean(brain) == filepath.Join(home, ".gemini", name, "brain") {
+			return true
+		}
+	}
+	profile := filepath.Join(home, ".antigravity", "p")
+	rel, err := filepath.Rel(profile, brain)
+	if err != nil || !filepath.IsLocal(rel) {
+		return false
+	}
+	parts := strings.Split(rel, string(filepath.Separator))
+	return len(parts) == 4 && parts[0] != "" && !strings.HasPrefix(parts[0], ".") && parts[1] == ".gemini" && (parts[2] == "antigravity" || parts[2] == "antigravity-cli" || parts[2] == "antigravity-ide") && parts[3] == "brain"
+}
+
 func collectDeclaredMime(mime string) string {
 	mime = strings.ToLower(strings.TrimSpace(mime))
 	if mime == "image/jpg" {
@@ -150,7 +165,7 @@ func collectDocumentType(name string, data []byte) string {
 }
 
 // 反重力可能将用户上传的 PNG 转存为 JPEG，实际图片类型以文件头为准。
-func (m *collectMedia) antigravityUpload(log, text string, item M) string {
+func (m *collectMedia) antigravityUpload(log, text string, item M, allowedRoots ...string) string {
 	raw := str(item["uri"])
 	if raw == "" {
 		return text
@@ -181,7 +196,19 @@ func (m *collectMedia) antigravityUpload(log, text string, item M) string {
 	}
 	session := filepath.Dir(filepath.Dir(filepath.Dir(log)))
 	home, err := os.UserHomeDir()
-	if !local || err != nil || filepath.Dir(session) != filepath.Join(home, ".gemini/antigravity/brain") ||
+	brain := filepath.Dir(session)
+	allowed := ""
+	if len(allowedRoots) > 0 {
+		allowed = allowedRoots[0]
+	}
+	if allowed == "" {
+		if !defaultAntigravityBrain(home, brain) {
+			allowed = ""
+		} else {
+			allowed = brain
+		}
+	}
+	if !local || err != nil || brain != filepath.Clean(allowed) ||
 		filepath.Dir(log) != filepath.Join(session, ".system_generated/logs") ||
 		path != filepath.Join(session, ".user_uploaded", name) {
 		m.reference(name, collectDeclaredMime(str(item["mime_type"])))
@@ -192,10 +219,10 @@ func (m *collectMedia) antigravityUpload(log, text string, item M) string {
 	limit := min(collectFileLimit, collectMessageLimit-m.size)
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif":
-		data = readAgentMedia(home, log, path, limit)
+		data = readAgentMedia(allowed, log, path, limit)
 		mime = collectImageType(data)
 	case ".pdf", ".mp4", ".md", ".txt", ".zip", ".xlsx", ".docx", ".pptx":
-		data = readAgentMedia(home, log, path, limit)
+		data = readAgentMedia(allowed, log, path, limit)
 		mime = collectDocumentType(name, data)
 	}
 	if len(data) > 0 && mime != "" {

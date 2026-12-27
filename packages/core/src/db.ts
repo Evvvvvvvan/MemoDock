@@ -1103,7 +1103,7 @@ export class MemoDockStore {
       }
 
       let finalMessages: InternalMessageInput[] = rawCleanMessages;
-      let prepended = 0;
+      let web: ReturnType<typeof mergeWebDomMessages> | undefined;
       // Non-destructive guard for local agent collectors: if a file has corrupt/partial lines or drops message count sharply, preserve existing complete messages!
       if (input.sourceKind === 'agent_collector' && !input.forceReplace && existingDetail?.messages.length) {
         const previous = existingDetail.messages;
@@ -1158,9 +1158,8 @@ export class MemoDockStore {
         existingDetail.messages.length > 0
       ) {
         if (!rawCleanMessages.length) return { id: existingDetail.id, created: false };
-        const merged = mergeWebDomMessages(existingDetail.messages.map(toPreserved), rawCleanMessages);
-        finalMessages = merged.messages;
-        prepended = merged.prepended;
+        web = mergeWebDomMessages(existingDetail.messages.map(toPreserved), rawCleanMessages);
+        finalMessages = web.messages;
       }
 
       const createdAt =
@@ -1203,6 +1202,7 @@ export class MemoDockStore {
       const prior = existing && (input.sourceKind === 'import' || input.sourceKind === 'web_dom')
         ? existingDetail?.messages : undefined;
       const reserved = new Set(prior?.map((m) => m.id));
+      const prepended = web?.prepended ?? 0;
       const shifted = new Map<number, MessageRecord>();
       const preparedMessages = finalMessages.map((m, idx) => {
         // 备份和网页局部同步会用序号填补空编号，同一条原文需要保留本库中项目标记引用的编号。
@@ -1210,14 +1210,15 @@ export class MemoDockStore {
         const saved = prior?.[oldSeq];
         const external = prepended && idx >= rawCleanMessages.length && m.externalId === String(oldSeq) ? '' : m.externalId;
         const messageExternalId = external || String(idx);
-        const sameSource = saved?.externalId === (external || String(oldSeq))
-          || (input.sourceKind === 'web_dom' && !input.forceReplace && saved?.externalId === String(oldSeq));
+        // 被替换片段即使序号和文字碰巧相同，也不能重新激活旧的项目决定。
+        const replaced = web && idx >= web.replacedFrom && idx < web.replacedTo;
+        const sameSource = web ? !replaced : saved?.externalId === (external || String(oldSeq));
         const unchanged = saved && sameSource && saved.seq === oldSeq && saved.role === m.role
           && saved.content === (m.content || '') && saved.thinking === (m.thinking || '');
         if (unchanged && prepended) shifted.set(idx, saved);
         let msgId = unchanged ? saved.id : crypto
           .createHash('sha256')
-          .update(`${id}:${idx}:${external || ''}`)
+          .update(`${id}:${idx}:${external || ''}` + (replaced && saved ? `:${saved.id}` : ''))
           .digest('hex')
           .slice(0, 24);
         // 没有网页编号时，补入的早期消息和已移位的原话可能使用相同的序号。

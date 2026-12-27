@@ -444,6 +444,38 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
     }
   });
 
+  it('旧版顺序编号仅在原文和附件唯一对应时沿用，不能覆盖另一份同名记录', () => {
+    const db = new MemoDockStore(path.join(tmpRoot, 'legacy-identity'));
+    try {
+      const row = (data, text = '同一句话') => ({
+        title: '网页标题', messages: [{ role: 'user', content: text, attachments: [
+          { filename: 'note.txt', dataUrl: 'data:text/plain;base64,' + data },
+        ] }],
+      });
+      const old = (key, item) => db.upsertConversation({ ...item, platform: 'custom', externalId: key }).id;
+      const load = (...conversations) => importBufferIntoStore(db, Buffer.from(JSON.stringify({ conversations })), 'backup.json');
+      const original = row('YWJj');
+      const id = old('backup-7', original);
+      db.updateConversation(id, { title: '手动名', starred: true });
+      const prior = db.getConversation(id);
+      const different = row('ZGVm');
+      const imported = load(different, original);
+      assert.deepEqual([imported.imported, imported.updated], [1, 1]);
+      assert.equal(load(original, different).updated, 2);
+      assert.deepEqual(db.getConversation(id), prior);
+      assert.equal(load({ ...original, externalId: 'provided' }).imported, 1);
+      assert.equal(load({ ...original, createdAt: '2020-01-01T00:00:00Z' }).imported, 1);
+      const uncertain = row('YWJj', '无法唯一定位');
+      old('backup-3', uncertain);
+      old('backup-5', uncertain);
+      assert.equal(load(uncertain).imported, 1);
+      assert.equal(load(uncertain).updated, 1);
+      assert.equal(db.search({ q: '无法唯一定位' }).total, 3);
+    } finally {
+      db.close();
+    }
+  });
+
   it('重复导入时缺件或空白记录不能覆盖原对话，同包的完整记录照常导入', () => {
     const store = new MemoDockStore(path.join(tmpRoot, 'reimport-preserve'));
     try {

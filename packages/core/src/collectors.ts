@@ -2735,8 +2735,8 @@ function findFilesByAgent(roots: ResolvedCollectorRoots): Record<LocalAgentId, (
   };
 }
 
-function getEffectiveFileMtime(agent: LocalAgentId, filePath: string): number {
-  let mtimeMs = fs.statSync(filePath).mtimeMs;
+function getEffectiveFileMtime(agent: LocalAgentId, filePath: string, info = fs.statSync(filePath)): number {
+  let mtimeMs = info.mtimeMs;
   if (agent === 'hermes' || agent === 'zcode' || agent === 'cursor') {
     const wal = fs.statSync(fs.realpathSync(filePath) + '-wal', { throwIfNoEntry: false });
     if (wal?.isFile()) mtimeMs = Math.max(mtimeMs, wal.mtimeMs);
@@ -2825,7 +2825,7 @@ export function detectLocalAgents(
           const stat = fs.statSync(dbFile);
           if (stat.size <= 0) continue;
           const cached = store?.getSourceScanRecord(dbFile);
-          const modified = getEffectiveFileMtime(agent, dbFile);
+          const modified = getEffectiveFileMtime(agent, dbFile, stat);
           if (cached && Math.abs(cached.mtimeMs - modified) < 1) {
             continue;
           }
@@ -3021,14 +3021,16 @@ function processOneAgentFile(
       syncCodexGroup(source, store, item, scan);
       return false;
     }
-    const mtimeMs = getEffectiveFileMtime(agent, file);
+    const info = fs.statSync(file);
+    const mtimeMs = getEffectiveFileMtime(agent, file, info);
     const cached = store.getSourceScanRecord(file);
     const prevMtime = cached?.mtimeMs ?? store.getSourceMtime(file);
     const database = agent === 'zcode' || agent === 'hermes' || agent === 'cursor';
     const sameTime = prevMtime !== null && (database ? prevMtime === mtimeMs : Math.abs(prevMtime - mtimeMs) < 1);
     const verifyCached = sameTime && scan.needsRead(file) && !scan.rescan &&
       (cached?.status === 'synced' || cached?.status === 'synced-media-v1');
-    const unchanged = !scan.needsRead(file) && sameTime;
+    // 另一个硬链接名下的WAL提交不会改变当前路径的修改时间。
+    const unchanged = !scan.needsRead(file) && sameTime && !(database && info.nlink > 1);
     const partial = cached?.status === 'partial';
     const recheck = unchanged && cached?.status === 'recheck';
     const retryZCode = agent === 'zcode' && cached?.status === 'empty';

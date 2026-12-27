@@ -50,6 +50,7 @@ var englishText = map[string]string{
 	"记录不完整 %d": "Incomplete records %d",
 	"可识别但本机未收录 %d": "Identified but not saved %d",
 	"不能确认来源归档状态的对话列入「状态未知」。": "Chats without a reliable archive flag appear under Unknown.",
+	"数据库有多个硬链接，无法确认最新记录。请改用客户端写入的原路径或独立副本。": "This database has multiple hard links. To read the latest changes, use the path the client writes to or a separate copy.",
 	"有记录未能完整读取，请核对来源文件或稍后重新扫描。": "Some records could not be read in full. Check the source files or rescan later.",
 	"大型ChatGPT导出请直接选原始ZIP，编号分片会一起导入。ZIP内对话JSON解压后合计最多4 GiB，单条对话、单个附件或单独选择的JSON最多200 MiB，超限请拆分。": "For large ChatGPT exports, choose the original ZIP to import all numbered parts. Limits are 4 GiB of uncompressed chat JSON per ZIP and 200 MiB per chat, attachment or standalone JSON. Split larger files first.",
 	"单独的JSON超过200 MiB，请改选原始ZIP或拆分文件。": "This JSON exceeds 200 MiB. Choose the original ZIP or split the file.",

@@ -155,6 +155,70 @@ func testSourceSidecars(t *testing.T) {
 	}
 }
 
+func TestSourceHardLinkWAL(t *testing.T) {
+	home := t.TempDir()
+	setFixtureHome(t, home)
+	s := newStoreFixture(t)
+	link := hermesDatabase(home)
+	path := filepath.Join(filepath.Dir(link), "records.db")
+	writer := hermesFixture(t, path)
+	fixtureSymlink(t, path, link)
+	if err := writer.Exec(`PRAGMA wal_autocheckpoint=0;
+		INSERT INTO sessions(id,source,title,started_at) VALUES('a','cli','title',1);
+		INSERT INTO messages(session_id,role,content,timestamp) VALUES('a','user','初稿',1);
+		PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+		t.Fatal(err)
+	}
+	check := func(rescan, warn bool, want string) string {
+		t.Helper()
+		result, err := s.syncSources("hermes", s.Config(), rescan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var problems []string
+		for _, item := range maps(result["results"]) {
+			if item["agent"] == "hermes" {
+				problems = texts(item["errors"])
+			}
+		}
+		if warn != strings.Contains(strings.Join(problems, " "), "硬链接") || !warn && len(problems) > 0 {
+			t.Fatal("硬链接诊断错误", result)
+		}
+		page, err := s.Search(M{"platform": "hermes"})
+		if err != nil || integer(page["total"]) != 1 {
+			t.Fatal(page, err)
+		}
+		id := str(maps(page["items"])[0]["id"])
+		row, err := s.Conversation(id)
+		if err != nil || maps(row["messages"])[0]["content"] != want {
+			t.Fatal("错误替换了归档", err)
+		}
+		return id
+	}
+	id := check(false, false, "初稿")
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(path, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Exec("BEGIN; UPDATE sessions SET archived=1; UPDATE messages SET content='定稿'; COMMIT"); err != nil {
+		t.Fatal(err)
+	}
+	for _, rescan := range []bool{false, true} {
+		if check(rescan, true, "初稿") != id {
+			t.Fatal("错误创建了新记录")
+		}
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	fixtureSymlink(t, path, link)
+	if check(false, false, "定稿") != id {
+		t.Fatal("修复路径后应恢复原记录")
+	}
+}
+
 func testLinkedSourceWAL(t *testing.T) {
 	home := t.TempDir()
 	setFixtureHome(t, home)

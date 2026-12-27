@@ -15,6 +15,7 @@ const SETTINGS_KEY = 'memodock_settings';
 const AUTH_TOKEN_KEY = 'memodock_auth_token';
 const PENDING_QUEUE_KEY = 'memodock_pending_queue';
 const SNAPSHOTS_KEY = 'memodock_local_snapshots';
+const GEMINI_TITLES_KEY = 'memodock_gemini_titles';
 
 const MAX_LOCAL_SNAPSHOTS = 150;
 const MAX_PENDING_ITEMS = 80;
@@ -202,6 +203,26 @@ export async function updatePendingSyncStar(key: string, starred: boolean, remot
   await savePendingQueue(queue);
 }
 
+// 标题回执不依赖离线正文是否放得下。存储暂时拒写时，当前后台仍能核对刚送达的标题。
+let deliveredTitles: Map<string, string> | undefined;
+
+async function geminiTitles(): Promise<Map<string, string>> {
+  if (deliveredTitles) return deliveredTitles;
+  const data = await chrome.storage.local.get(GEMINI_TITLES_KEY);
+  return deliveredTitles ??= new Map(Object.entries(data[GEMINI_TITLES_KEY] || {}));
+}
+
+export async function lastGeminiTitle(keys: string[]): Promise<string | undefined> {
+  const titles = await geminiTitles();
+  for (const key of keys) {
+    if (titles.has(key)) return titles.get(key);
+  }
+  // 兼容只有搜索快照的旧扩展。
+  const snapshots = await getLocalSnapshots();
+  const saved = keys.map(key => snapshots[key]).find(Boolean);
+  return saved?.pendingSync ? saved.previousWebTitle : saved?.remoteId ? saved.title : undefined;
+}
+
 export async function getLocalSnapshots(): Promise<Record<string, LocalSnapshotRecord>> {
   const data = await chrome.storage.local.get(SNAPSHOTS_KEY);
   return (data[SNAPSHOTS_KEY] || {}) as Record<string, LocalSnapshotRecord>;
@@ -284,14 +305,34 @@ export async function upsertLocalSnapshot(
 
   snapshots[key] = record;
 
+  const receipt: Record<string, Record<string, string>> = {};
+  if (!meta.pendingSync && payload.platform === 'gemini' && payload.title?.trim()) {
+    const titles = await geminiTitles();
+    if (payload.previousExternalId) titles.delete(makeConversationKey('gemini', payload.previousExternalId));
+    titles.delete(key);
+    titles.set(key, payload.title.trim());
+    if (titles.size > MAX_LOCAL_SNAPSHOTS) titles.delete(titles.keys().next().value!);
+    receipt[GEMINI_TITLES_KEY] = Object.fromEntries(titles);
+  }
+
   // Keep only the most recent MAX_LOCAL_SNAPSHOTS entries
   const entries = Object.entries(snapshots);
-  if (entries.length > MAX_LOCAL_SNAPSHOTS) {
-    entries.sort((a, b) => (b[1].updatedAt || '').localeCompare(a[1].updatedAt || ''));
-    const trimmed = Object.fromEntries(entries.slice(0, MAX_LOCAL_SNAPSHOTS));
-    await chrome.storage.local.set({ [SNAPSHOTS_KEY]: trimmed });
-  } else {
-    await chrome.storage.local.set({ [SNAPSHOTS_KEY]: snapshots });
+  const removable = entries.filter(([id, snap]) => id !== key && !snap.pendingSync)
+    .sort(([, a], [, b]) => a.syncedAt.localeCompare(b.syncedAt));
+  let trim = entries.length - MAX_LOCAL_SNAPSHOTS;
+  for (;;) {
+    // 只淘汰已经送达的旧缓存。整批写入失败时，浏览器仍持有原快照和待发队列。
+    for (const [id] of removable.splice(0, Math.max(trim, 0))) delete snapshots[id];
+    try {
+      await chrome.storage.local.set({ [SNAPSHOTS_KEY]: snapshots, ...receipt });
+      break;
+    } catch (error) {
+      if (!/quota/i.test(String(error)) || !removable.length) {
+        if (receipt[GEMINI_TITLES_KEY]) await chrome.storage.local.set(receipt);
+        throw error;
+      }
+      trim = Math.max(1, trim * 2);
+    }
   }
 
   return record;

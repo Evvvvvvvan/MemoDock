@@ -29,6 +29,7 @@ import {
   getLocalSnapshots,
   getPendingQueue,
   getSettings,
+  lastGeminiTitle,
   makeConversationKey,
   removePendingSync,
   searchLocalSnapshots,
@@ -785,10 +786,7 @@ async function syncConversation(rawPayload: UpsertConversationInput, keys: strin
 
   if (payload.platform === 'gemini' && payload.sourceKind === 'web_dom') {
     // 只用同一会话成功送达桌面端的快照核对，待重试的网页标题不能当作已保存的旧名。
-    const snapshots = await getLocalSnapshots();
-    const saved = snapshots[makeConversationKey('gemini', payload.externalId)] ??
-      (payload.previousExternalId ? snapshots[makeConversationKey('gemini', payload.previousExternalId)] : undefined);
-    payload.previousWebTitle = saved?.pendingSync ? saved.previousWebTitle : saved?.remoteId ? saved.title : undefined;
+    payload.previousWebTitle = await lastGeminiTitle(keys) ?? queued?.previousWebTitle;
   }
 
   const settings = await getSettings();
@@ -805,7 +803,7 @@ async function syncConversation(rawPayload: UpsertConversationInput, keys: strin
   }
 
   if (posted.ok) {
-    const remaining = await saveSynced(payload, posted.id);
+    const { remaining, warning } = await saveSynced(payload, posted.id);
     await updateBadgeForPendingCount(remaining);
 
     // Desktop is confirmed online -> quietly flush any previously cached conversations
@@ -818,6 +816,7 @@ async function syncConversation(rawPayload: UpsertConversationInput, keys: strin
       status: 'synced',
       remoteId: posted.id,
       pendingCount: remaining,
+      error: warning,
       desktopOnline: true,
       port: targetPort,
       syncedAt: new Date().toISOString(),
@@ -854,7 +853,7 @@ async function syncConversation(rawPayload: UpsertConversationInput, keys: strin
   };
 }
 
-function saveSynced(payload: UpsertConversationInput, remoteId: string): Promise<number> {
+function saveSynced(payload: UpsertConversationInput, remoteId: string): Promise<{ remaining: number; warning?: string }> {
   return inSyncOrder(['cache'], async () => {
     // Clean up any superseded fallback pending key immediately
     if (payload.previousExternalId && payload.previousExternalId !== payload.externalId) {
@@ -863,8 +862,13 @@ function saveSynced(payload: UpsertConversationInput, remoteId: string): Promise
     }
     // 桌面端已确认写入，先释放待送达的原件，避免写搜索快照时空间不足而重复补送。
     const remaining = await removePendingSync(makeConversationKey(payload.platform, payload.externalId));
-    await upsertLocalSnapshot(payload, { pendingSync: false, remoteId });
-    return remaining;
+    try {
+      await upsertLocalSnapshot(payload, { pendingSync: false, remoteId });
+      return { remaining };
+    } catch {
+      // 搜索缓存失败不能让已送达的正文重新进入补送流程。
+      return { remaining, warning: ui('syncedWithoutCache') };
+    }
   });
 }
 

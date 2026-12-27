@@ -75,9 +75,10 @@ describe('Browser Extension Manifest, Build Artifacts & DOM-to-Markdown Suite', 
       }
       return fetch(url, { ...options, headers: { ...options.headers, Origin: 'chrome-extension://test' } });
     };
-    vm.runInNewContext(fs.readFileSync(path.join(EXT_DIST, 'background.js'), 'utf8'), {
+    const startBackground = () => vm.runInNewContext(fs.readFileSync(path.join(EXT_DIST, 'background.js'), 'utf8'), {
       chrome, fetch: request, setTimeout, clearTimeout, AbortController, URL, URLSearchParams,
     });
+    startBackground();
     const sender = { id: 'test', url: chrome.runtime.getURL('panel.html') };
     const send = (input) => new Promise((resolve) => listener(input, sender, resolve));
     const sync = (externalId, content = '初稿') => send({
@@ -250,6 +251,30 @@ describe('Browser Extension Manifest, Build Artifacts & DOM-to-Markdown Suite', 
     chrome.storage.local.set = persist;
     const restored = store.getAllConversations().find((c) => c.externalId === 'storage');
     assert.equal(fs.readFileSync(restored.messages[2].attachments[0].localPath, 'utf8'), 'abc');
+
+    // 桌面提交后的搜索快照可能超出浏览器容量。重启后台后仍要用已送达的标题核对。
+    const gemini = (title, messages = turns.slice(2)) => send({
+      type: 'SYNC_CONVERSATION', payload: { platform: 'gemini', externalId: 'quota', title, messages },
+    });
+    const firstTitle = await gemini('A', turns.slice(0, 4));
+    assert.equal(firstTitle.status, 'synced');
+    chrome.storage.local.set = async values => {
+      if (values.memodock_local_snapshots) throw new Error('Resource::kQuotaBytes quota exceeded');
+      await persist(values);
+    };
+    const accepted = await gemini('B');
+    assert.equal(accepted.ok, true);
+    assert.equal(accepted.status, 'synced');
+    assert.equal(accepted.error, 'syncedWithoutCache');
+    assert.equal(store.getConversation(firstTitle.remoteId).title, 'B');
+    assert.equal(state.memodock_pending_queue['gemini:quota'], undefined);
+    chrome.storage.local.set = persist;
+    startBackground();
+    assert.equal((await gemini('C')).status, 'synced');
+    assert.equal(store.getConversation(firstTitle.remoteId).title, 'C');
+    store.updateConversation(firstTitle.remoteId, { title: '手动名' });
+    await gemini('D');
+    assert.equal(store.getConversation(firstTitle.remoteId).title, '手动名');
 
     delete state.memodock_auth_token;
     for (let i = 0; i < 80; i++) await sync('offline-' + i);

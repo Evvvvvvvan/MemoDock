@@ -234,6 +234,7 @@
   "syncTryAgain": {"message": "同步失败，请稍后重试"},
   "synced": {"message": "已同步"},
   "syncedCount": {"message": "已同步至MemoDock（共$COUNT$条消息）", "placeholders": {"count": {"content": "$1"}}},
+  "syncedWithoutCache": {"message": "已同步到桌面，离线搜索缓存未更新"},
   "syncedDesktop": {"message": "已同步至MemoDock"},
   "syncedInfo": {"message": "已同步至MemoDock · $MESSAGES$$TIME$", "placeholders": {"messages": {"content": "$1"}, "time": {"content": "$2"}}},
   "syncing": {"message": "同步中..."},

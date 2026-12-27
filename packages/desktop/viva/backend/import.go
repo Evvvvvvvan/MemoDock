@@ -453,6 +453,134 @@ func importDetect(c M, detected string) string {
 	return detected
 }
 
+// 旧导出缺少来源编号时，序号只用于缩小候选，不能单独证明是同一条记录。
+func legacyImportPrefix(format string, row, input M) string {
+	switch format {
+	case "memodock":
+		if collectID(row["externalId"], row["id"]) == "" {
+			return "backup"
+		}
+	case "generic":
+		if collectID(row["id"], row["chat_session_id"]) == "" {
+			return "deepseek"
+		}
+	case "gemini":
+		if str(input["createdAt"]) == "" {
+			return "gemini-takeout"
+		}
+	case "chatgpt", "claude", "deepseek":
+		if str(input["url"]) == "" {
+			return format
+		}
+	}
+	return ""
+}
+
+func sameLegacyImport(old, input M, prefix string) bool {
+	prev, messages := maps(old["messages"]), maps(input["messages"])
+	if len(prev) != len(messages) || str(input["createdAt"]) != "" && input["createdAt"] != old["createdAt"] ||
+		str(input["workspaceCwd"]) != "" && input["workspaceCwd"] != old["workspaceCwd"] {
+		return false
+	}
+	for i, msg := range messages {
+		saved := prev[i]
+		if saved["role"] != msg["role"] || saved["content"] != msg["content"] || str(saved["thinking"]) != str(msg["thinking"]) ||
+			str(msg["createdAt"]) != "" && msg["createdAt"] != saved["createdAt"] ||
+			prefix != "gemini-takeout" && str(msg["externalId"]) != "" && msg["externalId"] != saved["externalId"] {
+			return false
+		}
+		if prefix == "gemini-takeout" {
+			index, _, _ := strings.Cut(strings.TrimPrefix(str(old["externalId"]), prefix+"-"), "-")
+			if str(saved["externalId"]) != str(msg["role"])[:1]+"-"+index {
+				return false
+			}
+		}
+		files, originals := maps(msg["attachments"]), maps(saved["attachments"])
+		if len(files) != len(originals) {
+			return false
+		}
+		for j, file := range files {
+			digest := str(file["backupDigest"])
+			if staged, ok := file["staged"].(stagedAttachment); ok {
+				digest = staged.digest
+			} else if raw := str(file["dataUrl"]); raw != "" {
+				_, data, err := storeDataURL(raw)
+				if err != nil || data == nil {
+					return false
+				}
+				sum := sha256.Sum256(data)
+				digest = hex.EncodeToString(sum[:])
+			}
+			if digest == "" || digest != originals[j]["sha256"] || file["filename"] != originals[j]["filename"] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+type legacyImports struct {
+	groups  map[string]map[string][]string
+	claimed map[string]string
+}
+
+func (index *legacyImports) matches(s *Store, prefix string, input M) (bool, error) {
+	platform, external := str(input["platform"]), str(input["externalId"])
+	group := platform + ":" + prefix
+	ids := index.groups[group]
+	if ids == nil {
+		rows, err := s.Query(`SELECT id,external_id,message_count,substr(preview,1,32) AS start
+			FROM conversations WHERE platform=? AND source_path='' AND external_id GLOB ?`, platform, prefix+"-[0-9]*")
+		if err != nil {
+			return false, err
+		}
+		ids = map[string][]string{}
+		for _, row := range rows {
+			tail := strings.TrimPrefix(str(row["external_id"]), prefix+"-")
+			if prefix == "gemini-takeout" {
+				tail, _, _ = strings.Cut(tail, "-")
+			}
+			if _, err := strconv.Atoi(tail); err != nil {
+				continue
+			}
+			key := strconv.Itoa(integer(row["message_count"])) + ":" + str(row["start"])
+			ids[key] = append(ids[key], str(row["id"]))
+		}
+		index.groups[group] = ids
+	}
+	if len(ids) == 0 {
+		return false, nil
+	}
+	msgs := maps(input["messages"])
+	preview := []rune(storeNorm(str(msgs[0]["content"])))
+	candidates := ids[strconv.Itoa(len(msgs))+":"+string(preview[:min(32, len(preview))])]
+	if len(candidates) == 0 {
+		return false, nil
+	}
+	if row, err := s.One("SELECT 1 FROM conversations WHERE id=?", StableID(platform, external)); err != nil || row != nil {
+		return false, err
+	}
+	var match string
+	for _, id := range candidates {
+		old, err := s.Conversation(id)
+		if err != nil {
+			return false, err
+		}
+		if old == nil || !sameLegacyImport(old, input, prefix) {
+			continue
+		}
+		if match != "" {
+			return false, nil
+		}
+		match = id
+	}
+	if match == "" || index.claimed[match] != "" && index.claimed[match] != external {
+		return false, nil
+	}
+	index.claimed[match] = external
+	return true, nil
+}
+
 func (s *Store) Import(name, format string, data []byte) (M, error) {
 	zipped := strings.HasSuffix(strings.ToLower(name), ".zip") || bytes.HasPrefix(data, []byte("PK\x03\x04"))
 	return s.importReader(context.Background(), format, bytes.NewReader(data), int64(len(data)), zipped)
@@ -547,6 +675,7 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 		format = detected
 	}
 	summary["detectedFormat"] = format
+	legacy := legacyImports{groups: map[string]map[string][]string{}, claimed: map[string]string{}}
 	problems := []string{}
 	_, err = walk(func(i int, raw json.RawMessage) (entryErr error) {
 		if assets != nil {
@@ -574,6 +703,17 @@ func (s *Store) importReader(ctx context.Context, format string, source io.Reade
 			return nil
 		}
 		if parseErr == nil {
+			if prefix := legacyImportPrefix(format, c, input); prefix != "" {
+				matched, err := legacy.matches(s, prefix, input)
+				if err != nil {
+					return err
+				}
+				if matched {
+					// 同一旧记录已经完整保存，保留本机标题、收藏、附件及项目引用。
+					summary["updated"] = integer(summary["updated"]) + 1
+					return nil
+				}
+			}
 			input["sourceKind"] = "import"
 			input["forceReplace"] = true
 			var result M

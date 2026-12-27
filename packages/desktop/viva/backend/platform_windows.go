@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -11,6 +12,16 @@ import (
 
 const addressInUse = windows.WSAEADDRINUSE
 const diskFull = windows.ERROR_DISK_FULL
+
+func sourceHasLinks(path string, _ os.FileInfo) (bool, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	var info windows.ByHandleFileInformation
+	err = windows.GetFileInformationByHandle(windows.Handle(file.Fd()), &info)
+	return info.NumberOfLinks > 1, errors.Join(err, file.Close())
+}
 
 func collectBirth(st os.FileInfo) string {
 	if meta, ok := st.Sys().(*syscall.Win32FileAttributeData); ok && meta.CreationTime.Nanoseconds() > 0 {

@@ -101,6 +101,45 @@ func testReimportPreservesOriginals(t *testing.T) {
 	check("更新后的正文")
 }
 
+func testLegacyImportIdentity(t *testing.T) {
+	s := newStoreFixture(t)
+	row := func(content, data string) M {
+		return M{"title": "网页标题", "messages": []M{{"role": "user", "content": content,
+			"attachments": []M{importDataURL("note.txt", "text/plain", []byte(data))}}}}
+	}
+	old := func(key string, entry M) string {
+		t.Helper()
+		res, err := s.Upsert(M{"externalId": key, "platform": "custom", "title": "手动名", "starred": true, "messages": entry["messages"]})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return str(res["id"])
+	}
+	load := func(added, updated int, records ...M) {
+		t.Helper()
+		result, err := s.Import("backup.json", "auto", []byte(jsonText(M{"conversations": records})))
+		if err != nil || result["imported"] != added || result["updated"] != updated {
+			t.Fatal(result, err)
+		}
+	}
+	first, different := row("同一句话", "abc"), row("同一句话", "def")
+	id := old("backup-7", first)
+	load(1, 1, different, first)
+	load(0, 2, first, different)
+	original, err := s.Conversation(id)
+	if err != nil || original["title"] != "手动名" || !truth(original["starred"]) {
+		t.Fatal("旧标题或星标丢失", err)
+	}
+	if file := maps(maps(original["messages"])[0]["attachments"])[0]; file["sha256"] != hash("abc") {
+		t.Fatal("同名文件被替换")
+	}
+	uncertain := row("无法唯一定位", "abc")
+	old("backup-3", uncertain)
+	old("backup-5", uncertain)
+	load(1, 0, uncertain)
+	load(0, 1, uncertain)
+}
+
 func testImportWithoutID(t *testing.T) {
 	s := newStoreFixture(t)
 	load := func(data string, added, updated, skipped int) {
@@ -274,6 +313,7 @@ func TestImportZipRoundTrip(t *testing.T) {
 	t.Run("SnapshotMemory", testSnapshotZipMemory)
 	t.Run("PiOriginals", testPiZipOriginals)
 	t.Run("WithoutID", testImportWithoutID)
+	t.Run("LegacyIdentity", testLegacyImportIdentity)
 	t.Run("PartialReimport", testReimportPreservesOriginals)
 	s := newStoreFixture(t)
 	var ids []string

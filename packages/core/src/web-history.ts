@@ -43,22 +43,35 @@ function mergeAttachments(
   return merged;
 }
 
+// 旧扩展用控件名补过消息编号。这些值会随可见位置变化，不能作为对话分支的依据。
+const webControl = /^(?:conversation-turn-[0-9]+|response-(?:assistant|user)|(?:assistant|user|bot|human|ds)-message|chat-message-(?:assistant|user|bot)|(?:send|receive)_message|(?:thread|user)-query|ai-mode-(?:query|response)|model-response)$/i;
+
+function webIds(messages: MessageInput[], stored: boolean) {
+  return messages.map(({ externalId: id }, i) =>
+    id && !(stored && id === String(i)) && !webControl.test(id) ? id : undefined);
+}
+
 // 桌面归档和扩展待发送队列使用相同的消息对齐规则，只拼接能够定位的网页片段。
 export function mergeWebDomMessages(
   existingMessages: InternalMessageInput[],
   incomingMessages: MessageInput[]
-): { messages: InternalMessageInput[]; prepended: number } {
+): { messages: InternalMessageInput[]; prepended: number; replacedFrom: number; replacedTo: number } {
   const M = existingMessages.length;
   const K = incomingMessages.length;
-  if (M === 0 || K === 0) return { messages: incomingMessages, prepended: 0 };
+  const replacement = { messages: incomingMessages, prepended: 0, replacedFrom: 0, replacedTo: K };
+  if (M === 0 || K === 0) return replacement;
+  const oldIds = webIds(existingMessages, true);
+  const newIds = webIds(incomingMessages, false);
   const previous = existingMessages.map((m) => normalizeMessageText(m.content));
   const next = incomingMessages.map((m) => normalizeMessageText(m.content));
   // 库里用序号补齐的空编号和网页重复使用的控件名都不能单独定位一条原话。
+  const sameId = (i: number, j: number): boolean => {
+    const id = oldIds[i];
+    return !!id && id === newIds[j] && oldIds.indexOf(id) === oldIds.lastIndexOf(id)
+      && newIds.indexOf(id) === newIds.lastIndexOf(id);
+  };
   const singleAnchor = (i: number, j: number): boolean => {
-    const id = existingMessages[i].externalId;
-    if (id && id !== String(i) && id === incomingMessages[j].externalId
-      && existingMessages.every((m, p) => p === i || m.externalId !== id)
-      && incomingMessages.every((m, p) => p === j || m.externalId !== id)) return true;
+    if (sameId(i, j)) return true;
     // 已经核对过正文或流式增长前缀，唯一性要按两次抓取各自的原文判断。
     const text = previous[i];
     return /^.{24}/u.test(text) && previous.indexOf(text) === previous.lastIndexOf(text)
@@ -68,7 +81,7 @@ export function mergeWebDomMessages(
     const e = existingMessages[i];
     const n = incomingMessages[j];
     if (e.role !== n.role) return false;
-    if (e.externalId && n.externalId && e.externalId !== n.externalId && e.externalId !== String(i)) return false;
+    if (oldIds[i] && newIds[j] && oldIds[i] !== newIds[j]) return false;
     const ec = previous[i];
     const nc = next[j];
     if (ec && nc) return ec === nc || (allowStreamingGrowth && /^.{16}/u.test(ec) && nc.startsWith(ec));
@@ -123,10 +136,12 @@ export function mergeWebDomMessages(
   let suffix = K;
   if (M === K && bestAnchor <= 0 && !prepended) {
     while (suffix > bestOverlap && msgMatches(suffix - 1, suffix - 1, false)) suffix--;
+    // 相同尾段前的问题已经变化，只有稳定编号能证明紧跟着的回答仍是同一条。
+    while (suffix < K && incomingMessages[suffix].role === 'assistant' && !sameId(suffix, suffix)) suffix++;
     if (suffix === K - 1 && !singleAnchor(suffix, suffix)) suffix = K;
     if (suffix < K) bestAnchor = 0;
   }
-  if (bestAnchor < 0) return { messages: incomingMessages, prepended: 0 };
+  if (bestAnchor < 0) return replacement;
   // Growth or same-length update from message 0: preserve persisted attachments & thinking on matching prefix
   const merged = prepended ? incomingMessages.slice(0, prepended) : existingMessages.slice(0, bestAnchor);
   for (let j = 0; j < K - prepended; j++) {
@@ -138,14 +153,14 @@ export function mergeWebDomMessages(
     const e = existingMessages[bestAnchor + j];
     merged.push({
       ...n,
-      externalId: n.externalId || (e.externalId !== String(bestAnchor + j) ? e.externalId : undefined),
+      externalId: newIds[prepended + j] || oldIds[bestAnchor + j],
       thinking: n.thinking || e.thinking,
       createdAt: n.createdAt || e.createdAt,
       attachments: mergeAttachments(e.attachments, n.attachments),
     });
   }
   if (prepended + bestOverlap === K && bestAnchor + bestOverlap < M) {
-    return { messages: merged.concat(existingMessages.slice(bestAnchor + bestOverlap)), prepended };
+    return { messages: merged.concat(existingMessages.slice(bestAnchor + bestOverlap)), prepended, replacedFrom: 0, replacedTo: 0 };
   }
-  return { messages: merged, prepended };
+  return { messages: merged, prepended, replacedFrom: bestAnchor + prepended + bestOverlap, replacedTo: bestAnchor + suffix };
 }

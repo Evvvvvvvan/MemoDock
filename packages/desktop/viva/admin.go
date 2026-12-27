@@ -714,7 +714,10 @@ func (m *model) sourceRow(source *adminAgent, busy bool) {
 					adminHint(tr("文件可能还在写入，或记录的序号不连续。已保留原归档，可在写入结束后重试。"))
 				}
 				if len(last.Errors) > 0 {
-					if useEnglish.Load() {
+					const hardLink = "数据库有多个硬链接，无法确认最新记录。请改用客户端写入的原路径或独立副本。"
+					if useEnglish.Load() && strings.HasSuffix(last.Errors[0], hardLink) {
+						adminHint(tr(hardLink))
+					} else if useEnglish.Load() {
 						adminHint(tr("有记录未能完整读取，请核对来源文件或稍后重新扫描。"))
 					} else {
 						adminHint(last.Errors[0])

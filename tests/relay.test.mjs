@@ -60,6 +60,58 @@ test('Gemini活动重排保留已确认的决定，同一时间同前缀的不�
   assert.equal(store.getStats().totalConversations, 4);
 });
 
+test('网页控件重新编号或切换成真实消息编号时，历史、原件和标记跟随同一条原话', (t) => {
+  const { store, load, memory, project } = setup(t);
+  const window = (start, end, stable) => Array.from({ length: end - start }, (_, j) => ({
+    role: (start + j) % 2 ? 'assistant' : 'user', content: '原文' + (start + j),
+    externalId: stable ? 'id-' + (start + j) : 'conversation-turn-' + j,
+  }));
+  const save = messages => store.getConversation(store.upsertConversation({
+    platform: 'chatgpt', sourceKind: 'web_dom', externalId: 'web', workspaceCwd: project, title: '网页', messages,
+  }).id);
+  const messages = window(0, 8, false);
+  for (const i of [0, 4]) messages[i].attachments = [{ filename: i + '.txt', dataUrl: 'data:text/plain;base64,YWJj' }];
+  const saved = save(messages);
+  const ref = load().entries.find(e => e.seq === 4);
+  load({ type: 'mark', ref, kind: 'decision', summary: '原件' });
+  for (const stable of [false, true, false]) {
+    const updated = save(window(4, 10, stable));
+    assert.equal(updated.messages.length, 10);
+    assert.equal(updated.attachmentCount, 2);
+    assert.equal(updated.messages[4].id, saved.messages[4].id);
+    assert.equal(fs.readFileSync(updated.messages[4].attachments[0].localPath, 'utf8'), 'abc');
+    assert.equal(memory().length, 1);
+  }
+  assert.equal(store.getConversation(saved.id).messages[4].externalId, 'id-4');
+});
+
+test('不同问题的相同回复不能复用旧原件、思考和已确认标记', (t) => {
+  const { store, load, memory, project } = setup(t);
+  const template = '我没有找到足够的信息，请补充具体情况后再试一次。';
+  for (const [i, externalId] of ['response-assistant', 'conversation-turn-1', undefined, '1'].entries()) {
+    const sync = (question, first) => store.getConversation(store.upsertConversation({
+      platform: 'chatgpt', sourceKind: 'web_dom', externalId: 'pair-' + i, workspaceCwd: project, title: '对照',
+      messages: [{ role: 'user', content: question }, {
+        role: 'assistant', content: i < 2 ? 'OK' : template,
+        externalId: i === 3 && !first ? '3' : externalId,
+        ...(first && i < 3 ? { attachments: [{ filename: 'A.txt' }] } : {}),
+        ...(first && i === 0 ? { thinking: '仅限A' } : {}),
+      }],
+    }).id);
+    const old = sync('A', true);
+    const ref = load().entries.find(e => e.conversationId === old.id && e.seq === 1);
+    load({ type: 'mark', ref, kind: 'decision', summary: '适用A' });
+    assert.equal(memory().length, 1);
+    for (const question of ['B', 'C']) {
+      const answer = sync(question, false).messages[1];
+      assert.equal(answer.attachments.length, 0);
+      assert.equal(answer.thinking, '');
+      assert.notEqual(answer.id, old.messages[1].id);
+      assert.equal(memory().length, 0);
+    }
+  }
+});
+
 test('网页局部加载时已确认的原话仍可检索', (t) => {
   const { store, load, memory } = setup(t);
   const messages = ['问题一', '回答一', '问题二', '回答二'].map((content, i) => ({

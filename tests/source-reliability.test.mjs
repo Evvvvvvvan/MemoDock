@@ -223,6 +223,47 @@ it('同进程WAL备份读取已提交内容，保留写入中的事务和原文�
   }
 });
 
+it('同进程WAL主库有硬链接时不把缺少日志的副本当成最新会话', () => {
+  const home = fixture();
+  const source = path.join(home, 'records.db');
+  const link = path.join(home, 'state.db');
+  const store = new MemoDockStore(path.join(home, 'archive'));
+  const writer = new DatabaseSync(source);
+  const sync = (rescan = false) => syncLocalAgents(store, {
+    roots: { hermesDbPath: link }, only: ['hermes'], rescan,
+  }).results.find(row => row.agent === 'hermes');
+  try {
+    writer.exec(`PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+      CREATE TABLE sessions(id TEXT PRIMARY KEY,started_at REAL,archived INTEGER);
+      CREATE TABLE messages(id INTEGER PRIMARY KEY,session_id TEXT,role TEXT,content TEXT,timestamp REAL);
+      INSERT INTO sessions VALUES('one',1,0);
+      INSERT INTO messages VALUES(1,'one','user','初稿',1);
+      PRAGMA wal_checkpoint(TRUNCATE)`);
+    fs.symlinkSync(source, link, 'file');
+    assert.deepEqual(sync().errors, []);
+    const id = store.search({ platform: 'hermes' }).items[0].id;
+    fs.unlinkSync(link);
+    fs.linkSync(source, link);
+    writer.exec("BEGIN; UPDATE sessions SET archived=1; UPDATE messages SET content='定稿'; COMMIT");
+    const before = sourceBytes(source);
+    for (const rescan of [false, true]) {
+      assert.match(sync(rescan).errors.join(' '), /硬链接/);
+      assert.equal(store.getConversation(id).messages[0].content, '初稿');
+      assert.equal(sourceBytes(source), before);
+      assert.equal(fs.existsSync(link + '-wal'), false);
+      assert.equal(fs.existsSync(link + '-shm'), false);
+    }
+    fs.unlinkSync(link);
+    fs.symlinkSync(source, link, 'file');
+    assert.deepEqual(sync().errors, []);
+    assert.equal(store.getConversation(id).messages[0].content, '定稿');
+    assert.equal(store.search({ platform: 'hermes' }).items[0].sourceArchive, 'archived');
+  } finally {
+    writer.close();
+    store.close();
+  }
+});
+
 it('同进程WAL通过文件链接同步时跟随真实日志，保留原会话', () => {
   const home = fixture();
   const file = path.join(home, '聊天原库 #%.db');

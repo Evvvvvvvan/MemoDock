@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { strFromU8, unzipSync } from 'fflate';
 import { MemoDockStore } from './db.js';
 import { makeStableId } from './stable-id.js';
@@ -277,7 +278,77 @@ function importIdentity(kind: string, base: string, row: Record<string, unknown>
     if (externalId) return { externalId, url: base ? base + externalId : '' };
   }
   const data = orderedImportJson(row).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-  return { externalId: kind + '-' + makeStableId(kind, data), url: '' };
+  return { externalId: kind + '-' + makeStableId(kind, data), url: '', legacyKind: kind };
+}
+
+// 0.0.23缺少来源编号时用导入顺序编号。只在本批次内索引旧键，重排后仍须逐条核对原文。
+function legacyImportMatcher(store: MemoDockStore) {
+  const groups = new Map<string, Map<string, string[]>>();
+  const claimed = new Map<string, string>();
+  return (input: UpsertConversationInput, kind: string): boolean => {
+    const prefix = kind === 'custom' ? 'deepseek' : kind;
+    const group = input.platform + ':' + prefix;
+    let index = groups.get(group);
+    if (!index) {
+      index = new Map();
+      const source = new DatabaseSync(store.dbPath, { readOnly: true });
+      try {
+        const rows = source.prepare(`SELECT id,external_id,message_count,substr(preview,1,32) AS start
+          FROM conversations WHERE platform=? AND source_path='' AND external_id GLOB ?`);
+        for (const row of rows.iterate(input.platform, prefix + '-[0-9]*')) {
+          const tail = String(row.external_id).slice(prefix.length + 1);
+          if (!(prefix === 'gemini-takeout' ? /^\d+-/ : /^\d+$/).test(tail)) continue;
+          const key = row.message_count + ':' + row.start;
+          const list = index.get(key) ?? [];
+          list.push(String(row.id));
+          index.set(key, list);
+        }
+      } finally {
+        source.close();
+      }
+      groups.set(group, index);
+    }
+    if (!index.size) return false;
+    const preview = input.messages[0]?.content.replace(/\s+/g, ' ').trim() ?? '';
+    const ids = index.get(input.messages.length + ':' + [...preview.slice(0, 64)].slice(0, 32).join(''));
+    if (!ids || store.getConversation(makeStableId(input.platform, input.externalId))) return false;
+    let match: string | undefined;
+    for (const id of ids) {
+      const old = store.getConversation(id);
+      if (!old || old.messages.length !== input.messages.length ||
+          (input.createdAt && input.createdAt !== old.createdAt) ||
+          (input.workspaceCwd && input.workspaceCwd !== old.workspaceCwd)) continue;
+      const same = input.messages.every((msg, i) => {
+        const prev = old.messages[i];
+        if (prev.role !== msg.role || prev.content !== msg.content || prev.thinking !== (msg.thinking || '') ||
+            (msg.createdAt && prev.createdAt !== msg.createdAt) ||
+            (kind !== 'gemini-takeout' && msg.externalId && prev.externalId !== msg.externalId)) return false;
+        if (kind === 'gemini-takeout') {
+          const number = old.externalId.slice(kind.length + 1).split('-', 1)[0];
+          if (prev.externalId !== msg.role[0] + '-' + number) return false;
+        }
+        const files = msg.attachments ?? [];
+        if (files.length !== prev.attachments.length) return false;
+        return files.every((file, j) => {
+          const prior = prev.attachments[j];
+          let digest = 'backupDigest' in file ? file.backupDigest : '';
+          if (file.dataUrl) {
+            const data = /^data:[^;,]*(;base64)?,(.*)$/s.exec(file.dataUrl);
+            if (!data) return false;
+            const bytes = data[1] ? Buffer.from(data[2], 'base64') : Buffer.from(decodeURIComponent(data[2]));
+            digest = createHash('sha256').update(bytes).digest('hex');
+          }
+          return !!digest && digest === prior.sha256 && file.filename === prior.filename;
+        });
+      });
+      if (!same) continue;
+      if (match) return false;
+      match = id;
+    }
+    if (!match || (claimed.has(match) && claimed.get(match) !== input.externalId)) return false;
+    claimed.set(match, input.externalId);
+    return true;
+  };
 }
 
 function parseChatGptExport(
@@ -759,7 +830,7 @@ function parseGeminiTakeout(data: unknown[]): UpsertConversationInput[] {
       if (messages.length === 0) continue;
 
       results.push({
-        externalId: importIdentity('gemini-takeout', '', time && prompt ? { time, prompt } : entry).externalId,
+        ...importIdentity('gemini-takeout', '', time && prompt ? { time, prompt } : entry),
         platform: 'gemini',
         title: prompt.slice(0, 80).replace(/[\uD800-\uDBFF]$/, '') || 'Gemini对话',
         url: 'https://gemini.google.com/app',
@@ -891,7 +962,7 @@ function parseMemoDockBackup(
       continue;
     }
     results.push({
-      externalId: importIdentity('backup', '', c, c.externalId, c.id).externalId,
+      ...importIdentity('backup', '', c, c.externalId, c.id),
       platform: (typeof c.platform === 'string' ? c.platform : 'custom') as PlatformId,
       title: String(c.title || '导入对话'),
       url: typeof c.url === 'string' ? c.url : '',
@@ -973,7 +1044,7 @@ export function importBufferIntoStore(
     return summary;
   }
 
-  let conversations: UpsertConversationInput[] = [];
+  let conversations: (UpsertConversationInput & { legacyKind?: string })[] = [];
 
   if (
     hintFormat === 'memodock' ||
@@ -1029,9 +1100,15 @@ export function importBufferIntoStore(
     }
   }
 
-  for (const conv of conversations) {
+  const matchesLegacy = legacyImportMatcher(store);
+  for (const { legacyKind, ...conv } of conversations) {
     try {
       if (summary.detectedFormat === 'gemini') matchGeminiTakeout(store, conv);
+      if (legacyKind && !(legacyKind === 'gemini-takeout' && conv.createdAt) && matchesLegacy(conv, legacyKind)) {
+        // 已有完全相同的旧记录，保留本机改名、收藏、附件与项目引用。
+        summary.updated++;
+        continue;
+      }
       const res = store.upsertConversation({
         ...conv,
         sourceKind: 'import',

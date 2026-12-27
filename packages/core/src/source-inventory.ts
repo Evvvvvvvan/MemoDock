@@ -119,10 +119,12 @@ export function openSourceDatabase(file: string) {
         return !info || (info.isFile() && !info.size);
       });
       const before = fs.statSync(original, { bigint: true });
+      // 硬链接共用主文件，事务日志却按写入路径命名，不能把另一个名字旁缺少日志当成已写回。
+      if (before.nlink > 1n) throw new Error('数据库有多个硬链接，无法确认最新记录。请改用客户端写入的原路径或独立副本。');
       if (!clean()) throw new Error('读取时源库已变化，请重试');
       fs.copyFileSync(original, target, fs.constants.COPYFILE_FICLONE);
       const after = fs.statSync(original, { bigint: true });
-      if (before.dev !== after.dev || before.ino !== after.ino || before.size !== after.size
+      if (before.dev !== after.dev || before.ino !== after.ino || before.nlink !== after.nlink || before.size !== after.size
           || before.mtimeNs !== after.mtimeNs || !clean()) {
         throw new Error('读取时源库已变化，请重试');
       }

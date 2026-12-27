@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -375,6 +376,65 @@ func TestStoreColdWALStartupAndExternalRead(t *testing.T) {
 	}
 }
 
+func TestWebControlIdentity(t *testing.T) {
+	s := newStoreFixture(t)
+	sync := func(key string, messages []M) []M {
+		t.Helper()
+		res, err := s.Upsert(M{"platform": "chatgpt", "externalId": key, "sourceKind": "web_dom", "messages": messages})
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := s.Conversation(str(res["id"]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return maps(row["messages"])
+	}
+	window := func(start, end int, stable bool) []M {
+		var rows []M
+		for i := start; i < end; i++ {
+			id := "conversation-turn-" + strconv.Itoa(i-start)
+			if stable {
+				id = "id-" + strconv.Itoa(i)
+			}
+			rows = append(rows, M{"role": []string{"user", "assistant"}[i%2], "content": "原文" + strconv.Itoa(i), "externalId": id})
+		}
+		return rows
+	}
+	turns := window(0, 8, false)
+	for _, i := range []int{0, 4} {
+		turns[i]["attachments"] = []M{{"filename": strconv.Itoa(i) + ".txt", "dataUrl": "data:text/plain;base64,YWJj"}}
+	}
+	saved := sync("web", turns)
+	for _, stable := range []bool{false, true, false} {
+		updated := sync("web", window(4, 10, stable))
+		if len(updated) != 10 || updated[4]["id"] != saved[4]["id"] || len(maps(updated[0]["attachments"])) != 1 || len(maps(updated[4]["attachments"])) != 1 {
+			t.Fatal("控件变化后丢失了早期原话、原件或引用")
+		}
+	}
+	for i, id := range []string{"response-assistant", "conversation-turn-1", "", "1"} {
+		key := "pair-" + strconv.Itoa(i)
+		text := "OK"
+		if i >= 2 {
+			text = "我没有找到足够的信息，请补充具体情况后再试一次。"
+		}
+		a := M{"role": "assistant", "externalId": id, "content": text}
+		if i < 3 {
+			a["attachments"] = []M{{"filename": "A.txt"}}
+		}
+		old := sync(key, []M{{"role": "user", "content": "A"}, a})
+		if i == 3 {
+			id = "3"
+		}
+		for _, question := range []string{"B", "C"} {
+			row := sync(key, []M{{"role": "user", "content": question}, {"role": "assistant", "externalId": id, "content": text}})[1]
+			if row["id"] == old[1]["id"] || len(maps(row["attachments"])) != 0 {
+				t.Fatal("不同问题的相同回答沿用了旧附件或旧引用", i)
+			}
+		}
+	}
+}
+
 func TestWebSyncKeepsLocalEditsAndFiles(t *testing.T) {
 	t.Run("SingleOverlap", func(t *testing.T) {
 		long := M{"role": "user", "content": "请核对第三次试验记录中归档的日期和结论，再列出待确认事项。"}
@@ -384,8 +444,8 @@ func TestWebSyncKeepsLocalEditsAndFiles(t *testing.T) {
 			old    []M
 			offset int
 		}{{[]M{long, reply}, 1}, {[]M{short, reply}, 0}, {[]M{long, reply, long}, 0}} {
-			_, offset := mergeStoreWeb(tc.old, []M{{"role": "assistant", "content": "更早的原话"}, tc.old[0]})
-			if offset != tc.offset {
+			_, placement := mergeStoreWeb(tc.old, []M{{"role": "assistant", "content": "更早的原话"}, tc.old[0]})
+			if placement.prepended != tc.offset {
 				t.Fatal("缺少网页编号时，只能使用两段中均唯一的长原文定位")
 			}
 		}
@@ -402,9 +462,9 @@ func TestWebSyncKeepsLocalEditsAndFiles(t *testing.T) {
 			turns = append(turns, M{"externalId": id, "role": []string{"user", "assistant"}[i%2], "content": []string{"继续", "好的"}[i%2]})
 		}
 		old := []M{{"role": "user", "content": "继续", "externalId": "u2", "thinking": "第三条独有"}, turns[3]}
-		top, offset := mergeStoreWeb(old, turns[:3])
+		top, placement := mergeStoreWeb(old, turns[:3])
 		all, _ := mergeStoreWeb(top, turns[2:])
-		if offset != 2 || len(all) != 6 || all[2]["thinking"] != "第三条独有" {
+		if placement.prepended != 2 || len(all) != 6 || all[2]["thinking"] != "第三条独有" {
 			t.Fatal("单条重叠未按网页编号保留原文")
 		}
 		for i, msg := range all {

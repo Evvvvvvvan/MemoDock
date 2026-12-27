@@ -541,12 +541,12 @@ class MemoDockContentSync {
         }
 
         this.refreshPillStatus(
-          resp.authRequired ? ui('pairAndCache') : undefined
+          resp.status === 'synced' ? resp.error : resp.authRequired ? ui('pairAndCache') : undefined
         );
         if (manual) {
           this.pill?.showToast(
             resp.status === 'synced'
-              ? ui('syncedCount', payload.messages.length)
+              ? resp.error || ui('syncedCount', payload.messages.length)
               : resp.authRequired
                 ? ui('pairCacheHelp')
                 : ui('desktopOffline')

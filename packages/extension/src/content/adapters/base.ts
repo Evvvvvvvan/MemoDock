@@ -229,11 +229,8 @@ export async function extractMessageFromElement(
     return null;
   }
 
-  const externalId =
-    el.getAttribute('data-message-id') ||
-    el.getAttribute('data-testid') ||
-    el.getAttribute('id') ||
-    undefined;
+  // 页面控件名和元素位置可能在滚动、切换回答后复用。
+  const externalId = el.getAttribute('data-message-id')?.trim();
 
   const msg: MessageInput = {
     role,

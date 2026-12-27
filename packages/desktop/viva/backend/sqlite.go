@@ -69,6 +69,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -239,6 +240,14 @@ func openSQLFlags(dir, path string, flags C.int) (*Store, error) {
 
 func OpenSnapshot(dir string) (*Store, error) {
 	path := filepath.Join(dir, "memodock.db")
+	if runtime.GOOS == "windows" {
+		// 冷读通过私有副本避免创建日志，不能在快照存续期间禁止桌面写入。
+		s, err := OpenSourceDB(path)
+		if err == nil {
+			s.Dir = dir
+		}
+		return s, err
+	}
 	s, err := beginSnapshot(path, C.SQLITE_OPEN_READONLY)
 	if sqliteCode(err) == int(C.SQLITE_CANTOPEN) {
 		return coldSnapshot(path)
@@ -297,7 +306,8 @@ func openSourceSnapshot(path string) (*Store, error) {
 		if e != nil && !errors.Is(e, os.ErrNotExist) {
 			return nil, e
 		}
-		if shm != nil && shm.Mode().IsRegular() && shm.Size() > 0 {
+		// Windows共享索引按32 KiB分页，截断的页不能证明日志已完整映射。
+		if shm != nil && shm.Mode().IsRegular() && shm.Size() > 0 && (runtime.GOOS != "windows" || shm.Size()%32768 == 0) {
 			return beginSnapshot(path, C.SQLITE_OPEN_READONLY|C.SQLITE_OPEN_URI)
 		}
 		if wal.Size() > 0 {
@@ -325,6 +335,15 @@ func openSourceSnapshot(path string) (*Store, error) {
 }
 
 func coldSnapshot(path string) (*Store, error) {
+	return copySourceSnapshot(path, io.Copy)
+}
+
+func copySourceSnapshot(path string, copyData func(io.Writer, io.Reader) (int64, error)) (_ *Store, resultErr error) {
+	defer func() {
+		if errors.Is(resultErr, diskFull) || sqliteCode(resultErr) == int(C.SQLITE_FULL) {
+			resultErr = fmt.Errorf("创建只读快照的临时空间不足：%w", resultErr)
+		}
+	}()
 	source, e := os.Open(path)
 	if e != nil {
 		return nil, e
@@ -336,6 +355,14 @@ func coldSnapshot(path string) (*Store, error) {
 	}
 	if !initial.Mode().IsRegular() {
 		return nil, errors.New("来源数据库不是普通文件")
+	}
+	// 硬链接共享主文件，无法从一个名字推断另一个名字旁是否存在未写回的WAL。
+	linked, e := sourceHasLinks(path, initial)
+	if e != nil {
+		return nil, e
+	}
+	if linked {
+		return nil, errors.New("数据库有多个硬链接，无法确认最新记录。请改用客户端写入的原路径或独立副本。")
 	}
 	clean := func() bool {
 		for _, suffix := range []string{"-wal", "-journal"} {
@@ -359,7 +386,7 @@ func coldSnapshot(path string) (*Store, error) {
 	keep := false
 	defer func() {
 		if !keep {
-			os.RemoveAll(dir)
+			resultErr = errors.Join(resultErr, os.RemoveAll(dir))
 		}
 	}()
 	copyPath := filepath.Join(dir, "snapshot.db")
@@ -377,7 +404,7 @@ func coldSnapshot(path string) (*Store, error) {
 		if e != nil {
 			return nil, e
 		}
-		n, e = io.Copy(f, source)
+		n, e = copyData(f, source)
 		if e = errors.Join(e, f.Close()); e != nil {
 			return nil, e
 		}

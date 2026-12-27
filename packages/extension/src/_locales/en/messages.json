@@ -234,6 +234,7 @@
   "syncTryAgain": {"message": "Sync failed. Try again later."},
   "synced": {"message": "Synced"},
   "syncedCount": {"message": "Synced to MemoDock · Messages $COUNT$", "placeholders": {"count": {"content": "$1"}}},
+  "syncedWithoutCache": {"message": "Saved to the desktop. Offline search cache could not be updated."},
   "syncedDesktop": {"message": "Synced to MemoDock"},
   "syncedInfo": {"message": "Synced to MemoDock · $MESSAGES$$TIME$", "placeholders": {"messages": {"content": "$1"}, "time": {"content": "$2"}}},
   "syncing": {"message": "Syncing…"},

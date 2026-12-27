@@ -209,11 +209,30 @@ func mergeStoreAgent(old, next []M, repeated map[string]bool) []M {
 	return append(result, next[start:]...)
 }
 
-// 网页虚拟滚动可能只保留可见片段。优先对齐开头，再查找最长的中部或末尾重叠。
-func mergeStoreWeb(old, next []M) ([]M, int) {
-	if len(old) == 0 || len(next) == 0 {
-		return next, 0
+// 旧扩展会把控件名和元素位置记录为消息编号，它们在不同页面片段间并不稳定。
+var webControl = regexp.MustCompile(`(?i)^(?:conversation-turn-[0-9]+|response-(?:assistant|user)|(?:assistant|user|bot|human|ds)-message|chat-message-(?:assistant|user|bot)|(?:send|receive)_message|(?:thread|user)-query|ai-mode-(?:query|response)|model-response)$`)
+
+func webIDs(messages []M, stored bool) []string {
+	ids := make([]string, len(messages))
+	for i, msg := range messages {
+		id := str(msg["externalId"])
+		if id != "" && !(stored && id == strconv.Itoa(i)) && !webControl.MatchString(id) {
+			ids[i] = id
+		}
 	}
+	return ids
+}
+
+type webPlacement struct {
+	prepended, replacedFrom, replacedTo int
+}
+
+// 网页虚拟滚动可能只保留可见片段。优先对齐开头，再查找最长的中部或末尾重叠。
+func mergeStoreWeb(old, next []M) ([]M, webPlacement) {
+	if len(old) == 0 || len(next) == 0 {
+		return next, webPlacement{replacedTo: len(next)}
+	}
+	oldIDs, newIDs := webIDs(old, true), webIDs(next, false)
 	prev := make([]string, len(old))
 	body := make([]string, len(next))
 	for i, r := range old {
@@ -224,15 +243,19 @@ func mergeStoreWeb(old, next []M) ([]M, int) {
 	}
 	// 库里用序号补齐的空编号和网页重复使用的控件名都不能单独定位一条原话。
 	var repeated map[string]bool
+	sameID := func(i, j int) bool {
+		id := oldIDs[i]
+		if id == "" || id != newIDs[j] {
+			return false
+		}
+		if repeated == nil {
+			repeated = repeatedAgentIDs(old, next)
+		}
+		return !repeated[id]
+	}
 	singleAnchor := func(i, j int) bool {
-		id := str(old[i]["externalId"])
-		if id != "" && id != strconv.Itoa(i) && id == str(next[j]["externalId"]) {
-			if repeated == nil {
-				repeated = repeatedAgentIDs(old, next)
-			}
-			if !repeated[id] {
-				return true
-			}
+		if sameID(i, j) {
+			return true
 		}
 		// 已经核对过正文或流式增长前缀，唯一性要按两次抓取各自的原文判断。
 		return len([]rune(prev[i])) >= 24 &&
@@ -243,8 +266,7 @@ func mergeStoreWeb(old, next []M) ([]M, int) {
 		if old[i]["role"] != next[j]["role"] {
 			return false
 		}
-		aID, bID := str(old[i]["externalId"]), str(next[j]["externalId"])
-		if aID != "" && bID != "" && aID != bID && aID != strconv.Itoa(i) {
+		if oldIDs[i] != "" && newIDs[j] != "" && oldIDs[i] != newIDs[j] {
 			return false
 		}
 		a, b := prev[i], body[j]
@@ -302,6 +324,10 @@ func mergeStoreWeb(old, next []M) ([]M, int) {
 		for suffix > overlap && match(suffix-1, suffix-1, false) {
 			suffix--
 		}
+		// 相同尾段前的问题已经变化，只有稳定编号能证明紧跟着的回答仍是同一条。
+		for suffix < k && next[suffix]["role"] == "assistant" && !sameID(suffix, suffix) {
+			suffix++
+		}
 		if suffix == k-1 && !singleAnchor(suffix, suffix) {
 			suffix = k
 		}
@@ -310,7 +336,7 @@ func mergeStoreWeb(old, next []M) ([]M, int) {
 		}
 	}
 	if anchor < 0 {
-		return next, 0
+		return next, webPlacement{replacedTo: k}
 	}
 	result := make([]M, 0, max(m+prepended, k+anchor))
 	result = append(result, next[:prepended]...)
@@ -320,9 +346,7 @@ func mergeStoreWeb(old, next []M) ([]M, int) {
 	for j, msg := range next[prepended:] {
 		if j < overlap || j >= suffix {
 			msg = mergeStorePair(old[anchor+j], msg, true)
-			if str(msg["externalId"]) == "" && old[anchor+j]["externalId"] != strconv.Itoa(anchor+j) {
-				msg["externalId"] = old[anchor+j]["externalId"]
-			}
+			msg["externalId"] = storeFirst(newIDs[prepended+j], oldIDs[anchor+j])
 		}
 		result = append(result, msg)
 	}
@@ -330,8 +354,9 @@ func mergeStoreWeb(old, next []M) ([]M, int) {
 		for _, prev := range old[anchor+overlap:] {
 			result = append(result, savedStoreMessage(prev))
 		}
+		return result, webPlacement{prepended: prepended}
 	}
-	return result, prepended
+	return result, webPlacement{prepended: prepended, replacedFrom: anchor + prepended + overlap, replacedTo: anchor + suffix}
 }
 
 func storeFileExists(path string) bool {
@@ -353,6 +378,21 @@ func attachmentTarget(dir, name, mime, digest string) (string, string) {
 	return name, filepath.Join(dir, "attachments", digest+"."+ext)
 }
 
+func storeDataURL(raw string) (string, []byte, error) {
+	header, payload, ok := strings.Cut(strings.TrimPrefix(raw, "data:"), ",")
+	typ, encoded := strings.CutSuffix(header, ";base64")
+	if !ok || strings.Contains(typ, ";") {
+		return "", nil, nil
+	}
+	if encoded {
+		payload = strings.TrimRight(strings.TrimSpace(payload), "=")
+		data, err := base64.RawStdEncoding.DecodeString(payload)
+		return typ, data, err
+	}
+	decoded, err := url.PathUnescape(payload)
+	return typ, []byte(decoded), err
+}
+
 func (s *Store) persistAttachment(id, msg, created string, a M, reuse map[string]M) (M, error) {
 	name := storeFirst(str(a["filename"]), "attachment")
 	mime := storeFirst(str(a["mimeType"]), "application/octet-stream")
@@ -368,32 +408,19 @@ func (s *Store) persistAttachment(id, msg, created string, a M, reuse map[string
 			}
 		}
 	} else if raw := str(a["dataUrl"]); strings.HasPrefix(raw, "data:") {
-		header, payload, ok := strings.Cut(raw[5:], ",")
-		if ok {
-			typ, encoded := strings.CutSuffix(header, ";base64")
-			if !strings.Contains(typ, ";") {
-				mime = storeFirst(typ, mime)
-				var buf []byte
-				var err error
-				if encoded {
-					payload = strings.TrimRight(strings.TrimSpace(payload), "=")
-					buf, err = base64.RawStdEncoding.DecodeString(payload)
-				} else {
-					var decoded string
-					decoded, err = url.PathUnescape(payload)
-					buf = []byte(decoded)
-				}
-				if err != nil {
+		typ, buf, err := storeDataURL(raw)
+		if err != nil {
+			return nil, err
+		}
+		if buf != nil {
+			mime = storeFirst(typ, mime)
+			sum := sha256.Sum256(buf)
+			digest = hex.EncodeToString(sum[:])
+			size = len(buf)
+			name, path = attachmentTarget(s.Dir, name, mime, digest)
+			if !storeFileExists(path) {
+				if err := writeAtomic(path, buf); err != nil {
 					return nil, err
-				}
-				sum := sha256.Sum256(buf)
-				digest = hex.EncodeToString(sum[:])
-				size = len(buf)
-				name, path = attachmentTarget(s.Dir, name, mime, digest)
-				if !storeFileExists(path) {
-					if err := writeAtomic(path, buf); err != nil {
-						return nil, err
-					}
 				}
 			}
 		}
@@ -518,7 +545,7 @@ func (s *Store) Upsert(in M) (M, error) {
 			}
 		}
 		messages := clean
-		prepended := 0
+		var web webPlacement
 		if len(old) > 0 && !truth(in["forceReplace"]) {
 			switch str(in["sourceKind"]) {
 			case "agent_collector":
@@ -545,7 +572,7 @@ func (s *Store) Upsert(in M) (M, error) {
 					}
 					return nil
 				}
-				messages, prepended = mergeStoreWeb(old, messages)
+				messages, web = mergeStoreWeb(old, messages)
 			}
 		}
 		// 纯附件消息插入后序号会变化，按来源标识和时间保留原有的消息 ID。
@@ -704,15 +731,18 @@ func (s *Store) Upsert(in M) (M, error) {
 			pos := strconv.Itoa(i)
 			prev := previous[agentKey(msg)]
 			// 备份和网页局部同步会用序号填补空编号。只从本库同一会话的相同原文取回标记所引用的 ID。
-			oldSeq := i - prepended
+			oldSeq := i - web.prepended
+			replaced := i >= web.replacedFrom && i < web.replacedTo
 			var saved M
 			if reuseIDs && oldSeq >= 0 && oldSeq < len(old) {
 				saved = old[oldSeq]
-				if prepended > 0 && i >= len(clean) && ex == strconv.Itoa(oldSeq) {
+				if web.prepended > 0 && i >= len(clean) && ex == strconv.Itoa(oldSeq) {
 					ex = ""
 				}
-				sameSource := saved["externalId"] == storeFirst(ex, strconv.Itoa(oldSeq)) ||
-					in["sourceKind"] == "web_dom" && !truth(in["forceReplace"]) && saved["externalId"] == strconv.Itoa(oldSeq)
+				sameSource := saved["externalId"] == storeFirst(ex, strconv.Itoa(oldSeq))
+				if in["sourceKind"] == "web_dom" && !truth(in["forceReplace"]) {
+					sameSource = !replaced
+				}
 				if sameSource && integer(saved["seq"]) == oldSeq && saved["role"] == msg["role"] &&
 					saved["content"] == str(msg["content"]) && saved["thinking"] == str(msg["thinking"]) {
 					prev = saved
@@ -720,7 +750,12 @@ func (s *Store) Upsert(in M) (M, error) {
 			}
 			msgID := str(prev["id"])
 			if msgID == "" {
-				msgID = hash(id + ":" + pos + ":" + ex)[:24]
+				key := id + ":" + pos + ":" + ex
+				// 被替换片段即使序号和文字碰巧相同，也不能重新激活旧的项目决定。
+				if replaced && saved != nil {
+					key += ":" + str(saved["id"])
+				}
+				msgID = hash(key)[:24]
 				// 没有网页编号时，补入的早期消息和已移位的原话可能使用相同的序号。
 				for reserved[msgID] && msgID != saved["id"] {
 					msgID = hash(msgID)[:24]

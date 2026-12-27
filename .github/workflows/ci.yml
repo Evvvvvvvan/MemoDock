@@ -38,10 +38,16 @@ jobs:
                ':(exclude)CONTRIBUTING.md' ':(exclude)SECURITY.md' ':(exclude)CODE_OF_CONDUCT.md'; then
             echo "skip_publish=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: Package, mount and verify the Mac disk image
-        run: /usr/bin/python3 -B packages/desktop/build-mac.py release
-      - name: Launch the Mac app and verify Atlas and Stdio
+      - name: Package, mount and verify the Mac disk images
+        run: |
+          /usr/bin/python3 -B packages/desktop/build-mac.py release --arch arm64
+          /usr/bin/python3 -B packages/desktop/build-mac.py release --arch x64
+      - name: Launch the Apple silicon Mac app and verify Atlas and Stdio
         run: python3 -B scripts/check-desktop.py packages/desktop/release/viva/mac-arm64/MemoDock.app/Contents/MacOS/MemoDock --launch
+      - name: Launch the Intel Mac app under Rosetta and verify Atlas and Stdio
+        run: |
+          pkgutil --pkg-info com.apple.pkg.RosettaUpdateAuto >/dev/null 2>&1 || sudo softwareupdate --install-rosetta --agree-to-license
+          python3 -B scripts/check-desktop.py packages/desktop/release/viva/mac-x64/MemoDock.app/Contents/MacOS/MemoDock --launch
       - name: Check the desktop and exercise both display languages
         working-directory: packages/desktop/viva
         run: |
@@ -83,16 +89,25 @@ jobs:
           shasum -a 256 -c SHA256SUMS.txt
       - name: Test Mac upgrades and rollback from 0.0.15
         if: github.repository == 'Evvvvvvvan/MemoDock'
-        run: python3 -B scripts/check-upgrade.py --legacy packages/desktop/release/viva
+        run: python3 -B scripts/check-upgrade.py --arch arm64 --legacy packages/desktop/release/viva
       - name: Download the previous Mac release for upgrade testing
         id: mac_baseline
         if: github.event_name != 'pull_request' && github.repository == 'Evvvvvvvan/MemoDock' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/codex/'))
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -B scripts/check-upgrade.py --download "$RUNNER_TEMP/baseline"
+        run: python3 -B scripts/check-upgrade.py --arch arm64 --download "$RUNNER_TEMP/baseline"
       - name: Verify automatic Mac rollback and upgrade
         if: steps.mac_baseline.outcome == 'success'
-        run: python3 -B scripts/check-upgrade.py packages/desktop/release/viva "$RUNNER_TEMP/baseline"
+        run: python3 -B scripts/check-upgrade.py --arch arm64 packages/desktop/release/viva "$RUNNER_TEMP/baseline"
+      - name: Download the previous Intel Mac release for upgrade testing
+        id: mac_x64_baseline
+        if: github.event_name != 'pull_request' && github.repository == 'Evvvvvvvan/MemoDock' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/codex/'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/check-upgrade.py --arch x64 --download "$RUNNER_TEMP/baseline-x64"
+      - name: Verify automatic Intel Mac rollback and upgrade
+        if: steps.mac_x64_baseline.outcome == 'success'
+        run: python3 -B scripts/check-upgrade.py --arch x64 packages/desktop/release/viva "$RUNNER_TEMP/baseline-x64"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-builds

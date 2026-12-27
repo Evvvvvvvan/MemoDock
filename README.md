@@ -190,6 +190,7 @@ I like seeing AI companies compete. I can use whichever tool works best today an
 | Platform | Download v0.0.24 | Other options |
 | --- | --- | --- |
 | macOS 14+ · Apple silicon | [App ZIP · 6.73 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-macos-arm64.dmg) |
+| macOS 14+ · Intel (x64) | [App ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-macos-x64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-macos-x64.dmg) |
 | Windows x64 | [Installer · 7.89 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-windows-x64-setup.exe) | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-windows-x64.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-windows-x64.zip) |
 | Chrome or Edge 116+ | [Browser extension](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-browser-extension.zip) | [Install and pair](docs/guide.md#browser-extension) |
 
@@ -295,7 +296,7 @@ I wanted to leave MemoDock running while I worked and look things up as I went. 
 <details>
 <summary>Run from source</summary>
 
-On an Apple silicon Mac with Go 1.26+, Python 3.9+ and Xcode Command Line Tools, run the following commands from the repository root.
+On an Apple silicon or Intel Mac with macOS 14+, Go 1.26+, Python 3.9+ and Xcode Command Line Tools, run the following commands from the repository root.
 
 ```sh
 /usr/bin/python3 -B packages/desktop/build-mac.py build

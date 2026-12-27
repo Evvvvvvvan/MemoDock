@@ -47,6 +47,21 @@ func TestFeedVersions(t *testing.T) {
 	}
 }
 
+func TestFeedAssetNames(t *testing.T) {
+	for _, tc := range []struct {
+		goos, goarch, want string
+	}{
+		{"darwin", "arm64", "MemoDock-0.0.24-macos-arm64.zip"},
+		{"darwin", "amd64", "MemoDock-0.0.24-macos-x64.zip"},
+		{"windows", "amd64", "MemoDock-0.0.24-windows-x64.exe"},
+		{"linux", "amd64", ""},
+	} {
+		if got := assetNameFor(tc.goos, tc.goarch, "0.0.24"); got != tc.want {
+			t.Fatalf("资产名不匹配 %s/%s: got %q, want %q", tc.goos, tc.goarch, got, tc.want)
+		}
+	}
+}
+
 func TestFeedPublicRelease(t *testing.T) {
 	const payload = "desktop"
 	name := assetName("0.0.2")

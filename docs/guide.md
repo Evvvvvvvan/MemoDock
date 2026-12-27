@@ -19,6 +19,7 @@ Open the [latest release](https://github.com/Evvvvvvvan/MemoDock/releases/latest
 | System | Run without an installer | Other downloads |
 | --- | --- | --- |
 | macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-macos-arm64.dmg) |
+| macOS 14+ on Intel | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-macos-x64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-macos-x64.dmg) |
 | Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-windows-x64.zip) |
 
 Skip GitHub’s **Source code** archives. They contain source files for developers.

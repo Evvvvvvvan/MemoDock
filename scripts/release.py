@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import plistlib
 import re
 import subprocess
@@ -16,7 +17,9 @@ DESKTOP = json.loads((ROOT / "packages/desktop/package.json").read_text(encoding
 VERSION = DESKTOP["version"]
 TAG = "v" + VERSION
 PREFIX = "MemoDock-" + VERSION + "-"
-MAC = (PREFIX + "macos-arm64.dmg", PREFIX + "macos-arm64.zip")
+MAC_ARM64 = (PREFIX + "macos-arm64.dmg", PREFIX + "macos-arm64.zip")
+MAC_X64 = (PREFIX + "macos-x64.dmg", PREFIX + "macos-x64.zip")
+MAC = MAC_ARM64 + MAC_X64
 WINDOWS = (PREFIX + "windows-x64-setup.exe", PREFIX + "windows-x64.zip", PREFIX + "windows-x64.exe")
 EXTENSION = PREFIX + "browser-extension.zip"
 FILES = MAC + WINDOWS + (EXTENSION,)
@@ -161,16 +164,21 @@ def verify(directory, names=FILES, seal=False):
     return {**hashes, CHECKSUMS: sha(manifest)}
 
 
-def check_mac(directory, activate=False):
-    verify(directory, MAC)
+def mac_packages(arch):
+    return MAC_X64 if arch == "x64" else MAC_ARM64
+
+
+def check_mac(directory, arch="arm64", activate=False):
+    packages = mac_packages(arch)
+    verify(directory, packages)
     with tempfile.TemporaryDirectory(prefix="MemoDock release ") as temp:
         root = Path(temp)
         mount = root / "volume"
         mount.mkdir()
-        subprocess.run(["ditto", "-x", "-k", directory / MAC[1], root], check=True)
-        subprocess.run(["hdiutil", "verify", "-quiet", directory / MAC[0]], check=True)
+        subprocess.run(["ditto", "-x", "-k", directory / packages[1], root], check=True)
+        subprocess.run(["hdiutil", "verify", "-quiet", directory / packages[0]], check=True)
         subprocess.run(["hdiutil", "attach", "-readonly", "-quiet", "-nobrowse", "-noautoopen",
-                        "-mountpoint", mount, directory / MAC[0]], check=True)
+                        "-mountpoint", mount, directory / packages[0]], check=True)
         try:
             require(os.readlink(mount / "Applications") == "/Applications", "无法拖到应用程序目录")
             app = "MemoDock.app"
@@ -184,21 +192,21 @@ def check_mac(directory, activate=False):
             subprocess.run(["diff", "-qr", root / app, mount / app], check=True)
         finally:
             subprocess.run(["hdiutil", "detach", "-quiet", mount], check=True)
-        print("Mac DMG and ZIP match")
+        print(f"Mac ({arch}) DMG and ZIP match")
         distribution = subprocess.run(["syspolicy_check", "distribution", root / app])
         if distribution.returncode:
             print("::warning::Apple distribution check failed. First launch may be blocked by Gatekeeper.")
         subprocess.run(["python3", "-B", ROOT / "scripts/check-desktop.py",
                         root / app / "Contents/MacOS/MemoDock", "--launch"], check=True)
         if activate:
-            activate_mac(root / app)
+            activate_mac(root / app, arch=arch)
 
 
-def activate_mac(source):
+def activate_mac(source, arch="arm64"):
     # 只切换本维护工作区的日常程序。数据目录和已配置的Stdio路径保持不变。
     import fcntl
     data = Path.home() / ".memodock"
-    app = ROOT / "packages/desktop/release/viva/mac-arm64/MemoDock.app"
+    app = ROOT / f"packages/desktop/release/viva/mac-{arch}/MemoDock.app"
     binary = app / "Contents/MacOS/MemoDock"
     require(binary.is_file() and not app.is_symlink(), "未找到日常应用，请核对安装路径")
     old = plistlib.loads((app / "Contents/Info.plist").read_bytes())
@@ -323,9 +331,11 @@ def publish(directory):
 
 
 if __name__ == "__main__":
+    default_arch = "x64" if platform.machine() == "x86_64" else "arm64"
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["bump", "check", "extension", "seal", "verify", "check-mac", "activate-mac", "publish"])
     parser.add_argument("directory", type=Path, nargs="?", default=Path("bundle"))
+    parser.add_argument("--arch", choices=["arm64", "x64"], default=default_arch)
     args = parser.parse_args()
     if args.mode == "bump":
         bump()
@@ -337,6 +347,6 @@ if __name__ == "__main__":
     elif args.mode == "publish":
         publish(args.directory)
     elif args.mode in ("check-mac", "activate-mac"):
-        check_mac(args.directory, activate=args.mode == "activate-mac")
+        check_mac(args.directory, arch=args.arch, activate=args.mode == "activate-mac")
     else:
         verify(args.directory, seal=args.mode == "seal")

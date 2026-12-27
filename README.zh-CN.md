@@ -190,6 +190,7 @@ AI厂商之间的竞争越激烈，对我们越有利。今天这家好用就用
 | 平台 | 下载v0.0.24 | 其他格式 |
 | --- | --- | --- |
 | macOS 14+ · Apple芯片 | [应用ZIP · 6.73 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-macos-arm64.dmg) |
+| macOS 14+ · Intel芯片 | [应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-macos-x64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-macos-x64.dmg) |
 | Windows x64 | [安装包 · 7.89 MiB](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-windows-x64-setup.exe) | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-windows-x64.exe) · [便携ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-windows-x64.zip) |
 | Chrome / Edge 116+ | [浏览器扩展](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.24/MemoDock-0.0.24-browser-extension.zip) | [安装与配对](docs/guide.zh-CN.md#浏览器扩展) |
 
@@ -295,7 +296,7 @@ Codex、Claude Code、Gemini CLI、Cursor、OpenCode、DeepSeek Harness、Hermes
 <details>
 <summary>从源码运行</summary>
 
-在Apple芯片的Mac上安装Go 1.26+、Python 3.9+和Xcode命令行工具。在仓库根目录执行以下命令。
+在Apple芯片或Intel芯片的Mac（macOS 14+）上安装Go 1.26+、Python 3.9+和Xcode命令行工具。在仓库根目录执行以下命令。
 
 ```sh
 /usr/bin/python3 -B packages/desktop/build-mac.py build

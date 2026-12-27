@@ -61,14 +61,20 @@ func Newer(next, current string) bool {
 	return ok && valid && slices.Compare(a[:], b[:]) > 0
 }
 
-func assetName(version string) string {
-	switch runtime.GOOS + "/" + runtime.GOARCH {
+func assetNameFor(goos, goarch, version string) string {
+	switch goos + "/" + goarch {
 	case "darwin/arm64":
 		return "MemoDock-" + version + "-macos-arm64.zip"
+	case "darwin/amd64":
+		return "MemoDock-" + version + "-macos-x64.zip"
 	case "windows/amd64":
 		return "MemoDock-" + version + "-windows-x64.exe"
 	}
 	return ""
+}
+
+func assetName(version string) string {
+	return assetNameFor(runtime.GOOS, runtime.GOARCH, version)
 }
 
 func (r Release) valid() bool {

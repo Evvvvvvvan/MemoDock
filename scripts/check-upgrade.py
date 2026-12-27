@@ -5,6 +5,7 @@ import ctypes
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import runpy
 import shutil
@@ -14,32 +15,43 @@ import subprocess
 import tempfile
 import time
 
-from release import CHECKSUMS, MAC, ROOT, VERSION, WINDOWS, require, sha
+from release import CHECKSUMS, MAC_ARM64, MAC_X64, ROOT, VERSION, WINDOWS, require, sha
 
 
 WINDOWS_HOST = os.name == "nt"
+DEFAULT_ARCH = "x64" if platform.machine() == "x86_64" else "arm64"
 TARGET = "MemoDock.exe" if WINDOWS_HOST else "MemoDock.app"
-DOWNLOAD = WINDOWS[2] if WINDOWS_HOST else MAC[1]
 FIRST_DIGEST = ("5a6795dec7629ffe994ac9fb745b3dc4ddcb596c825e99cc833912a5ba382b16" if WINDOWS_HOST else
                 "c3804f40852d526e3dbbf577962a30b17e3a5c536d1f8d5cc934d86e19e86c1d")
 CONFIG = {"autoSyncAgents": False, "theme": "dark"}
 verify_handoff = runpy.run_path(str(ROOT / "scripts/check-desktop.py"))["verify_handoff"]
 
 
-def baseline():
+def download_name(arch):
+    if WINDOWS_HOST:
+        return WINDOWS[2]
+    return MAC_X64[1] if arch == "x64" else MAC_ARM64[1]
+
+
+def baseline(arch):
     # 只取正式版本，避免误选历史高编号预览版。
     versions = re.findall(r"^## MemoDock (\d+\.\d+\.\d+)$", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M)
     require(len(versions) >= 2 and versions[0] == VERSION, "Expected current and previous release notes")
-    return versions[1], DOWNLOAD.replace(f"-{VERSION}-", f"-{versions[1]}-")
+    return versions[1], download_name(arch).replace(f"-{VERSION}-", f"-{versions[1]}-")
 
 
-def download_previous(directory):
-    previous, name = baseline()
+def download_previous(directory, arch):
+    previous, name = baseline(arch)
     repo = "Evvvvvvvan/MemoDock"
     tag = f"v{previous}"
     release = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/releases/tags/{tag}"]))
     require(release["tag_name"] == tag and not release["draft"] and not release["prerelease"], "Invalid baseline")
-    asset, = (item for item in release["assets"] if item["name"] == name)
+    matched = [item for item in release["assets"] if item["name"] == name]
+    if not matched and not WINDOWS_HOST and arch == "x64":
+        print(f"No {name} asset in {tag}; skipping Intel Mac baseline download")
+        return
+    require(len(matched) == 1, f"Missing baseline asset {name} in {tag}")
+    asset = matched[0]
     subprocess.run(["gh", "release", "download", tag, "--repo", repo, "--pattern", name,
                     "--pattern", CHECKSUMS, "--dir", directory], check=True)
     require("sha256:" + sha(directory / name) == asset["digest"], "GitHub baseline digest mismatch")
@@ -229,12 +241,13 @@ def exercise(home, old, package, previous, *, legacy_bundle=False, new_helper=Fa
 
 
 # 反馈过更新失败的版本需用旧助手实测。PR 环境只下载公开文件，运行前核对固定摘要。
-def verify_legacy(packages):
+def verify_legacy(packages, arch):
     previous = "0.0.15"
-    name = DOWNLOAD.replace(f"-{VERSION}-", f"-{previous}-")
+    current_name = download_name(arch)
+    name = current_name.replace(f"-{VERSION}-", f"-{previous}-")
     digest = ("8004bb3f0b9c0ce07c1a12657c35fbb4d901d21a2bf31533cf02b31d7d9fdf6f" if WINDOWS_HOST else
               "6d7d3e020d8ee171a63afdc44bf8e91c31a77612827cbc276cd196391609892a")
-    package = checked(packages, DOWNLOAD)
+    package = checked(packages, current_name)
     with tempfile.TemporaryDirectory(prefix="MemoDock 0.0.15 ") as temp:
         home = Path(temp).resolve()
         old = home / name
@@ -247,21 +260,25 @@ def verify_legacy(packages):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--arch", choices=["arm64", "x64"], default=DEFAULT_ARCH)
     parser.add_argument("--download", type=Path)
     parser.add_argument("--legacy", type=Path)
     parser.add_argument("packages", type=Path, nargs="?")
     parser.add_argument("old", type=Path, nargs="?")
     args = parser.parse_args()
     if args.legacy:
-        verify_legacy(args.legacy)
+        verify_legacy(args.legacy, args.arch)
     elif args.download:
-        download_previous(args.download)
+        download_previous(args.download, args.arch)
     else:
         if not args.packages or not args.old:
             parser.error("Provide the current and previous package directories")
-        previous, name = baseline()
+        previous, name = baseline(args.arch)
+        if not WINDOWS_HOST and args.arch == "x64" and not (args.old / name).is_file():
+            print(f"No {name} baseline in {args.old}; skipping Intel Mac upgrade check")
+            raise SystemExit(0)
         old = checked(args.old, name)
-        package = checked(args.packages, DOWNLOAD)
+        package = checked(args.packages, download_name(args.arch))
         if not WINDOWS_HOST and previous == "0.0.2":
             with tempfile.TemporaryDirectory(prefix="MemoDock legacy bundle ") as temp:
                 exercise(Path(temp).resolve(), old, package, previous, legacy_bundle=True)

@@ -25,8 +25,13 @@ jobs:
         include:
           - os: macos-15
             platform: macos-arm64
+            arch: arm64
+          - os: macos-15
+            platform: macos-x64
+            arch: x64
           - os: windows-2025
             platform: windows-x64
+            arch: x64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     env:
@@ -41,24 +46,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PLATFORM: ${{ matrix.platform }}
+          ARCH: ${{ matrix.arch }}
         run: |
           python_cmd=python3
           if [[ "$RUNNER_OS" == 'Windows' ]]; then python_cmd=python; fi
           test "$("$python_cmd" -B scripts/release.py check)" = "$TAG"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "MemoDock-${TAG#v}-$PLATFORM*" --pattern SHA256SUMS.txt --dir bundle
           if [[ -f scripts/check-upgrade.py ]]; then
-            "$python_cmd" -B scripts/check-upgrade.py --download "$RUNNER_TEMP/baseline"
+            "$python_cmd" -B scripts/check-upgrade.py --arch "$ARCH" --download "$RUNNER_TEMP/baseline"
           fi
       - name: Verify Mac image and run the downloaded app
         if: runner.os == 'macOS'
-        run: python3 -B scripts/release.py check-mac bundle
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          if [[ "$ARCH" == 'x64' && "$(uname -m)" == 'arm64' ]]; then
+            pkgutil --pkg-info com.apple.pkg.RosettaUpdateAuto >/dev/null 2>&1 || sudo softwareupdate --install-rosetta --agree-to-license
+          fi
+          python3 -B scripts/release.py check-mac --arch "$ARCH" bundle
       - name: Verify downloaded Windows app and installer
         if: runner.os == 'Windows'
         run: ./scripts/check-windows.ps1
       - name: Verify rollback and upgrade with the published download
         if: hashFiles('scripts/check-upgrade.py') != ''
         shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
         run: |
           python_cmd=python3
           if [[ "$RUNNER_OS" == 'Windows' ]]; then python_cmd=python; fi
-          "$python_cmd" -B scripts/check-upgrade.py bundle "$RUNNER_TEMP/baseline"
+          "$python_cmd" -B scripts/check-upgrade.py --arch "$ARCH" bundle "$RUNNER_TEMP/baseline"

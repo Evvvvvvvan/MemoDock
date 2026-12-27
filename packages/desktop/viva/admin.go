@@ -34,7 +34,7 @@ func (m *model) adminEnter() {
 	a := &m.adminState
 	a.loaded = false
 	a.settings.port = ""
-	a.settings.code = adminCode{}
+	m.clearPairingCode()
 	if m.pane == "settings" {
 		a.settings.login = loginState(-1)
 	}
@@ -224,8 +224,11 @@ func (m *model) adminPage() {
 			ui.Row().FillWidth().PadX(20).PadTop(6).Children(func() { ui.Text(a.busy + "…").Muted().FontSize(12) })
 		}
 		if m.pane == "mcp" && a.loaded {
-			if ui.Tabs(&a.mcp.tab, []string{"客户端", "检索试跑", "取用记录"}, tr).Line().PadX(20).Height(36).FontSize(13).Changed() && a.mcp.tab == "取用记录" {
-				m.loadAdminActivity()
+			if ui.Tabs(&a.mcp.tab, []string{"客户端", "检索试跑", "取用记录"}, tr).Line().PadX(20).Height(36).FontSize(13).Changed() {
+				a.mcp.evidenceID++
+				if a.mcp.tab == "取用记录" {
+					m.loadAdminActivity()
+				}
 			}
 			divider()
 		}
@@ -594,7 +597,7 @@ func (m *model) sourcesPage() {
 				label = tr("正在同步…")
 			}
 			if ui.Button(label).Small().Height(28).Primary().Disabled(busy || !a.loaded || enabled == 0).Clicked() {
-				m.syncAdminSource("", false)
+				m.sync()
 			}
 		})
 		if len(s.rows) == 0 {

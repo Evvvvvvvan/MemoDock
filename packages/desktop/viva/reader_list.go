@@ -236,7 +236,7 @@ func (m *model) rowCheck(row summary) {
 	}
 	selected := f.selection[row.ID]
 	label := tr("选择对话：") + short(row.Title, 32)
-	if ui.Checkbox(&selected, "").Label(label).Size(18, 18).MarginX(4).HitExact().Tooltip(label).Disabled(f.busy || m.loading).Changed() {
+	if ui.Checkbox(&selected, "").Label(label).Size(18, 18).MarginX(4).HitExact().Tooltip(label).Disabled(f.busy || m.loading || m.chatView.failed).Changed() {
 		if selected {
 			f.selection[row.ID] = true
 		} else {
@@ -247,12 +247,13 @@ func (m *model) rowCheck(row summary) {
 
 func (m *model) batchTools() {
 	f := &m.manage
-	disabled := f.busy || m.loading || len(f.selection) == 0
+	unavailable := f.busy || m.loading || m.chatView.failed
+	disabled := unavailable || len(f.selection) == 0
 	ui.Column().FillWidth().PadX(11).PadY(6).Gap(6).Background(ui.PageTheme().Muted).Children(func() {
 		ui.Row().FillWidth().Gap(4).Items(ui.Center).Children(func() {
 			ui.Textf(tr("已选 %d"), len(f.selection)).Muted().FontSize(12)
 			ui.Spacer()
-			if ui.Button(tr("全选结果")).XSmall().PadX(5).Ghost().Disabled(f.busy || m.loading).Clicked() {
+			if ui.Button(tr("全选结果")).XSmall().PadX(5).Ghost().Disabled(unavailable).Clicked() {
 				for _, id := range m.chatView.ids {
 					f.selection[id] = true
 				}
@@ -283,7 +284,7 @@ func (m *model) batchTools() {
 
 func (m *model) applyBatch(action string) {
 	f := &m.manage
-	if f.busy || len(f.selection) == 0 {
+	if f.busy || m.loading || m.chatView.failed || len(f.selection) == 0 {
 		return
 	}
 	ids := make([]string, 0, len(f.selection))

@@ -94,7 +94,7 @@ func TestContextEvidenceReturn(t *testing.T) {
 	m := relayFixture(t)
 	m.pending, m.requests = map[int64]callback{}, make(chan []byte, 8)
 	r := &m.relayState
-	r.panel, r.contextTab = "context", "需要核对"
+	r.panel, r.contextTab, r.contextPage = "context", "需要核对", 1
 	board, err := json.Marshal(r.board)
 	if err != nil {
 		t.Fatal(err)
@@ -106,11 +106,62 @@ func TestContextEvidenceReturn(t *testing.T) {
 		t.Fatal("跳转到原文时未清空旧项目数据")
 	}
 	m.goBack()
-	if m.pane != "relay" || r.panel != "context" || r.contextTab != "需要核对" || !r.busy {
+	if m.pane != "relay" || r.panel != "context" || r.contextTab != "需要核对" || r.contextPage != 1 || !r.busy {
 		t.Fatal("原文返回时未重新读取原项目上下文")
 	}
 	m.dispatch(packet{ID: m.nextID, Result: board})
 	if !r.contextBusy {
 		t.Fatal("项目读取完成后没有刷新上下文")
+	}
+}
+
+func TestContextEditorEvidenceReturn(t *testing.T) {
+	m := relayFixture(t)
+	m.pending, m.requests = map[int64]callback{}, make(chan []byte, 16)
+	r := &m.relayState
+	r.panel, r.contextTab, r.contextPage = "context", "需要核对", 1
+	entry := relayEntry{ID: "earlier", Stamp: "stable", ConversationID: "c1", Role: "user", Content: "source", Source: relayConversation{Project: r.project}}
+	raw, err := json.Marshal(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	board, err := json.Marshal(r.board)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.contextRequest("entry", map[string]any{"id": "item", "edit": true, "kind": "fact", "summary": "建议"})
+	m.dispatch(packet{ID: m.nextID, Result: raw})
+	if r.panel != "edit" || r.editSummary != "建议" {
+		t.Fatal("上下文条目未进入核对编辑")
+	}
+	r.editSummary = "手动核对的摘要"
+	m.showLoadedMessage(detail{summary: summary{ID: "c1"}, Messages: []message{{ID: entry.ID, Role: entry.Role, Content: entry.Content}}}, 0)
+	m.goBack()
+	m.dispatch(packet{ID: r.read, Result: board})
+	if !r.contextBusy || r.entries[entry.Stamp] != nil {
+		t.Fatal("动态列表外的原文应重新读取，不能直接使用旧缓存")
+	}
+	m.dispatch(packet{ID: m.nextID, Result: raw})
+	if r.panel != "edit" || r.entries[entry.Stamp] == nil || r.editSummary != "手动核对的摘要" {
+		t.Fatal("核对原文后应保留已编辑的摘要")
+	}
+	m.relayEnter()
+	m.dispatch(packet{ID: r.read, Result: board})
+	entry.Stamp = "changed"
+	changed, err := json.Marshal(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.dispatch(packet{ID: m.nextID, Result: changed})
+	if r.errorText == "" || r.entries[entry.Stamp] != nil || r.entries["stable"] != nil {
+		t.Fatal("原文版本不符时不能继续沿用旧编辑对象")
+	}
+	m.relayEnter()
+	m.dispatch(packet{ID: r.read, Result: board})
+	pending := m.nextID
+	m.goBack()
+	m.dispatch(packet{ID: pending, Result: raw})
+	if r.panel != "context" || r.contextTab != "需要核对" || r.contextPage != 1 || !r.contextBusy || r.entries["stable"] != nil {
+		t.Fatal("退出编辑应重新读取原上下文并保留核对页码")
 	}
 }

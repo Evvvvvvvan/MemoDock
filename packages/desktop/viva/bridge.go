@@ -88,7 +88,7 @@ func (m *model) windowsKey(e gfx.KeyEvent) gfx.EventResult {
 func (m *model) menuAction(tag int) {
 	switch tag {
 	case 1:
-		m.leavePane()
+		m.choose("", false)
 		m.window.Show()
 	case 2:
 		m.openView("commands", "")

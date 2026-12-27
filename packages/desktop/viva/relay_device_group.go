@@ -72,7 +72,8 @@ func (m *model) groupRequest(action, id string) {
 	var info groupInfo
 	m.deviceSettings(args, &info, func() {
 		if g.ID != info.ID {
-			g.tab, g.selected = "管理设备", map[string]bool{}
+			g.tab = "管理设备"
+			d.resetSelection()
 			g.hostStorage, g.capacity = false, devicelink.DefaultVaultLimit
 		}
 		if info.StorageLimit > 0 {
@@ -146,6 +147,7 @@ func (m *model) deviceGroupView(d *devicePanel) {
 	if ui.Choice(&g.tab, []string{"管理设备", "组内发送", "收件箱"}, tr).FillWidth().Height(28).Disabled(busy).DisabledOptions([]bool{false, m.pane != "device" && m.relayState.project == "", false}).Changed() {
 		m.revokeGroupInvite(g.Invite)
 		m.clearDeviceSecrets(d)
+		d.resetSelection()
 		if m.pane == "device" && g.tab == "组内发送" {
 			m.loadDeviceProjects(d, d.source.Project)
 		}

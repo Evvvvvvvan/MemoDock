@@ -4,7 +4,7 @@
 
 ## Quick start
 
-Open MemoDock 0.0.20 or later once. Sync your sources under **Import &amp; sync → Local sync**. Under **Project handoff → Context**, check the full path and the items in **Loaded**. Chats with a working directory belong to that exact directory. Link chats without one manually. By default, a sibling with the same name, a parent folder, a subfolder and a separate worktree each have their own context.
+Open MemoDock 0.0.20 or later once. The navigation below applies to 0.0.26 and later. On 0.0.25, find **Local sync** and **MCP clients** directly in the sidebar. Sync your sources under **Import &amp; sync → Local sync**. Under **Project handoff → Context**, check the full path and the items in **Loaded**. Chats with a working directory belong to that exact directory. Link chats without one manually. By default, a sibling with the same name, a parent folder, a subfolder and a separate worktree each have their own context.
 
 1. **Start a trusted client.** Choose **Project Stdio** under **Settings &amp; data → MCP clients → Clients**. Preview and confirm the entry, then start your client from the project root. Reconnect on project switches. The MCP server uses the working directory of its own process. Some clients start servers in another folder or ignore initialization instructions. Check `get_project_context` first. For a fixed project, use the HTTP option below.
 2. **Control what loads.** Short user statements may supply facts and preferences. Background and assistant reports stay labeled as unverified. Use **Hide** to omit a suggestion or **Confirm memory** to save it. For competing rules, check the original messages and update or retire the obsolete rule. Turn off extraction to keep only confirmed memory and any preferences you explicitly accepted.
@@ -15,7 +15,7 @@ MemoDock extracts context on your computer without a model download. An agent ca
 
 ## 中文上手
 
-先启动一次0.0.20或更高版本，再到「导入与同步 → 本地同步」同步来源。在「项目接力 → 上下文」核对完整目录和「自动装载」里的内容。带工作目录的对话按完整目录归类，缺少目录的对话需要手动关联。同名目录、父子目录和不同工作树默认分别处理。
+先启动一次0.0.20或更高版本。下文使用0.0.26起的入口，0.0.25的「本地同步」和「MCP接入」直接在侧栏。到「导入与同步 → 本地同步」同步来源。在「项目接力 → 上下文」核对完整目录和「自动装载」里的内容。带工作目录的对话按完整目录归类，缺少目录的对话需要手动关联。同名目录、父子目录和不同工作树默认分别处理。
 
 1. **接入常用客户端。** 在「数据与设置 → MCP接入 → 客户端」选择「项目Stdio」，预览并确认，在项目根目录启动客户端。换项目请重新连接。部分客户端会从其他目录启动服务，或者忽略开场资料。先用`get_project_context`核对结果。需要固定授权一个项目时，用下方的HTTP方式。
 2. **决定留下什么。** 本机按规则从简短的用户原话中提取事实和偏好。项目背景和助手自述保留待核实标签。自动项可隐藏或确认。出现冲突请核对原文，再编辑或替代旧决定。关闭自动提炼后，仍会保留已确认记忆和你选用的个人偏好。

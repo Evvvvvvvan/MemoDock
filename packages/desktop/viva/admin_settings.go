@@ -38,6 +38,8 @@ type adminSettings struct {
 	login        map[string]bool
 	loginEnabled bool
 	code         adminCode
+	clearCode    func() (bool, error)
+	codeID       int
 	auth         adminAuth
 	plan         adminPlan
 	port, tab    string
@@ -188,10 +190,12 @@ func (m *model) browserPairing() {
 			adminCaption(tr("一次性配对码"), tr("在扩展侧栏或本机开发页面输入。重新生成会使之前的码失效。"))
 			if ui.Button(tr("生成配对码")).Small().Height(28).Primary().Disabled(a.busy != "").Clicked() {
 				var next adminCode
+				id := s.codeID
 				m.adminAction(tr("生成配对码"), "/api/auth/pairing-code", nil, &next, func() {
-					if m.pane != "webpair" {
+					if !m.pairingOpen() || s.codeID != id {
 						return
 					}
+					m.clearPairingCode()
 					s.code = next
 					m.pairingTick(next, 0)
 				})
@@ -203,7 +207,7 @@ func (m *model) browserPairing() {
 				ui.Textf(tr("剩余 %d 秒"), int(math.Ceil(time.Until(s.code.ExpiresAt).Seconds()))).FontSize(12).Muted()
 				ui.Spacer()
 				if ui.Button(tr("复制配对码")).Small().Height(28).Outline().Clicked() {
-					m.adminCopy(s.code.Code)
+					m.copySensitiveText(s.code.Code, &s.clearCode)
 				}
 			})
 		} else if s.auth.HasActivePairingCode && time.Now().Before(s.auth.PairingCodeExpiresAt) {
@@ -284,30 +288,41 @@ func (m *model) pairingSettings() {
 }
 
 // 配对码被使用或重新生成后会提前失效。只在当前设置页存在有效码时轮询。
+func (m *model) pairingOpen() bool {
+	return m.pane == "webpair" || m.pane == "commands" && m.commandFrom == "webpair"
+}
+
+func (m *model) clearPairingCode() {
+	s := &m.adminState.settings
+	m.clearSecret(&s.clearCode)
+	s.codeID++
+	s.code = adminCode{}
+}
+
 func (m *model) pairingTick(expected adminCode, step int) {
 	s := &m.adminState.settings
-	if m.pane != "webpair" || s.code != expected {
+	if !m.pairingOpen() || s.code != expected {
 		return
 	}
 	if !time.Now().Before(expected.ExpiresAt) {
-		s.code = adminCode{}
+		m.clearPairingCode()
 		m.notice(tr("配对码已过期"))
 		return
 	}
 	if step > 0 && step%3 == 0 {
 		var auth adminAuth
 		m.api("GET", "/api/auth/status", nil, &auth, func(err error) {
-			if s.code != expected || m.pane != "webpair" {
+			if s.code != expected || !m.pairingOpen() {
 				return
 			}
 			if err != nil {
-				s.code = adminCode{}
+				m.clearPairingCode()
 				m.fail(err)
 				return
 			}
 			s.auth = auth
 			if !auth.HasActivePairingCode || !auth.PairingCodeExpiresAt.Equal(expected.ExpiresAt) {
-				s.code = adminCode{}
+				m.clearPairingCode()
 				m.notice(tr("配对码已使用或失效"))
 			}
 		})
@@ -417,7 +432,7 @@ func (m *model) storageSettings() {
 		adminLine(func() {
 			adminCaption(tr("孤立附件"), fmt.Sprintf(tr("%d 个文件，合计 %s"), d.OrphanAttachmentCount, adminBytes(d.OrphanAttachmentBytes)))
 			if ui.Button(tr("清理孤立附件")).Small().Height(28).DangerOutline().Disabled(busy || d.OrphanAttachmentCount == 0).Clicked() {
-				m.confirm(tr("清理孤立附件？"), tr("将删除本地没有对应记录的附件文件，请先确认已有备份。"), m.cleanupAdminFiles)
+				m.confirm(tr("清理孤立附件？"), tr("将永久删除当前数据库未引用的文件。旧快照可能仍需要这些原件，快照本身不含附件。请先单独备份附件目录。"), m.cleanupAdminFiles)
 			}
 		})
 	})

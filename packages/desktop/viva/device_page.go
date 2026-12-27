@@ -15,7 +15,11 @@ func (m *model) openDevicePage(route string) {
 		d = newDevicePanel(cmp.Or(route, "我的设备组"))
 		m.relayState.device = d
 	} else {
-		if route == "" || route == d.route || d.State != "" || d.busy != "" {
+		if route == "" || route == d.route {
+			return
+		}
+		if d.State != "" || d.busy != "" {
+			m.notice(tr("请先结束当前设备操作再切换。"))
 			return
 		}
 		d.route = route
@@ -23,7 +27,29 @@ func (m *model) openDevicePage(route string) {
 	m.enterDeviceRoute(d)
 }
 
+// 结束单次传输后保留来源和接收目录，新面板不继承旧会话或迟到的状态回包。
+func (m *model) finishDeviceTransfer() {
+	d := m.relayState.device
+	if d.busy == "accept" {
+		return
+	}
+	m.closeDevice()
+	next := newDevicePanel(d.route)
+	next.mode, next.target, next.source = d.mode, d.target, d.source
+	next.address, next.Addresses = d.address, d.Addresses
+	next.group.ID, next.group.tab = d.group.ID, d.group.tab
+	m.relayState.device = next
+	m.enterDeviceRoute(next)
+	m.wake.Invalidate()
+}
+
+func (d *devicePanel) resetSelection() {
+	d.selected, d.group.selected = map[string]bool{}, map[string]bool{}
+	d.memories, d.query, d.page = false, "", 0
+}
+
 func (m *model) enterDeviceRoute(d *devicePanel) {
+	d.resetSelection()
 	m.revokeGroupInvite(d.group.Invite)
 	m.clearDeviceSecrets(d)
 	m.setDeviceError("")
@@ -61,8 +87,8 @@ func (m *model) devicePage() {
 
 func (m *model) loadDeviceProjects(d *devicePanel, project string) {
 	// 切换来源时，旧项目的勾选和收件人不能沿用到下一次发送。
-	d.source, d.selected, d.group.selected = relayBoard{}, map[string]bool{}, map[string]bool{}
-	d.memories, d.query, d.page = false, "", 0
+	d.source = relayBoard{}
+	d.resetSelection()
 	var board relayBoard
 	m.deviceSettings(map[string]any{"type": "projects", "project": project}, &board, func() {
 		d.source = board

@@ -51,6 +51,7 @@ type adminMCP struct {
 	skill, basic, raw               bool
 	query, alternatives, platform   string
 	budget, batch, activityID       int
+	evidenceID                      int
 	result                          adminRecall
 	capturedAt, rawSearch, expanded string
 	activities                      []adminAudit
@@ -338,6 +339,7 @@ func adminAlternatives(text string) []string {
 }
 
 func (s *adminMCP) clearResults() {
+	s.evidenceID++
 	s.batch = 0
 	s.result = adminRecall{}
 	s.raw = false
@@ -352,6 +354,7 @@ func (m *model) runAdminSearch(next bool) {
 		m.notice(tr("请先输入检索词"))
 		return
 	}
+	s.evidenceID++
 	body := map[string]any{"query": query}
 	if s.basic {
 		body["platform"] = s.platform
@@ -584,10 +587,12 @@ func adminEvidenceMatches(src detail, e adminEvidence, captured string) bool {
 	return true
 }
 func (m *model) openAdminEvidence(e adminEvidence, captured string) {
-	tab := m.adminState.mcp.tab
+	s := &m.adminState.mcp
+	s.evidenceID++
+	tab, id := s.tab, s.evidenceID
 	var result struct{ Conversation detail }
 	m.adminRead("/api/conversations/"+url.PathEscape(e.ConversationID), &result, func() {
-		if m.adminState.mcp.tab != tab {
+		if s.tab != tab || s.evidenceID != id {
 			return
 		}
 		if !adminEvidenceMatches(result.Conversation, e, captured) {

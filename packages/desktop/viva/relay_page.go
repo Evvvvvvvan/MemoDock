@@ -27,7 +27,7 @@ func (m *model) relayPage() {
 	tabs := []string{"", "history", "overview", "review", "context"}
 	ui.Column().Width(0).Grow(1).FillHeight().EllipsisTooltip(true).Children(func() {
 		ui.Row().Height(56).FillWidth().PadX(20).Gap(8).Items(ui.Center).Children(func() {
-			if r.panel != "" && ui.Button(tr("返回")).Icon(m.symbol("chevron.left")).Small().Ghost().PadX(4).Clicked() {
+			if r.panel != "" && ui.Button(tr("返回")).Icon(m.symbol("chevron.left")).Small().Ghost().PadX(4).Disabled(r.panel == "edit" && r.writing).Clicked() {
 				m.goBack()
 			}
 			if !slices.Contains(tabs, r.panel) {
@@ -63,7 +63,7 @@ func (m *model) relayPage() {
 					ui.Spacer()
 				}
 				if r.project != "" && ui.Button(tr("关联对话")).Small().Outline().Disabled(r.busy || r.contextBusy).Clicked() {
-					r.back()
+					m.relayBack()
 					r.panel = "links"
 				}
 				device := ui.Button(tr("设备互联")).Icon(m.symbol("point.3.connected.trianglepath.dotted")).Small().Outline().Disabled(r.busy || r.refining || r.contextBusy)
@@ -71,7 +71,7 @@ func (m *model) relayPage() {
 					device.Tooltip(tr("选择当前项目的对话发送到其他设备"))
 				}
 				if device.Clicked() {
-					r.back()
+					m.relayBack()
 					m.openDevice()
 				}
 			}
@@ -139,7 +139,7 @@ func (m *model) relayTabs(tabs []string) {
 		return
 	}
 	// 切换项目内页时保留交接稿和筛选条件，撤销旧面板尚未返回的结果。
-	r.back()
+	m.relayBack()
 	r.panel = next
 	switch r.panel {
 	case "context":
@@ -154,18 +154,19 @@ func (m *model) relayTabs(tabs []string) {
 	}
 }
 
-func (r *relayState) back() {
+func (m *model) relayBack() {
+	r := &m.relayState
 	switch r.panel {
 	case "context":
 		r.resetContext()
 	case "skill":
 		r.panel = "overview"
 	case "edit":
-		if r.proposalID != "" {
-			r.panel = "review"
-		} else {
-			r.panel = ""
+		if r.writing {
+			return
 		}
+		r.panel, r.editFrom, r.editContextID = r.editFrom, "", ""
+		r.contextBusy = false
 	case "links":
 		r.target = nil
 		r.panel, r.looseID, r.directory, r.linkQuery, r.otherDirectory = "", "", "", "", false
@@ -175,6 +176,9 @@ func (r *relayState) back() {
 	r.outputRevision++
 	r.output = relayOutput{}
 	r.errorText = ""
+	if r.panel == "context" {
+		m.contextRequest("read", nil)
+	}
 }
 
 func (m *model) relayRestore(req map[string]any) {
@@ -208,6 +212,7 @@ func (m *model) relayFeed() {
 			tabs := []string{"全部", "上次之后", "今天", "项目记忆", "含历史"}
 			if ui.Choice(&r.tab, tabs, tr).FillWidth().Height(28).FontSize(12).DisabledOptions([]bool{false, len(b.Snapshots) == 0, false, false, false}).Changed() {
 				r.page = 0
+				r.outputRevision++
 				r.rebuild()
 			}
 			relayLine(28, func() {

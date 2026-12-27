@@ -265,8 +265,18 @@ func TestWorkspaceNavigation(t *testing.T) {
 		click("网页扩展", false)
 		click("生成配对码", false)
 		click("复制配对码", false)
-		if len(m.adminState.settings.code.Code) != 6 {
-			t.Fatal("未从网页扩展生成本机配对码")
+		code := m.adminState.settings.code.Code
+		if len(code) != 6 || !driver.ClipboardSensitive() || driver.Clipboard() != code {
+			t.Fatal("未使用敏感剪贴板复制本机配对码")
+		}
+		click("快速命令", true)
+		m.menuAction(11)
+		if m.pane != "webpair" || m.adminState.settings.code.Code != code {
+			t.Fatal("取消快速命令后丢失了有效配对码")
+		}
+		click("文件导入", false)
+		if m.adminState.settings.code.Code != "" || driver.Clipboard() != "" {
+			t.Fatal("离开扩展配对后仍保留敏感信息")
 		}
 		click("数据与设置", true)
 		if m.adminState.settings.code.Code != "" {
@@ -276,6 +286,11 @@ func TestWorkspaceNavigation(t *testing.T) {
 		click("配对扩展", false)
 		if m.pane != "webpair" || m.back != "settings" {
 			t.Fatal("扩展配对没有保留原入口")
+		}
+		click("快速命令", true)
+		m.menuAction(11)
+		if m.pane != "webpair" || m.back != "settings" {
+			t.Fatal("取消快速命令后丢失配对与安全入口")
 		}
 		click("返回上一页", true)
 		click("MCP接入", false)
@@ -288,6 +303,12 @@ func TestWorkspaceNavigation(t *testing.T) {
 		if m.pane != "device" || m.device.route != "自动同步与备份" {
 			t.Fatal("备份未直达同步配置")
 		}
+		m.menuAction(2)
+		m.runCommand("device")
+		screen.wait()
+		if m.pane != "device" || m.device.route != "我的设备组" || m.back != "settings" {
+			t.Fatal("设备组命令未定位到设备组或丢失设置入口")
+		}
 		click("返回上一页", true)
 		if m.pane != "settings" || m.adminState.settings.tab != "数据与备份" {
 			t.Fatal("未返回数据与备份")
@@ -297,6 +318,7 @@ func TestWorkspaceNavigation(t *testing.T) {
 		if m.device == nil || m.pane != "relay" {
 			t.Fatal("未打开当前项目的设备面板")
 		}
+		click("快速命令", true)
 		click("项目接力", true)
 		if m.device != nil || m.panel != "" || m.pane != "relay" {
 			t.Fatal("侧栏未返回项目接力")
@@ -308,8 +330,10 @@ func TestWorkspaceNavigation(t *testing.T) {
 			t.Fatal("紧凑侧栏无法打开设备页")
 		}
 		for query, id := range map[string]string{
+			"Sync folder": "vault", "Encrypted link": "vault", "Strict pairing": "security",
+			"Export full ZIP": "storage", "Rebuild index": "storage",
 			"我的设备组": "device", "邀请设备": "device", "Device group": "device", "WebDAV": "vault",
-			"网盘": "vault", "Web extension": "webpair", "导入与同步": "import", "Data & backup": "storage",
+			"网盘": "vault", "Pairing code": "webpair", "Web extension": "webpair", "导入与同步": "import", "Data & backup": "storage",
 		} {
 			actions := m.quickActions(strings.ToLower(query))
 			if len(actions) == 0 || actions[0].id != id {

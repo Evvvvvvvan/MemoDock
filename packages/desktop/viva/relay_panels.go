@@ -271,6 +271,10 @@ func (m *model) relayMark(e *relayEntry, kind, summary string) {
 
 func (m *model) relayEdit(e *relayEntry, p *relayProposal) {
 	r := &m.relayState
+	r.editFrom, r.editContextID = r.panel, ""
+	if r.panel == "context" {
+		r.resetContext()
+	}
 	r.editStamp, r.editKind, r.editSummary, r.proposalID, r.panel = e.Stamp, e.Kind, e.Summary, "", "edit"
 	if p != nil {
 		r.editKind, r.editSummary, r.proposalID = p.Kind, p.Summary, p.ID
@@ -287,6 +291,10 @@ func (m *model) relayEdit(e *relayEntry, p *relayProposal) {
 func (m *model) relayEditor() {
 	r := &m.relayState
 	e := r.entries[r.editStamp]
+	if e == nil && (r.busy || r.contextBusy) {
+		relayHint(tr("正在读取项目…"))
+		return
+	}
 	if e == nil || e.RetiredBy != "" {
 		relayHint(tr("原文已变化或被替代，请返回项目重新选择。"))
 		return
@@ -309,8 +317,8 @@ func (m *model) relayEditor() {
 			}
 		}
 		ui.Spacer()
-		if ui.Button(tr("取消")).Small().Ghost().Clicked() {
-			r.back()
+		if ui.Button(tr("取消")).Small().Ghost().Disabled(r.writing).Clicked() {
+			m.relayBack()
 		}
 		if ui.Button(tr("确认记忆")).Small().Primary().Disabled(r.busy || strings.TrimSpace(r.editSummary) == "").Clicked() {
 			if r.proposalID != "" {

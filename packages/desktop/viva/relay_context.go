@@ -11,7 +11,7 @@ import (
 )
 
 func (r *relayState) resetContext() {
-	r.context, r.contextBusy, r.contextPage = backend.ProjectContext{}, false, 0
+	r.context, r.contextBusy = backend.ProjectContext{}, false
 	r.outputRevision++
 	if r.panel == "context" {
 		r.panel = ""
@@ -31,7 +31,9 @@ func (m *model) contextAction(action string, args map[string]any) func() {
 
 func (m *model) contextRequest(action string, args map[string]any) {
 	r := &m.relayState
-	if r.contextBusy || r.project == "" || r.panel != "context" {
+	panel := r.panel
+	resumeEdit := panel == "edit" && r.editContextID != "" && action == "entry"
+	if r.contextBusy || r.project == "" || panel != "context" && !resumeEdit {
 		return
 	}
 	if args == nil {
@@ -42,7 +44,7 @@ func (m *model) contextRequest(action string, args map[string]any) {
 	r.outputRevision++
 	project, rev := r.project, r.outputRevision
 	m.backend("contextPanel", []any{args}, nil, func(raw json.RawMessage, err error) {
-		if m.pane != "relay" || r.panel != "context" || r.project != project || r.outputRevision != rev {
+		if m.pane != "relay" || r.panel != panel || r.project != project || r.outputRevision != rev {
 			return
 		}
 		r.contextBusy = false
@@ -53,8 +55,12 @@ func (m *model) contextRequest(action string, args map[string]any) {
 		switch action {
 		case "entry":
 			var e relayEntry
-			if json.Unmarshal(raw, &e) != nil || e.Source.Project != project || e.Stamp == "" {
+			if json.Unmarshal(raw, &e) != nil || e.Source.Project != project || e.Stamp == "" || resumeEdit && e.Stamp != r.editStamp {
 				r.errorText = tr("原文已变化，请刷新项目后重新定位")
+				return
+			}
+			if resumeEdit {
+				r.entries[e.Stamp] = &e
 				return
 			}
 			if args["edit"] == true {
@@ -63,8 +69,8 @@ func (m *model) contextRequest(action string, args map[string]any) {
 					e.Suggestion.Kind, _ = args["kind"].(string)
 					e.Suggestion.Summary, _ = args["summary"].(string)
 				}
-				r.back()
 				m.relayEdit(&e, nil)
+				r.editContextID, _ = args["id"].(string)
 			} else {
 				m.relayJump(&e)
 			}
@@ -151,8 +157,9 @@ func (m *model) contextTabs() {
 			return fmt.Sprintf("%s · %d", tr(tab), view.ReviewCount+view.Proposals)
 		}
 		return tr(tab)
-	}).FillWidth().Height(30).FontSize(12).Changed() {
+	}).FillWidth().Height(30).FontSize(12).Disabled(r.contextBusy).Changed() {
 		r.contextPage = 0
+		r.outputRevision++
 	}
 }
 
@@ -214,7 +221,7 @@ func (m *model) contextPanel() {
 		items = view.Review
 		relayHint(tr("此处内容不会自动装载。核对原文后可编辑并确认，或隐藏不再需要的记录。"))
 		if view.Proposals > 0 && ui.Button(fmt.Sprintf(tr("审核外部候选 · %d"), view.Proposals)).Small().Outline().Disabled(busy).Clicked() {
-			r.back()
+			m.relayBack()
 			r.checked, r.included, r.panel = map[string]bool{}, map[string]bool{}, "review"
 			m.relayEnter()
 			return
@@ -233,6 +240,7 @@ func (m *model) contextPanel() {
 		}
 	}
 	if len(items) == 0 {
+		r.contextPage = 0
 		relayHint(tr("暂无可显示的条目"))
 		return
 	}

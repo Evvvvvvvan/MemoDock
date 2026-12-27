@@ -161,6 +161,14 @@ func TestDevicePage(t *testing.T) {
 		if d.group.Role != "member" || d.group.tab != "组内发送" || len(d.source.Projects) != 2 {
 			t.Fatal("未从独立页进入组内发送或加载本机项目")
 		}
+		d.group.selected[receiver.group.ID] = true
+		a.click("codex · " + d.source.Conversations[0].Title)
+		a.click(tr("包含项目记忆"))
+		a.run("局域网直连")
+		a.run("我的设备组")
+		if len(d.group.recipients()) != 0 || len(d.selected) != 0 || d.memories {
+			t.Fatal("切换发送方式后仍保留收件人或发送内容")
+		}
 		b.run("自动同步与备份")
 		if !receiver.vault.loaded || receiver.vault.Enabled || b.driver.Clipboard() != "" {
 			t.Fatal("未独立读取同步状态或擅自开启同步")
@@ -183,6 +191,11 @@ func TestDevicePage(t *testing.T) {
 		if !d.selected[old.ID] || !d.memories {
 			t.Fatal("发送前无法勾选对话和记忆")
 		}
+		d.query = "no matching conversation"
+		a.click(tr("清除筛选"))
+		if d.query != "" || !d.selected[old.ID] {
+			t.Fatal("未能查看筛选外的发送内容")
+		}
 		a.click(tr("发送项目"))
 		a.click(filepath.Base(second) + "   " + filepath.Dir(second))
 		a.wait()
@@ -197,6 +210,11 @@ func TestDevicePage(t *testing.T) {
 		if a.relayState.device != d || d.State != "offering" || d.Invite == "" || a.driver.Clipboard() != d.Invite {
 			t.Fatal("重复点击设备互联中断了有效邀请")
 		}
+		a.menuAction(2)
+		a.menuAction(11)
+		if a.pane != "device" || a.relayState.device != d || d.State != "offering" || d.Invite == "" || a.driver.Clipboard() != d.Invite {
+			t.Fatal("取消快速命令中断了有效邀请")
+		}
 		receiver.target = t.TempDir()
 		b.driver.SetClipboard(d.Invite)
 		b.click(tr("粘贴"))
@@ -204,13 +222,25 @@ func TestDevicePage(t *testing.T) {
 		if receiver.State != "preview" || len(receiver.Titles) != 1 || receiver.Titles[0] != d.source.Conversations[0].Title || receiver.Memories != 0 {
 			t.Fatal("预览与切换后的项目不符")
 		}
+		b.menuAction(2)
+		b.menuAction(11)
+		if b.device != receiver || receiver.State != "preview" {
+			t.Fatal("取消快速命令丢失了接收预览")
+		}
+		b.run("放弃预览")
+		if b.pane != "device" || b.device == receiver || b.device.target != receiver.target || b.device.State != "" || b.device.route != "局域网直连" {
+			t.Fatal("放弃预览应留在接收页并保留目标目录")
+		}
 		b.openView("import", "")
 		b.wait()
 		a.menuAction(2)
+		a.runCommand("import")
 		a.wait()
-		if a.pane != "commands" || b.pane != "import" || a.relayState.device != nil || b.relayState.device != nil || a.driver.Clipboard() != "" || d.Invite != "" {
+		if a.pane != "import" || b.pane != "import" || a.relayState.device != nil || b.relayState.device != nil || a.driver.Clipboard() != "" || d.Invite != "" {
 			t.Fatal("离开设备页后仍保留邀请或预览")
 		}
+		a.openView("device", "局域网直连")
+		a.menuAction(2)
 		a.goBack()
 		if a.pane != "device" || a.relayState.device == d || a.relayState.device.route != "局域网直连" || a.relayState.device.State != "" {
 			t.Fatal("返回未恢复原标签或复用了旧会话")

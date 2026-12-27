@@ -110,6 +110,7 @@ type relayState struct {
 	directory, looseID, linkQuery, memoryFilter     string
 	otherDirectory                                  bool
 	editStamp, editKind, editSummary, proposalID    string
+	editFrom, editContextID                         string
 	checked, included                               map[string]bool
 	output                                          relayOutput
 	selectedSkill, skillVersion                     string
@@ -190,10 +191,12 @@ func (m *model) relayJump(e *relayEntry) {
 	if e == nil {
 		return
 	}
-	rev, output := m.relayState.revision, m.relayState.outputRevision
+	r := &m.relayState
+	r.outputRevision++
+	rev, output, panel := r.revision, r.outputRevision, r.panel
 	var data struct{ Conversation detail }
 	m.api("GET", "/api/conversations/"+url.PathEscape(e.ConversationID), nil, &data, func(err error) {
-		if m.pane != "relay" || rev != m.relayState.revision || output != m.relayState.outputRevision {
+		if m.pane != "relay" || rev != r.revision || output != r.outputRevision || panel != r.panel {
 			return
 		}
 		if err != nil {
@@ -356,6 +359,7 @@ func (m *model) relayApply(b relayBoard, req map[string]any, restore bool) {
 	}
 	if restore || r.project != b.Project {
 		r.resetContext()
+		r.contextTab, r.contextPage, r.editFrom, r.editContextID = "", 0, "", ""
 		r.project = b.Project
 		r.goal, r.query, r.filter, r.tab, r.panel, r.memoryFilter = "", "", "", "全部", "", ""
 		r.looseID, r.directory, r.linkQuery, r.otherDirectory = "", "", "", false
@@ -379,7 +383,12 @@ func (m *model) relayApply(b relayBoard, req map[string]any, restore bool) {
 		r.savedGoal = r.goal
 	}
 	if op != "read" && op != "embedding" {
-		r.panel, r.looseID, r.directory, r.otherDirectory = "", "", "", false
+		if r.panel == "edit" {
+			m.relayBack()
+		} else {
+			r.panel = ""
+		}
+		r.looseID, r.directory, r.otherDirectory = "", "", false
 		if op == "save" {
 			r.savedGoal, _ = req["goal"].(string)
 			r.tab = "全部"
@@ -408,7 +417,7 @@ func (m *model) relayApply(b relayBoard, req map[string]any, restore bool) {
 			}
 		}
 		if r.panel == "privacy" {
-			r.back()
+			m.relayBack()
 		}
 		m.notice(tr("已排除被替代、失效或已解绑的原文"))
 	}
@@ -452,6 +461,9 @@ func (m *model) relayApply(b relayBoard, req map[string]any, restore bool) {
 	m.relayCompose(false)
 	if r.panel == "context" && !r.contextBusy {
 		m.contextRequest("read", nil)
+	} else if r.panel == "edit" && r.editContextID != "" && r.entries[r.editStamp] == nil {
+		// 上下文中的旧消息可能不在动态列表内，按原条目标识重新核对，不占用交接选区。
+		m.contextRequest("entry", map[string]any{"id": r.editContextID})
 	}
 }
 
@@ -571,7 +583,7 @@ func (m *model) relayPick(stamps []string) {
 		r.clearDraft()
 		r.selected = next
 		if len(next) == 0 && r.panel == "privacy" {
-			r.back()
+			m.relayBack()
 		}
 		m.relayCompose(false)
 	})
@@ -651,9 +663,9 @@ func (m *model) relayTool(action string, entries []*relayEntry) {
 	}
 	r.outputRevision++
 	rev := r.outputRevision
-	project, panel := r.project, r.panel
+	project, panel, revision := r.project, r.panel, r.revision
 	m.backend("relayNative", []any{req}, nil, func(raw json.RawMessage, err error) {
-		if rev != r.outputRevision || project != r.project || panel != r.panel || m.pane != "relay" {
+		if rev != r.outputRevision || revision != r.revision || project != r.project || panel != r.panel || m.pane != "relay" {
 			return
 		}
 		if err != nil {

@@ -20,21 +20,26 @@ func (m *model) open() error {
 	config := app.Config{
 		Title: "MemoDock", Width: max(minWindowWidth, m.layout.width), Height: max(minWindowHeight, m.layout.height), MinWidth: minWindowWidth, MinHeight: minWindowHeight,
 		OnFileDrop: func(e gfx.FileDropEvent) gfx.EventResult {
-			if m.pane != "import" && m.pane != "agents" && m.pane != "webpair" || m.importing || m.doc.Text != "" {
+			if m.pane != "import" || m.importing || m.doc.Text != "" {
 				return gfx.EventResult{}
 			}
 			if e.Phase == gfx.FileDropDrop && len(e.Paths) > 0 {
-				if m.pane != "import" {
-					m.openView("import", "")
-				}
 				m.importFile(e.Paths[0])
 			}
 			return gfx.EventResult{Handled: true, Repaint: true}
 		},
 		Invalidator: &m.wake,
 		OnCloseRequest: func(allow func()) {
+			m.clearPairingCode()
 			if m.relayState.device != nil {
-				m.goBack()
+				if m.pane == "commands" {
+					m.goBack()
+				}
+				if m.pane == "device" {
+					m.leavePane()
+				} else {
+					m.goBack()
+				}
 			}
 			if runtime.GOOS == "windows" && !trayReady {
 				allow()
@@ -334,7 +339,7 @@ func (m *model) backLabel() string {
 		return tr("返回附件")
 	case m.attachmentPreview.ID != "":
 		return tr("返回阅读")
-	case m.pane == "commands" && m.commandFrom != "", m.pane == "relay" && m.relayState.panel != "":
+	case m.pane == "commands" && m.commandFrom != "", m.pane == "relay" && m.relayState.panel != "", m.pane == "device" && m.device != nil && m.device.State != "":
 		return tr("返回上一页")
 	case m.back == "attachments":
 		return tr("返回附件")
@@ -388,7 +393,7 @@ func (m *model) sidebar() {
 				ui.Text(commandKeys).FontSize(11).Muted()
 			}
 		})
-		if command.Clicked() && m.pane != "commands" {
+		if command.Clicked() {
 			m.openView("commands", "")
 		}
 		ui.Row().Height(4)
@@ -482,9 +487,11 @@ func (m *model) sidebar() {
 				m.openView("import", "")
 			}
 		})
-		m.nav("tool:point.3.connected.trianglepath.dotted", tr("设备互联"), -1, m.relayState.device != nil, func() {
+		m.nav("tool:point.3.connected.trianglepath.dotted", tr("设备互联"), -1, m.pane != "commands" && m.relayState.device != nil, func() {
 			if m.relayState.device == nil {
 				m.openView("device", "")
+			} else if m.pane == "commands" {
+				m.goBack()
 			}
 		})
 		settings := m.pane == "settings" || m.pane == "mcp"

@@ -148,6 +148,24 @@ func TestListWindow(t *testing.T) {
 	if v.position != (listPosition{ID: "c", Index: 2, Inset: 7}) {
 		t.Fatal("记录已删除时没有退到最近的有效位置")
 	}
+	m.starred, m.selected = true, "b"
+	m.listFilters()
+	m.manage.selection = map[string]bool{"a": true, "b": true, "offscreen": true}
+	m.search(false, true)
+	m.dispatch(packet{ID: m.nextID, Result: json.RawMessage(`{"ids":["b","offscreen"],"items":[{"id":"b"}],"selected":{"id":"b"}}`)})
+	if len(m.manage.selection) != 2 || !m.manage.selection["b"] || !m.manage.selection["offscreen"] {
+		t.Fatal("刷新收藏应排除已取消收藏的对话并保留屏幕外的有效选择")
+	}
+	m.search(false, true)
+	m.dispatch(packet{ID: m.nextID, Error: "failed"})
+	if !m.chatView.failed {
+		t.Fatal("刷新失败后不得沿用旧结果批量操作")
+	}
+	before := m.nextID
+	m.applyBatch("star")
+	if m.nextID != before || m.manage.busy {
+		t.Fatal("检索失败时仍提交了批量操作")
+	}
 }
 
 func TestListClearFilters(t *testing.T) {

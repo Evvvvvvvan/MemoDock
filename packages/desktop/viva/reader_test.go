@@ -588,6 +588,13 @@ func TestCommandResultNavigation(t *testing.T) {
 	if m.pane != "import" {
 		t.Fatal("再次返回应回到打开快速命令前的页面")
 	}
+	m.pane, m.back = "", "attachments"
+	m.menuAction(2)
+	m.menuAction(11)
+	if m.pane != "" || m.back != "attachments" {
+		t.Fatal("取消快速命令后应仍能从原文返回附件")
+	}
+	m.stopCommand()
 }
 
 func mathTestAssets() string {

@@ -46,7 +46,7 @@ type toolState struct {
 	imported                         *importSummary
 	commands                         []summary
 	command, commandFrom             string
-	commandRoute                     string
+	commandRoute, commandBack        string
 	commandFocus, commandPending     bool
 	commandRev                       int
 	stopCommand, stopAttach          func()
@@ -108,7 +108,7 @@ func (m *model) importPage() {
 					ui.Text(m.filename).Width(0).Grow(1).Ellipsis().EllipsisTooltip(true).FontSize(15).Bold()
 					ui.Text(m.doc.Format).FontSize(12).Muted()
 				})
-				hint, button := tr("文档仅保存在本机，导入后可在项目接力中关联。"), tr("确认导入文档")
+				hint, button := tr("导入后可在项目接力中关联。开启双向同步或仅备份时，文档会加密上传到所选位置。"), tr("确认导入文档")
 				if chat {
 					hint, button = tr("请核对角色和正文。确认后将整段对话存入本机，预览仅展示开头部分。"), tr("确认导入对话")
 				}
@@ -434,15 +434,15 @@ func (m *model) quickActions(query string) []quickAction {
 		{"附件", "paperclip", "attachments", "", "文件 attachments"},
 		{"导入到记忆坞", "square.and.arrow.down", "import", "导入与同步", "导入与同步 文件导入 import & sync files zip json"},
 		{"本地同步与来源", "externaldrive", "agents", "导入与同步", "管理来源 本地Agent local sync sources"},
-		{"浏览器扩展配对", "point.3.connected.trianglepath.dotted", "webpair", "导入与同步", "配对扩展 网页扩展 配对码 web extension chrome edge"},
+		{"浏览器扩展配对", "point.3.connected.trianglepath.dotted", "webpair", "导入与同步", "配对扩展 网页扩展 配对码 web extension chrome edge one-time pairing code"},
 		{"设备互联", "point.3.connected.trianglepath.dotted", "device", "我的设备组", "多机 我的设备组 邀请设备 设备配对 建立中心 加入设备组 device group devices hub pair invite cluster"},
 		{"局域网收发", "point.3.connected.trianglepath.dotted", "lan", "设备互联", "局域网直连 发送 接收 local network"},
-		{"跨设备同步与备份", "arrow.triangle.2.circlepath", "vault", "设备互联", "云端 云备份 网盘 同步文件夹 备份恢复 自动同步与备份 换机 加密链接 sync & backup webdav cloud onedrive icloud dropbox"},
+		{"跨设备同步与备份", "arrow.triangle.2.circlepath", "vault", "设备互联", "云端 云备份 网盘 同步文件夹 备份恢复 自动同步与备份 换机 加密链接 sync & backup sync folder encrypted link webdav cloud onedrive icloud dropbox"},
 		{"MCP接入", "point.3.connected.trianglepath.dotted", "mcp", "数据与设置", "客户端 mcp clients stdio"},
 		{"检索试跑", "magnifyingglass", "playground", "MCP接入", "mcp检索"},
 		{"取用记录", "list.bullet", "activity", "MCP接入", "mcp记录"},
-		{"本地备份与恢复", "externaldrive", "storage", "数据与设置", "数据与备份 数据目录 导出 快照 恢复 清理 索引 data & backup restore"},
-		{"配对与安全", "gearshape", "security", "数据与设置", "权限 严格配对 端口 地址 port"},
+		{"本地备份与恢复", "externaldrive", "storage", "数据与设置", "数据与备份 数据目录 导出完整 ZIP 快照 恢复 清理孤立附件 重建索引 data & backup restore export full zip rebuild index open folder"},
+		{"配对与安全", "gearshape", "security", "数据与设置", "权限 严格配对 端口 地址 port strict pairing"},
 		{"切换深色或浅色外观", "gearshape", "theme", "常规", "外观 主题 dark light"},
 		{"立即创建数据库快照备份", "externaldrive", "backup", "数据与备份", "本机快照 snapshot"},
 		{"数据与设置", "gearshape", "settings", "常规", "语言 更新 启动 update language settings"},
@@ -567,6 +567,8 @@ func (m *model) commandsPage() {
 
 func (m *model) runCommand(cmd string) {
 	switch cmd {
+	case "device":
+		m.openView("device", "我的设备组")
 	case "lan":
 		m.openView("device", "局域网直连")
 	case "vault":
@@ -597,7 +599,9 @@ func (m *model) runCommand(cmd string) {
 		m.api("POST", "/api/backup", nil, nil, func(err error) {
 			if err == nil {
 				m.notice(tr("数据库快照已保存"))
-				m.adminChanged("backup_restored")
+				if m.pane == "settings" && m.adminState.settings.tab == "数据与备份" {
+					m.adminReload()
+				}
 			} else {
 				m.fail(err)
 			}

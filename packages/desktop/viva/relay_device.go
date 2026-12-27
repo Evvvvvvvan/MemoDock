@@ -56,12 +56,16 @@ func (m *model) clearDeviceSecrets(d *devicePanel) {
 	}
 	d.code, d.Invite, d.group.Invite = "", "", ""
 	d.vault.key, d.vault.password, d.vault.saved = "", "", false
-	if d.clear != nil {
+	m.clearSecret(&d.clear)
+}
+
+func (m *model) clearSecret(clear *func() (bool, error)) {
+	if *clear != nil {
 		// Viva仅清除本次复制的内容，保留后来复制的文本。
-		if _, err := d.clear(); err != nil {
+		if _, err := (*clear)(); err != nil {
 			m.notice(tr("无法清除剪贴板中的敏感内容，请手动清除"))
 		}
-		d.clear = nil
+		*clear = nil
 	}
 }
 
@@ -91,7 +95,7 @@ func (m *model) closeDevice() {
 }
 
 func (m *model) setDeviceError(text string) {
-	if m.pane == "device" {
+	if m.pane == "device" || m.pane == "commands" && m.commandFrom == "device" {
 		m.relayState.device.errorText = text
 	} else {
 		m.relayState.errorText = text
@@ -252,6 +256,7 @@ func (m *model) deviceView() {
 		}
 		if ui.Choice(&d.mode, []string{"发送", "接收"}, tr).FillWidth().Height(30).DisabledOptions([]bool{m.pane != "device" && r.project == "" || d.busy != "", d.busy != ""}).Changed() {
 			d.code = ""
+			d.resetSelection()
 			m.setDeviceError("")
 			if m.pane == "device" && d.mode == "发送" {
 				m.loadDeviceProjects(d, d.source.Project)
@@ -344,14 +349,18 @@ func (m *model) deviceView() {
 
 func (m *model) copySecret(d *devicePanel, label, secret string) {
 	if ui.Button(label).Primary().Disabled(secret == "" || d.busy != "" && d.busy != "status").Clicked() {
-		clear, err := app.SetSensitiveClipboardText(secret)
-		if err != nil {
-			m.notice(tr("复制失败，请重新尝试"))
-		} else {
-			d.clear = clear
-			m.notice(tr("已复制到剪贴板"))
-		}
+		m.copySensitiveText(secret, &d.clear)
 	}
+}
+
+func (m *model) copySensitiveText(secret string, clear *func() (bool, error)) {
+	reset, err := app.SetSensitiveClipboardText(secret)
+	if err != nil {
+		m.notice(tr("复制失败，请重新尝试"))
+		return
+	}
+	*clear = reset
+	m.notice(tr("已复制到剪贴板"))
 }
 
 func (m *model) deviceTarget(d *devicePanel) {
@@ -448,13 +457,29 @@ func (m *model) deviceContents(d *devicePanel) {
 	chats := d.source.Conversations
 	choices := make([]int, 0, len(chats))
 	q := strings.ToLower(strings.TrimSpace(d.query))
+	hidden := len(d.selected)
 	for i, c := range chats {
 		if !c.Imported && (q == "" || strings.Contains(strings.ToLower(m.relaySourceName(c)), q)) {
 			choices = append(choices, i)
+			if d.selected[c.ID] {
+				hidden--
+			}
 		}
 	}
+	if hidden > 0 {
+		relayLine(28, func() {
+			ui.Textf(tr("另有 %d 段已选对话不在当前筛选内，仍会发送。"), hidden).FontSize(13).Bold()
+			if ui.Button(tr("清除筛选")).Small().Outline().Disabled(busy).Clicked() {
+				d.query, d.page = "", 0
+			}
+		})
+	}
 	if len(choices) == 0 {
-		relayHint(tr("没有可选对话。已接收的对话不能在这里手动转发。"))
+		if q != "" {
+			relayHint(tr("没有匹配的对话"))
+		} else {
+			relayHint(tr("没有可选对话。已接收的对话不能在这里手动转发。"))
+		}
 		return
 	}
 	d.page = min(d.page, (len(choices)-1)/relayPageSize)

@@ -367,6 +367,16 @@ func (m *model) search(debounce, refreshing bool) {
 				m.revealRow = ""
 			}
 			v.replace(data.IDs, data.Offset)
+			// 多选覆盖整个查询结果，刷新后只保留仍在结果内的对话。
+			if len(m.manage.selection) > 0 {
+				kept := make(map[string]bool, len(m.manage.selection))
+				for _, id := range data.IDs {
+					if m.manage.selection[id] {
+						kept[id] = true
+					}
+				}
+				m.manage.selection = kept
+			}
 			m.rows, m.total = data.Items, len(data.IDs)
 			if data.Selected != nil && data.Selected.ID == m.selected {
 				m.syncReaderSummary(*data.Selected)

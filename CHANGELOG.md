@@ -1,3 +1,33 @@
+## MemoDock 0.0.26
+
+**[Mac (Apple silicon) ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-macos-arm64.zip) · [Mac (Intel) ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-macos-x64.zip) · [Windows EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-windows-x64.exe)** · [Mac (Apple silicon) DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-macos-arm64.dmg) · [Mac (Intel) DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-macos-x64.dmg) · [Windows installer / 安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-windows-x64.zip) · [Chrome / Edge 1.2.9](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-browser-extension.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/SHA256SUMS.txt)
+
+### 中文 · 在侧栏直接找到设备互联、导入和备份
+
+#### 🎨 体验优化
+
+- **连接另一台电脑** 在侧栏打开「设备互联」，直接管理设备组、局域网收发和自动同步与备份。新电脑没有项目也能加入。要发送当前项目时，仍可从「项目接力」进入。
+- **集中管理对话来源** 在「导入与同步」切换文件导入、本地同步和网页扩展。在「数据与设置」管理外观、配对与安全、MCP接入及本机备份。Chrome和Edge扩展1.2.9同步更新了配对提示。
+- **更快回到原文** 对话、收藏、附件和项目接力固定在侧栏。阅读页可以直接查找、查看目录、专注阅读或打开续聊预览。项目接力按整理交接、进度记录、记忆概览、待审核和上下文分组。
+- **用快捷键直达功能** 按⌘K或Ctrl+K，输入配对码、WebDAV、网盘或MCP。按Esc可回到原页面，保留正在使用的设备邀请和接收预览。
+
+#### 🛠 问题修复
+
+- **避免误选** 切换发送方式和项目时重新勾选对话、记忆和设备。刷新列表时移除已经不符合筛选条件的批量选择。清理附件前请单独备份原件，数据库快照不含附件文件。
+
+### English · Open Devices, imports and backups from the sidebar
+
+#### 🎨 Improvements
+
+- **Connect another computer** Open Devices for device groups, local transfers and automatic sync and backup. You can join a group with an empty library. Open Devices from Project handoff to send from the current project.
+- **Manage sources in one place** Import & sync brings together files, local sources and the web extension. Open Settings & data for appearance, pairing and security, MCP and local backups. Chrome and Edge extension 1.2.9 updates the pairing instructions.
+- **Find a source and pick up where you left off** Chats, starred chats, attachments and Project handoff stay in the sidebar. The reader brings search, outline, focus and continuation previews closer. Project handoff groups preparation, checkpoints, memories, review and context.
+- **Jump to a task** Press ⌘K or Ctrl+K and search for pairing code, WebDAV, cloud or MCP. Press Esc to return without interrupting an active device invite or incoming preview.
+
+#### 🛠 Fixes
+
+- **Keep selections in scope** Switching transfer methods or projects clears selected chats, memories and recipients. Refreshing a list drops selections outside the results. Back up attachment files separately before cleanup. Database snapshots do not contain the files.
+
 ## MemoDock 0.0.25
 
 **[Mac (Apple silicon) ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-arm64.zip) · [Mac (Intel) ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-x64.zip) · [Windows EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64.exe)** · [Mac (Apple silicon) DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-arm64.dmg) · [Mac (Intel) DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-macos-x64.dmg) · [Windows installer / 安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-windows-x64.zip) · [Chrome / Edge 1.2.8](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/MemoDock-0.0.25-browser-extension.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.25/SHA256SUMS.txt)

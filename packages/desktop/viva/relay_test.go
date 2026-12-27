@@ -360,6 +360,11 @@ func TestRelayNavigationAndCancel(t *testing.T) {
 	if r.panel != "overview" {
 		t.Fatal("未进入记忆概览")
 	}
+	click("编辑记忆")
+	click("取消")
+	if r.panel != "overview" {
+		t.Fatal("取消编辑后没有返回记忆概览")
+	}
 	click("返回")
 	if r.panel != "" {
 		t.Fatal("未返回接力主视图")
@@ -407,6 +412,11 @@ func TestRelayNavigationAndCancel(t *testing.T) {
 	}
 	m.dispatch(packet{ID: r.read, Result: raw})
 	m.dispatch(packet{ID: m.nextID, Result: json.RawMessage(`{"value":"手写稿"}`)})
+	click("编辑")
+	click("返回")
+	if r.panel != "review" || !r.included["a"] {
+		t.Fatal("查看用户要求后应回到待审核并保留勾选")
+	}
 	click("返回")
 	if r.panel != "" || !r.manual || r.draft != "手写稿" || r.composed == nil || r.composed.Value != r.draft {
 		t.Fatal("查看候选后应能继续编辑并预览原交接稿")
@@ -430,6 +440,25 @@ func TestRelayNavigationAndCancel(t *testing.T) {
 	m.dispatch(packet{ID: id, Error: "检索已取消"})
 	if r.errorText != "" || r.entries != nil || r.composed != nil || r.busy {
 		t.Fatal("离开项目后旧请求仍能覆盖状态")
+	}
+}
+
+func TestRelayProjectSwitchIgnoresEarlierResults(t *testing.T) {
+	m := relayFixture(t)
+	r := &m.relayState
+	m.pending, m.requests = map[int64]callback{}, make(chan []byte, 8)
+	r.panel, r.contextTab, r.contextPage = "context", "需要核对", 2
+	r.context = backend.ProjectContext{ProjectID: "old"}
+	m.relayRestore(map[string]any{"type": "read", "project": "/second"})
+	earlier := r.read
+	m.relayRestore(map[string]any{"type": "read", "project": "/third"})
+	if earlier == 0 || r.read == 0 || earlier == r.read {
+		t.Fatal("连续切换项目应分别请求最新项目")
+	}
+	m.dispatch(packet{ID: r.read, Result: json.RawMessage(`{"project":"/third"}`)})
+	m.dispatch(packet{ID: earlier, Result: json.RawMessage(`{"project":"/second"}`)})
+	if r.project != "/third" || r.panel != "" || r.context.ProjectID != "" || r.contextTab != "" || r.contextPage != 0 || r.contextBusy {
+		t.Fatal("项目切换后不应带入旧面板或应用晚到的项目结果")
 	}
 }
 

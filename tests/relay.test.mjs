@@ -122,6 +122,38 @@ test('不同问题的相同回复不能复用旧原件、思考和已确认标�
   }
 });
 
+test('不同问题的相同回复在换图后失效，重排或分批加载仍保留原件和决定', (t) => {
+  const { store, load, memory, project } = setup(t);
+  for (const [i, content] of ['[图片附件]', '核对图片', '核对图片'].entries()) {
+    const save = (keys, first = false) => store.getConversation(store.upsertConversation({
+      platform: 'chatgpt', sourceKind: 'web_dom', externalId: 'images-' + i, workspaceCwd: project, title: '资料',
+      messages: [
+        { role: 'user', content, attachments: [...keys].map((key, j) => ({
+          filename: 'image-' + j + '.png',
+          ...(i === 1 ? { sourceUrl: 'https://example.invalid/' + key } : { dataUrl: 'data:image/png,' + key }),
+          ...(i === 2 ? { sourceUrl: 'https://example.invalid/preview/' + j } : {}),
+        })) },
+        { role: 'assistant', content: 'OK', ...(first ? { thinking: '依据A', attachments: [{ filename: 'A.txt' }] } : {}) },
+      ],
+    }).id);
+    const old = save('AS', true);
+    const ref = load().entries.find(e => e.conversationId === old.id && e.seq === 1);
+    load({ type: 'mark', ref, kind: 'decision', summary: '适用A' });
+    for (const keys of ['SA', 'S']) {
+      const [question, answer] = save(keys).messages;
+      assert.equal(question.attachments.length, 2);
+      assert.equal(answer.id, old.messages[1].id);
+      assert.equal(memory().length, 1);
+    }
+    const [question, answer] = save('SB').messages;
+    assert.equal(question.attachments.length, 2);
+    assert.notEqual(answer.id, old.messages[1].id);
+    assert.equal(answer.thinking, '');
+    assert.equal(answer.attachments.length, 0);
+    assert.equal(memory().length, 0);
+  }
+});
+
 test('网页局部加载时已确认的原话仍可检索', (t) => {
   const { store, load, memory } = setup(t);
   const messages = ['问题一', '回答一', '问题二', '回答二'].map((content, i) => ({

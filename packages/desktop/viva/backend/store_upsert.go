@@ -34,42 +34,76 @@ func storeFirst(values ...string) string {
 // 只有从本地归档读回的记录允许复用文件路径，外部输入不能伪造内部保留标记。
 type savedAttachment struct{ row M }
 
-func mergeStorePair(old, next M, web bool) M {
+func mergeStorePair(old, next M, webDigests map[string]string) M {
 	item := gomaps.Clone(next)
 	item["thinking"] = storeFirst(str(next["thinking"]), str(old["thinking"]))
-	if web {
+	if webDigests != nil {
 		item["createdAt"] = storeFirst(str(next["createdAt"]), str(old["createdAt"]))
 	}
 	previous, files := maps(old["attachments"]), maps(next["attachments"])
-	if len(previous) > 0 && (web || len(files) == 0) {
-		// 网页可能分批加载或重排附件。只复用同一来源的原件，没有来源时才核对文件名。
-		merged := make([]M, 0, len(files)+len(previous))
-		used := make([]bool, len(previous))
-		for _, f := range files {
-			source := str(f["sourceUrl"])
-			for i, prev := range previous {
-				if used[i] || str(prev["sourceUrl"]) != source {
-					continue
+	if len(previous) > 0 && (webDigests != nil || len(files) == 0) {
+		item["attachments"], _ = mergeStoreFiles(previous, files, webDigests)
+	}
+	return item
+}
+
+func webImages(files []M) []M {
+	var images []M
+	for _, f := range files {
+		if strings.HasPrefix(str(f["mimeType"]), "image/") || strings.HasPrefix(str(f["dataUrl"]), "data:image/") ||
+			str(f["sourceUrl"]) != "" && strings.HasPrefix(importMime(nil, str(f["filename"]), ""), "image/") {
+			images = append(images, f)
+		}
+	}
+	return images
+}
+
+// 网页可能分批加载或重排附件。只复用同一来源的原件，没有来源时才核对文件名。
+func mergeStoreFiles(previous, files []M, digests map[string]string) ([]M, bool) {
+	merged := make([]M, 0, len(files)+len(previous))
+	used := make([]bool, len(previous))
+	for _, f := range files {
+		source := str(f["sourceUrl"])
+		digest := ""
+		if raw := str(f["dataUrl"]); strings.HasPrefix(raw, "data:image/") {
+			var ok bool
+			if digest, ok = digests[raw]; !ok {
+				var err error
+				_, _, digest, err = storeDataURL(raw)
+				if err != nil {
+					// 非法原件交由入库流程报错，不能复用旧引用。
+					return files, false
 				}
+				digests[raw] = digest
+			}
+		}
+		for i, prev := range previous {
+			if used[i] {
+				continue
+			}
+			same := source != "" && source == prev["sourceUrl"]
+			if digest != "" && str(prev["localPath"]) != "" {
+				same = digest == prev["sha256"]
+			} else if source == "" && str(prev["sourceUrl"]) == "" {
 				// 无链接且有两份文件内容时由入库摘要判重，不能仅凭同名淘汰另一份。
-				if source == "" && (prev["filename"] != f["filename"] || truth(f["dataUrl"]) && truth(prev["localPath"])) {
-					continue
-				}
+				same = prev["filename"] == f["filename"] && !(truth(f["dataUrl"]) && truth(prev["localPath"]))
+			}
+			if same {
 				used[i] = true
 				f = gomaps.Clone(f)
 				f["saved"] = savedAttachment{prev}
 				break
 			}
-			merged = append(merged, f)
 		}
-		for i, file := range previous {
-			if !used[i] {
-				merged = append(merged, M{"filename": file["filename"], "mimeType": file["mimeType"], "sourceUrl": file["sourceUrl"], "saved": savedAttachment{file}})
-			}
-		}
-		item["attachments"] = merged
+		merged = append(merged, f)
 	}
-	return item
+	for i, file := range previous {
+		if !used[i] {
+			merged = append(merged, M{"filename": file["filename"], "mimeType": file["mimeType"], "sourceUrl": file["sourceUrl"], "saved": savedAttachment{file}})
+		}
+	}
+	// 重排和分批加载时，较少的一组能逐张匹配。两边各有不同图片时不能沿用旧回答。
+	return merged, len(merged) == max(len(files), len(previous))
 }
 
 type agentMessageKey struct{ id, role, time string }
@@ -121,7 +155,7 @@ func restoreAgentTimes(old, next []M) {
 func retainAgentFiles(old, msg M) M {
 	files := maps(msg["attachments"])
 	if len(files) == 0 {
-		return mergeStorePair(old, msg, false)
+		return mergeStorePair(old, msg, nil)
 	}
 	for _, f := range files {
 		if f["dataUrl"] != nil || f["saved"] != nil {
@@ -138,7 +172,7 @@ func retainAgentFiles(old, msg M) M {
 }
 
 func savedStoreMessage(old M) M {
-	return mergeStorePair(old, M{"role": old["role"], "content": old["content"], "externalId": old["externalId"], "createdAt": old["createdAt"]}, false)
+	return mergeStorePair(old, M{"role": old["role"], "content": old["content"], "externalId": old["externalId"], "createdAt": old["createdAt"]}, nil)
 }
 
 // 重试时同一来源可能复用步骤号，只有重复时才需要进一步核对角色与时间。
@@ -196,7 +230,7 @@ func mergeStoreAgent(old, next []M, repeated map[string]bool) []M {
 			result = append(result, savedStoreMessage(prev))
 		}
 		result = append(result, next[start:j]...)
-		result = append(result, mergeStorePair(old[i], r, false))
+		result = append(result, mergeStorePair(old[i], r, nil))
 		cursor = i + 1
 		start = j + 1
 	}
@@ -233,6 +267,8 @@ func mergeStoreWeb(old, next []M) ([]M, webPlacement) {
 		return next, webPlacement{replacedTo: len(next)}
 	}
 	oldIDs, newIDs := webIDs(old, true), webIDs(next, false)
+	// 同一张图可能需要与多条重复提问比对，单次合并只解码一次。
+	digests := make(map[string]string)
 	prev := make([]string, len(old))
 	body := make([]string, len(next))
 	for i, r := range old {
@@ -271,35 +307,20 @@ func mergeStoreWeb(old, next []M) ([]M, webPlacement) {
 		}
 		a, b := prev[i], body[j]
 		// 只发图片时占位文字相同。核对消息编号、图片来源或原件，避免回答沿用另一张图的标记。
-		if a == b && (a == "" || a == "[图片附件]") {
+		imageOnly := a == "" || a == "[图片附件]"
+		if a == b && (imageOnly || old[i]["role"] == "user" && old[i]["attachments"] != nil && next[j]["attachments"] != nil) {
 			before, after := maps(old[i]["attachments"]), maps(next[j]["attachments"])
 			if sameID(i, j) || len(before)+len(after) == 0 {
 				return true
 			}
-			for _, file := range after {
-				source := str(file["sourceUrl"])
-				digest := ""
-				if raw := str(file["dataUrl"]); raw != "" {
-					var err error
-					_, _, digest, err = storeDataURL(raw)
-					if err != nil {
-						return false
-					}
-				}
-				for _, prior := range before {
-					if source != "" && source == prior["sourceUrl"] {
-						return true
-					}
-					if digest != "" && str(prior["localPath"]) != "" {
-						if digest == prior["sha256"] {
-							return true
-						}
-					} else if source == "" && str(prior["sourceUrl"]) == "" && file["filename"] == prior["filename"] {
-						return true
-					}
-				}
+			if !imageOnly {
+				before, after = webImages(before), webImages(after)
 			}
-			return false
+			if len(before) == 0 || len(after) == 0 {
+				return !imageOnly
+			}
+			_, compatible := mergeStoreFiles(before, after, digests)
+			return compatible
 		}
 		return a != "" && (a == b || growing && len([]rune(a)) >= 16 && strings.HasPrefix(b, a))
 	}
@@ -373,7 +394,7 @@ func mergeStoreWeb(old, next []M) ([]M, webPlacement) {
 	}
 	for j, msg := range next[prepended:] {
 		if j < overlap || j >= suffix {
-			msg = mergeStorePair(old[anchor+j], msg, true)
+			msg = mergeStorePair(old[anchor+j], msg, digests)
 			msg["externalId"] = storeFirst(newIDs[prepended+j], oldIDs[anchor+j])
 		}
 		result = append(result, msg)

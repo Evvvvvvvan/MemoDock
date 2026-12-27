@@ -281,7 +281,7 @@ export async function upsertLocalSnapshot(
       mimeType: a.mimeType,
       sourceUrl: a.sourceUrl,
       // 纯图片没有链接时只保留短指纹，避免同名图片在离线搜索里串到另一问。
-      ...(!a.sourceUrl && a.dataUrl && (!m.content || m.content === '[图片附件]') ? { _imageKey: hashString(a.dataUrl) } : {}),
+      ...((!a.sourceUrl || m.role === 'user') && a.dataUrl?.startsWith('data:image/') ? { _imageKey: hashString(a.dataUrl) } : {}),
     })),
   }));
   const compactMessages = saved?.messages?.length && (!payload.sourceKind || payload.sourceKind === 'web_dom')

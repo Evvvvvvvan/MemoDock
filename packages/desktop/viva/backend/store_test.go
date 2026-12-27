@@ -412,6 +412,43 @@ func TestWebControlIdentity(t *testing.T) {
 			t.Fatal("控件变化后丢失了早期原话、原件或引用")
 		}
 	}
+	t.Run("ImageQuestions", func(t *testing.T) {
+		for i, content := range []string{"[图片附件]", "核对图片", "核对图片"} {
+			save := func(keys string, first bool) []M {
+				var files []M
+				for j, key := range keys {
+					f := M{"filename": "image-" + strconv.Itoa(j) + ".png"}
+					if i == 1 {
+						f["sourceUrl"] = "https://example.invalid/" + string(key)
+					} else {
+						f["dataUrl"] = "data:image/png," + string(key)
+					}
+					if i == 2 {
+						f["sourceUrl"] = "https://example.invalid/preview/" + strconv.Itoa(j)
+					}
+					files = append(files, f)
+				}
+				reply := M{"role": "assistant", "content": "OK"}
+				if first {
+					reply["thinking"] = "依据A"
+					reply["attachments"] = []M{{"filename": "A.txt"}}
+				}
+				return sync("images-"+strconv.Itoa(i), []M{{"role": "user", "content": content, "attachments": files}, reply})
+			}
+			old := save("AS", true)
+			for _, keys := range []string{"SA", "S"} {
+				now := save(keys, false)
+				if len(maps(now[0]["attachments"])) != 2 || now[1]["id"] != old[1]["id"] || now[1]["thinking"] != "依据A" {
+					t.Fatal("重排或分批加载时原件、回答引用不一致", i, keys)
+				}
+			}
+			now := save("SB", false)
+			if len(maps(now[0]["attachments"])) != 2 || now[1]["id"] == old[1]["id"] ||
+				str(now[1]["thinking"]) != "" || len(maps(now[1]["attachments"])) != 0 {
+				t.Fatal("替换图片后仍引用前一个问题的资料", i)
+			}
+		}
+	})
 	for i, id := range []string{"response-assistant", "conversation-turn-1", "", "1", "", ""} {
 		key := "pair-" + strconv.Itoa(i)
 		text := "OK"

@@ -17,16 +17,26 @@ export function cleanMessages(messages: MessageInput[]): MessageInput[] {
   return (messages || []).filter((m) => m.content?.trim() || m.attachments?.length);
 }
 
+function isWebImage(file: InternalAttachmentInput): boolean {
+  return !!(file._imageKey || file.mimeType?.startsWith('image/') || file.dataUrl?.startsWith('data:image/') ||
+    (file.sourceUrl && /\.(?:png|jpe?g|gif|webp|avif|svg)$/i.test(file.filename || '')));
+}
+
 function mergeAttachments(
   existingAtts: InternalAttachmentInput[] = [],
-  incomingAtts?: AttachmentInput[]
+  incomingAtts?: InternalAttachmentInput[],
+  imageDigest?: (raw: string) => string | undefined
 ): InternalAttachmentInput[] | undefined {
   if (!existingAtts.length) return incomingAtts;
   // 网页可能分批加载或重排附件。只复用同一来源的原件，没有来源时才核对文件名。
   const remaining = new Set(existingAtts);
   const merged: InternalAttachmentInput[] = (incomingAtts || []).map((att) => {
+    const digest = att.dataUrl?.startsWith('data:image/') && imageDigest?.(att.dataUrl);
     const matched = existingAtts.find((old) => {
       if (!remaining.has(old)) return false;
+      if (att._imageKey && old._imageKey) return att._imageKey === old._imageKey;
+      if (digest && old._preserved?.localPath) return digest === old._preserved.sha256;
+      if (att.dataUrl?.startsWith('data:image/') && old.dataUrl) return att.dataUrl === old.dataUrl;
       if (att.sourceUrl) return old.sourceUrl === att.sourceUrl;
       // 无链接且有两份文件内容时由入库摘要判重，不能仅凭同名淘汰另一份。
       if (old.sourceUrl || old.filename !== att.filename) return false;
@@ -66,6 +76,12 @@ export function mergeWebDomMessages(
   const newIds = webIds(incomingMessages, false);
   const previous = existingMessages.map((m) => normalizeMessageText(m.content));
   const next = incomingMessages.map((m) => normalizeMessageText(m.content));
+  // 同一张图可能需要与多条重复提问比对，单次合并只解码一次。
+  const digests = new Map<string, string | undefined>();
+  const digest = imageDigest && ((raw: string) => {
+    if (!digests.has(raw)) digests.set(raw, imageDigest(raw));
+    return digests.get(raw);
+  });
   // 库里用序号补齐的空编号和网页重复使用的控件名都不能单独定位一条原话。
   const sameId = (i: number, j: number): boolean => {
     const id = oldIds[i];
@@ -87,18 +103,14 @@ export function mergeWebDomMessages(
     const ec = previous[i];
     const nc = next[j];
     // 只发图片时占位文字相同。核对消息编号、图片来源或原件，避免回答沿用另一张图的标记。
-    if (ec === nc && (!ec || ec === '[图片附件]') && (e.attachments?.length || n.attachments?.length)) {
+    const imageOnly = !ec || ec === '[图片附件]';
+    if (ec === nc && (imageOnly || e.role === 'user') && (e.attachments?.length || n.attachments?.length)) {
       if (sameId(i, j)) return true;
-      return Boolean(n.attachments?.some(file => {
-        const digest = file.dataUrl && imageDigest?.(file.dataUrl);
-        return e.attachments?.some(old => {
-          if (file._imageKey || old._imageKey) return file._imageKey === old._imageKey;
-          if (file.sourceUrl && file.sourceUrl === old.sourceUrl) return true;
-          if (file.dataUrl && old.dataUrl) return file.dataUrl === old.dataUrl;
-          if (digest && old._preserved?.localPath) return digest === old._preserved.sha256;
-          return !file.sourceUrl && !old.sourceUrl && file.filename === old.filename;
-        });
-      }));
+      const before = imageOnly ? e.attachments : e.attachments?.filter(isWebImage);
+      const after = imageOnly ? n.attachments : n.attachments?.filter(isWebImage);
+      if (!before?.length || !after?.length) return !imageOnly;
+      // 重排和分批加载时，较少的一组能逐张匹配。两边各有不同图片时不能沿用旧回答。
+      return mergeAttachments(before, after, digest)?.length === Math.max(before.length, after.length);
     }
     return !!ec && (ec === nc || (allowStreamingGrowth && /^.{16}/u.test(ec) && nc.startsWith(ec)));
   };
@@ -171,7 +183,7 @@ export function mergeWebDomMessages(
       externalId: newIds[prepended + j] || oldIds[bestAnchor + j],
       thinking: n.thinking || e.thinking,
       createdAt: n.createdAt || e.createdAt,
-      attachments: mergeAttachments(e.attachments, n.attachments),
+      attachments: mergeAttachments(e.attachments, n.attachments, digest),
     });
   }
   if (prepended + bestOverlap === K && bestAnchor + bestOverlap < M) {

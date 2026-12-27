@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { makeStableId } from './stable-id.js';
+import { attachmentData, makeStableId } from './stable-id.js';
 import { copySourceDatabase, readSourceReport, saveWorkspaces, SourceScan, SOURCE_ARCHIVE_SQL } from './source-inventory.js';
 import { workBuddyPreview, workBuddyStaleTitle, workBuddyTitle, workBuddyWrapped } from './workbuddy.js';
 import { realignRelay, RELAY_SCHEMA } from './relay.js';
@@ -987,14 +987,11 @@ export class MemoDockStore {
     let filename = att.filename || 'attachment';
 
     if (att.dataUrl && att.dataUrl.startsWith('data:')) {
-      const match = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(att.dataUrl);
-      if (match) {
-        mimeType = match[1] || mimeType;
-        const isBase64 = Boolean(match[2]);
-        const buf = isBase64
-          ? Buffer.from(match[3], 'base64')
-          : Buffer.from(decodeURIComponent(match[3]), 'utf-8');
-        sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+      const data = attachmentData(att.dataUrl);
+      if (data) {
+        mimeType = data.mimeType || mimeType;
+        const buf = data.bytes;
+        sha256 = data.sha256;
         sizeBytes = buf.length;
         const rawExt = MIME_TO_EXT[mimeType] || path.extname(filename).replace(/^\./, '') || 'bin';
         const ext = sanitizeExtension(rawExt);
@@ -1121,9 +1118,11 @@ export class MemoDockStore {
       const existingBySourceUrl = new Map<string, AttachmentRecord>();
       const originals = input.sourceKind === 'import' && existingDetail?.attachmentCount
         ? new Map<string, AttachmentRecord>() : undefined;
+      let hadOriginal = false;
       if (existingDetail) {
         for (const m of existingDetail.messages) {
           for (const a of m.attachments) {
+            if (a.localPath) hadOriginal = true;
             if ((a.sourceUrl || originals) && a.localPath && fs.existsSync(a.localPath)) {
               if (a.sourceUrl) existingBySourceUrl.set(a.sourceUrl, a);
               originals?.set(a.sha256, a);
@@ -1131,7 +1130,7 @@ export class MemoDockStore {
           }
         }
       }
-      if (originals?.size) {
+      if (originals && hadOriginal) {
         // 同一会话的已存原件可以按摘要复用。与新文件无法对应时，整段保留，避免部分覆盖。
         const missing = '导入文件缺少附件原件，已保留原对话。请导入包含原件的完整ZIP。';
         const incomplete = 'missingImportFiles' in input && input.missingImportFiles;
@@ -1158,7 +1157,8 @@ export class MemoDockStore {
         existingDetail.messages.length > 0
       ) {
         if (!rawCleanMessages.length) return { id: existingDetail.id, created: false };
-        web = mergeWebDomMessages(existingDetail.messages.map(toPreserved), rawCleanMessages);
+        web = mergeWebDomMessages(existingDetail.messages.map(toPreserved), rawCleanMessages,
+          raw => attachmentData(raw)?.sha256);
         finalMessages = web.messages;
       }
 
@@ -1168,9 +1168,19 @@ export class MemoDockStore {
         prevExisting?.created_at ||
         finalMessages[0]?.createdAt ||
         syncedAt;
-      const updatedAt =
+      let updatedAt =
         input.updatedAt || finalMessages[finalMessages.length - 1]?.createdAt || createdAt;
       let title = (input.title || '未命名对话').trim().slice(0, 200);
+      // 旧版未标记自定义会话改名。正文相同且备份没有更新时，保留本机标题和时间。
+      if (input.sourceKind === 'import' && input.platform === 'custom' && existingDetail &&
+          !(Date.parse(input.updatedAt || '') > Date.parse(existingDetail.updatedAt)) &&
+          existingDetail.messages.length === finalMessages.length && finalMessages.every((m, i) => {
+            const prior = existingDetail.messages[i];
+            return prior.role === m.role && prior.content === m.content && prior.thinking === (m.thinking || '');
+          })) {
+        title = existingDetail.title;
+        updatedAt = existingDetail.updatedAt;
+      }
       if (input.platform === 'workbuddy' && input.sourceKind === 'agent_collector' && existingDetail?.title &&
           !workBuddyStaleTitle(existingDetail.title, existingDetail.messages) &&
           existingDetail.title !== workBuddyTitle(existingDetail.messages, '', externalId)) {
@@ -1414,8 +1424,7 @@ export class MemoDockStore {
         this.db
           .prepare(`UPDATE conversations SET ${updates.join(', ')} WHERE id = ?`)
           .run(...params, id);
-        const category = PLATFORM_META[existing.platform as PlatformId]?.category;
-        if (patch.title !== undefined && (category === 'web' || category === 'agent')) {
+        if (patch.title !== undefined) {
           this.db.prepare('INSERT OR IGNORE INTO manual_titles(conversation_id) VALUES(?)').run(id);
         }
         if (needsFtsRebuild) {

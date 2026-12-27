@@ -101,6 +101,37 @@ func testReimportPreservesOriginals(t *testing.T) {
 	check("更新后的正文")
 }
 
+func testLegacyCustomTitle(t *testing.T) {
+	s := newStoreFixture(t)
+	row := M{"externalId": "known", "platform": "custom", "title": "旧版改名", "updatedAt": "2025-10-01T00:00:00Z", "messages": []M{{"role": "user", "content": "起点"}}}
+	saved, err := s.Upsert(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := str(saved["id"])
+	check := func(title, text string) {
+		t.Helper()
+		n, err := s.Import("sample.json", "auto", []byte(jsonText(M{"conversations": []M{row}})))
+		if err != nil || n["updated"] != 1 {
+			t.Fatal(n, err)
+		}
+		item, err := s.Conversation(id)
+		if err != nil || item["title"] != title || maps(item["messages"])[0]["content"] != text {
+			t.Fatal(item, err)
+		}
+	}
+	delete(row, "updatedAt")
+	row["title"] = "原题"
+	check("旧版改名", "起点")
+	row["updatedAt"], row["title"] = "2025-10-02T00:00:00Z", "来源更新"
+	check("来源更新", "起点")
+	if _, err = s.Update(id, M{"title": "个人题目"}); err != nil {
+		t.Fatal(err)
+	}
+	row["messages"] = []M{{"role": "user", "content": "新正文"}}
+	check("个人题目", "新正文")
+}
+
 func testLegacyImportIdentity(t *testing.T) {
 	s := newStoreFixture(t)
 	row := func(content, data string) M {
@@ -135,8 +166,21 @@ func testLegacyImportIdentity(t *testing.T) {
 		t.Fatal("同名文件被替换")
 	}
 	path := str(file["localPath"])
+	if err := os.WriteFile(path, []byte("bad"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	load(0, 1, first)
+	if data, err := os.ReadFile(path); err != nil || string(data) != "abc" {
+		t.Error("旧记录复用了损坏的原件", err)
+	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
+	}
+	reference := row("同一句话", "abc")
+	maps(reference["messages"])[0]["attachments"] = []M{{"filename": "note.txt", "sha256": file["sha256"], "zipPath": "attachments/note.txt"}}
+	result, err := s.Import("backup.json", "auto", []byte(jsonText(M{"conversations": []M{reference}})))
+	if err != nil || result["skipped"] != 1 {
+		t.Error("缺少原件时应提示导入完整备份", result, err)
 	}
 	load(0, 1, first)
 	if data, err := os.ReadFile(path); err != nil || string(data) != "abc" {
@@ -325,6 +369,7 @@ func TestImportZipRoundTrip(t *testing.T) {
 	t.Run("PiOriginals", testPiZipOriginals)
 	t.Run("WithoutID", testImportWithoutID)
 	t.Run("LegacyIdentity", testLegacyImportIdentity)
+	t.Run("LegacyTitle", testLegacyCustomTitle)
 	t.Run("PartialReimport", testReimportPreservesOriginals)
 	s := newStoreFixture(t)
 	var ids []string

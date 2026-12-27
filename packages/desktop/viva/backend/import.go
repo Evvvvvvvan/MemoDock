@@ -507,12 +507,11 @@ func sameLegacyImport(old, input M, prefix string) bool {
 			if staged, ok := file["staged"].(stagedAttachment); ok {
 				digest = staged.digest
 			} else if raw := str(file["dataUrl"]); raw != "" {
-				_, data, err := storeDataURL(raw)
-				if err != nil || data == nil {
+				var err error
+				_, _, digest, err = storeDataURL(raw)
+				if err != nil {
 					return false
 				}
-				sum := sha256.Sum256(data)
-				digest = hex.EncodeToString(sum[:])
 			}
 			if digest == "" || digest != originals[j]["sha256"] || file["filename"] != originals[j]["filename"] {
 				return false
@@ -608,16 +607,14 @@ func (index *legacyImports) matches(s *Store, prefix string, input M) (bool, err
 		return false, nil
 	}
 	index.claimed[id] = external
-	// 已知摘要对应的磁盘原件丢失时，沿用旧编号修复原件，保留用户在本机做的修改。
-	for _, msg := range maps(match["messages"]) {
-		for _, file := range maps(msg["attachments"]) {
-			if !storeFileExists(str(file["localPath"])) {
-				input["externalId"], input["title"] = match["externalId"], match["title"]
-				delete(input, "starred")
-				delete(input, "tags")
-				return false, nil
-			}
+	// 磁盘上有同名文件也可能已损坏。沿用原会话编号和本机编辑，由入库流程校验并恢复原件。
+	if integer(match["attachmentCount"]) > 0 {
+		for _, key := range []string{"externalId", "title", "updatedAt", "workspaceCwd", "url", "model"} {
+			input[key] = match[key]
 		}
+		delete(input, "starred")
+		delete(input, "tags")
+		return false, nil
 	}
 	return true, nil
 }

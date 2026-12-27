@@ -444,6 +444,27 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
     }
   });
 
+  it('重导自定义备份时保留旧版同一记录的本机标题和新改名', () => {
+    const db = new MemoDockStore(path.join(tmpRoot, 'custom-title'));
+    try {
+      const data = { externalId: 'known', title: '原题', messages: [{ role: 'user', content: '起点' }] };
+      const { id } = db.upsertConversation({ ...data, platform: 'custom', title: '旧版改名', updatedAt: '2025-10-01T00:00:00Z' });
+      const load = item => importBufferIntoStore(db, Buffer.from(JSON.stringify({ conversations: [item] })), 'sample.json');
+      assert.equal(load(data).updated, 1);
+      assert.equal(db.getConversation(id).title, '旧版改名');
+      const newer = { ...data, updatedAt: '2025-10-02T00:00:00Z', title: '来源更新' };
+      assert.equal(load(newer).updated, 1);
+      assert.equal(db.getConversation(id).title, newer.title);
+      db.updateConversation(id, { title: '个人题目' });
+      assert.equal(load({ ...data, messages: [{ role: 'user', content: '新正文' }] }).updated, 1);
+      const restored = db.getConversation(id);
+      assert.equal(restored.title, '个人题目');
+      assert.equal(restored.messages[0].content, '新正文');
+    } finally {
+      db.close();
+    }
+  });
+
   it('旧版顺序编号仅在原文和附件唯一对应时沿用，不能覆盖另一份同名记录', () => {
     const db = new MemoDockStore(path.join(tmpRoot, 'legacy-identity'));
     try {
@@ -462,9 +483,18 @@ describe('Importers, Exporters & Local Agent Collectors Suite', () => {
       const imported = load(different, original);
       assert.deepEqual([imported.imported, imported.updated], [1, 1]);
       assert.equal(load(original, different).updated, 2);
-      assert.deepEqual(db.getConversation(id), prior);
-      const local = prior.messages[0].attachments[0].localPath;
+      const current = db.getConversation(id);
+      assert.deepEqual({ ...current, syncedAt: prior.syncedAt }, prior);
+      const file = prior.messages[0].attachments[0];
+      const local = file.localPath;
+      fs.writeFileSync(local, 'bad');
+      assert.equal(load(original).updated, 1);
+      assert.equal(fs.readFileSync(local, 'utf8'), 'abc');
       fs.unlinkSync(local);
+      const reference = row('YWJj');
+      reference.messages[0].attachments = [{ filename: 'note.txt', sha256: file.sha256, zipPath: 'attachments/note.txt' }];
+      assert.equal(load(reference).skipped, 1);
+      assert.equal(db.getConversation(id).messages[0].attachments[0].sha256, file.sha256);
       assert.equal(load(original).updated, 1);
       assert.equal(fs.readFileSync(local, 'utf8'), 'abc');
       assert.equal(db.getConversation(id).title, '手动名');

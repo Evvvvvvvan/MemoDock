@@ -270,10 +270,38 @@ func mergeStoreWeb(old, next []M) ([]M, webPlacement) {
 			return false
 		}
 		a, b := prev[i], body[j]
-		if a != "" && b != "" {
-			return a == b || growing && len([]rune(a)) >= 16 && strings.HasPrefix(b, a)
+		// 只发图片时占位文字相同。核对消息编号、图片来源或原件，避免回答沿用另一张图的标记。
+		if a == b && (a == "" || a == "[图片附件]") {
+			before, after := maps(old[i]["attachments"]), maps(next[j]["attachments"])
+			if sameID(i, j) || len(before)+len(after) == 0 {
+				return true
+			}
+			for _, file := range after {
+				source := str(file["sourceUrl"])
+				digest := ""
+				if raw := str(file["dataUrl"]); raw != "" {
+					var err error
+					_, _, digest, err = storeDataURL(raw)
+					if err != nil {
+						return false
+					}
+				}
+				for _, prior := range before {
+					if source != "" && source == prior["sourceUrl"] {
+						return true
+					}
+					if digest != "" && str(prior["localPath"]) != "" {
+						if digest == prior["sha256"] {
+							return true
+						}
+					} else if source == "" && str(prior["sourceUrl"]) == "" && file["filename"] == prior["filename"] {
+						return true
+					}
+				}
+			}
+			return false
 		}
-		return a == "" && b == "" && len(maps(old[i]["attachments"])) > 0 && len(maps(next[j]["attachments"])) > 0
+		return a != "" && (a == b || growing && len([]rune(a)) >= 16 && strings.HasPrefix(b, a))
 	}
 	m, k := len(old), len(next)
 	anchor, overlap := -1, 0
@@ -378,22 +406,29 @@ func attachmentTarget(dir, name, mime, digest string) (string, string) {
 	return name, filepath.Join(dir, "attachments", digest+"."+ext)
 }
 
-func storeDataURL(raw string) (string, []byte, error) {
+func storeDataURL(raw string) (string, []byte, string, error) {
 	header, payload, ok := strings.Cut(strings.TrimPrefix(raw, "data:"), ",")
 	typ, encoded := strings.CutSuffix(header, ";base64")
 	if !ok || strings.Contains(typ, ";") {
-		return "", nil, nil
+		return "", nil, "", nil
 	}
+	var data []byte
+	var err error
 	if encoded {
 		payload = strings.TrimRight(strings.TrimSpace(payload), "=")
-		data, err := base64.RawStdEncoding.DecodeString(payload)
-		return typ, data, err
+		data, err = base64.RawStdEncoding.DecodeString(payload)
+	} else {
+		payload, err = url.PathUnescape(payload)
+		data = []byte(payload)
 	}
-	decoded, err := url.PathUnescape(payload)
-	return typ, []byte(decoded), err
+	if err != nil {
+		return "", nil, "", err
+	}
+	sum := sha256.Sum256(data)
+	return typ, data, hex.EncodeToString(sum[:]), nil
 }
 
-func (s *Store) persistAttachment(id, msg, created string, a M, reuse map[string]M) (M, error) {
+func (s *Store) persistAttachment(id, msg, created string, a M, reuse map[string]M, restoring bool) (M, error) {
 	name := storeFirst(str(a["filename"]), "attachment")
 	mime := storeFirst(str(a["mimeType"]), "application/octet-stream")
 	source := str(a["sourceUrl"])
@@ -408,17 +443,16 @@ func (s *Store) persistAttachment(id, msg, created string, a M, reuse map[string
 			}
 		}
 	} else if raw := str(a["dataUrl"]); strings.HasPrefix(raw, "data:") {
-		typ, buf, err := storeDataURL(raw)
+		typ, buf, sum, err := storeDataURL(raw)
 		if err != nil {
 			return nil, err
 		}
 		if buf != nil {
 			mime = storeFirst(typ, mime)
-			sum := sha256.Sum256(buf)
-			digest = hex.EncodeToString(sum[:])
+			digest = sum
 			size = len(buf)
 			name, path = attachmentTarget(s.Dir, name, mime, digest)
-			if !storeFileExists(path) {
+			if restoring || !storeFileExists(path) {
 				if err := writeAtomic(path, buf); err != nil {
 					return nil, err
 				}
@@ -466,7 +500,7 @@ func (s *Store) restorePiOriginals(id string, old, incoming []M) error {
 			if target == nil {
 				continue
 			}
-			saved, err := s.persistAttachment(id, str(old[i]["id"]), str(old[i]["createdAt"]), file, nil)
+			saved, err := s.persistAttachment(id, str(old[i]["id"]), str(old[i]["createdAt"]), file, nil, true)
 			if err != nil {
 				return err
 			}
@@ -497,7 +531,7 @@ func (s *Store) Upsert(in M) (M, error) {
 		}
 	}
 	err := s.Transaction(func(tx *Store) error {
-		existing, err := tx.One(`SELECT starred,tags_json,created_at,title,source_path,
+		existing, err := tx.One(`SELECT starred,tags_json,created_at,updated_at,title,source_path,
 			EXISTS(SELECT 1 FROM manual_titles WHERE conversation_id=c.id) AS manual FROM conversations c WHERE id=?`, id)
 		if err != nil {
 			return err
@@ -605,6 +639,7 @@ func (s *Store) Upsert(in M) (M, error) {
 		reuseIDs := existing != nil && (in["sourceKind"] == "import" || in["sourceKind"] == "web_dom")
 		reserved := map[string]bool{}
 		var originals map[string]M
+		hadOriginal := false
 		if in["sourceKind"] == "import" && len(old) > 0 {
 			originals = map[string]M{}
 		}
@@ -614,7 +649,11 @@ func (s *Store) Upsert(in M) (M, error) {
 			}
 			for _, a := range maps(msg["attachments"]) {
 				source := str(a["sourceUrl"])
-				if (source != "" || originals != nil) && storeFileExists(str(a["localPath"])) {
+				path := str(a["localPath"])
+				if path != "" {
+					hadOriginal = true
+				}
+				if (source != "" || originals != nil) && storeFileExists(path) {
 					if source != "" {
 						bySource[source] = a
 					}
@@ -624,7 +663,7 @@ func (s *Store) Upsert(in M) (M, error) {
 				}
 			}
 		}
-		if len(originals) > 0 {
+		if originals != nil && hadOriginal {
 			// 只按同一会话里已登记的摘要复用原件。原包一直缺少的文件不应阻止正常重复导入。
 			const missing = "导入文件缺少附件原件，已保留原对话。请导入包含原件的完整ZIP。"
 			incomplete := truth(in["missingImportFiles"])
@@ -668,6 +707,14 @@ func (s *Store) Upsert(in M) (M, error) {
 			if truth(saved["manual"]) || platform == "gemini" && (last == "" || last != saved["title"] || strings.TrimSpace(str(in["title"])) == "") {
 				title = str(saved["title"])
 			}
+		}
+		// 旧版未标记自定义会话改名。正文相同且备份没有更新时，保留本机标题和时间。
+		if in["sourceKind"] == "import" && platform == "custom" && existing != nil &&
+			collectTime(in["updatedAt"]) <= collectTime(existing["updated_at"]) &&
+			slices.EqualFunc(old, messages, func(a, b M) bool {
+				return a["role"] == b["role"] && a["content"] == b["content"] && str(a["thinking"]) == str(b["thinking"])
+			}) {
+			title, updated = str(existing["title"]), str(existing["updated_at"])
 		}
 		if in["sourceKind"] == "import" && truth(existing["manual"]) {
 			title = str(existing["title"])
@@ -778,7 +825,7 @@ func (s *Store) Upsert(in M) (M, error) {
 				shifted[i] = prev
 			}
 			for _, a := range maps(msg["attachments"]) {
-				rec, err := tx.persistAttachment(id, msgID, at, a, bySource)
+				rec, err := tx.persistAttachment(id, msgID, at, a, bySource, in["sourceKind"] == "import")
 				if err != nil {
 					return err
 				}

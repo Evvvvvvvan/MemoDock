@@ -1,10 +1,9 @@
 import { createHash } from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { strFromU8, unzipSync } from 'fflate';
 import { MemoDockStore } from './db.js';
-import { makeStableId } from './stable-id.js';
+import { attachmentData, makeStableId } from './stable-id.js';
 import {
   AttachmentInput,
   ConversationDetail,
@@ -355,13 +354,8 @@ function legacyImportMatcher(store: MemoDockStore) {
         if (files.length !== prev.attachments.length) return false;
         return files.every((file, j) => {
           const prior = prev.attachments[j];
-          let digest = 'backupDigest' in file ? file.backupDigest : '';
-          if (file.dataUrl) {
-            const data = /^data:[^;,]*(;base64)?,(.*)$/s.exec(file.dataUrl);
-            if (!data) return false;
-            const bytes = data[1] ? Buffer.from(data[2], 'base64') : Buffer.from(decodeURIComponent(data[2]));
-            digest = createHash('sha256').update(bytes).digest('hex');
-          }
+          const digest = file.dataUrl ? attachmentData(file.dataUrl)?.sha256 :
+            'backupDigest' in file ? file.backupDigest : '';
           return !!digest && digest === prior.sha256 && file.filename === prior.filename;
         });
       });
@@ -371,10 +365,14 @@ function legacyImportMatcher(store: MemoDockStore) {
     }
     if (!match || (claimed.has(match.id) && claimed.get(match.id) !== input.externalId)) return false;
     claimed.set(match.id, input.externalId);
-    // 归档仍有附件记录但磁盘原件已丢失，需要走原来的入库流程恢复原件。
-    if (match.messages.some(msg => msg.attachments.some(file => !file.localPath || !fs.existsSync(file.localPath)))) {
+    // 磁盘上有同名文件也可能已损坏。沿用原会话编号和本机编辑，由入库流程校验并恢复原件。
+    if (match.attachmentCount) {
       input.externalId = match.externalId;
       input.title = match.title;
+      input.updatedAt = match.updatedAt;
+      input.workspaceCwd = match.workspaceCwd;
+      input.url = match.url;
+      input.model = match.model;
       input.starred = undefined;
       input.tags = undefined;
       return false;

@@ -88,13 +88,17 @@ test('网页控件重新编号或切换成真实消息编号时，历史、原�
 test('不同问题的相同回复不能复用旧原件、思考和已确认标记', (t) => {
   const { store, load, memory, project } = setup(t);
   const template = '我没有找到足够的信息，请补充具体情况后再试一次。';
-  for (const [i, externalId] of ['response-assistant', 'conversation-turn-1', undefined, '1'].entries()) {
+  for (const [i, externalId] of ['response-assistant', 'conversation-turn-1', undefined, '1', undefined, undefined].entries()) {
     const sync = (question, first) => store.getConversation(store.upsertConversation({
       platform: 'chatgpt', sourceKind: 'web_dom', externalId: 'pair-' + i, workspaceCwd: project, title: '对照',
-      messages: [{ role: 'user', content: question }, {
+      messages: [i < 4 ? { role: 'user', content: question } : {
+        role: 'user', content: '[图片附件]', attachments: [{
+          filename: 'image.png', ...(i === 4 ? { sourceUrl: 'https://example.invalid/' + question } : { dataUrl: 'data:image/png,' + question }),
+        }],
+      }, {
         role: 'assistant', content: i < 2 ? 'OK' : template,
         externalId: i === 3 && !first ? '3' : externalId,
-        ...(first && i < 3 ? { attachments: [{ filename: 'A.txt' }] } : {}),
+        ...(first && i !== 3 ? { attachments: [{ filename: 'A.txt' }] } : {}),
         ...(first && i === 0 ? { thinking: '仅限A' } : {}),
       }],
     }).id);
@@ -102,8 +106,14 @@ test('不同问题的相同回复不能复用旧原件、思考和已确认标�
     const ref = load().entries.find(e => e.conversationId === old.id && e.seq === 1);
     load({ type: 'mark', ref, kind: 'decision', summary: '适用A' });
     assert.equal(memory().length, 1);
+    if (i >= 4) {
+      assert.equal(sync('A', false).messages[1].attachments.length, 1);
+      assert.equal(memory().length, 1);
+    }
     for (const question of ['B', 'C']) {
-      const answer = sync(question, false).messages[1];
+      const updated = sync(question, false);
+      if (i >= 4) assert.equal(updated.messages[0].attachments.length, 1);
+      const answer = updated.messages[1];
       assert.equal(answer.attachments.length, 0);
       assert.equal(answer.thinking, '');
       assert.notEqual(answer.id, old.messages[1].id);

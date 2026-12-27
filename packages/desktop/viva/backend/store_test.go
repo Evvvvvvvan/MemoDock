@@ -412,22 +412,44 @@ func TestWebControlIdentity(t *testing.T) {
 			t.Fatal("控件变化后丢失了早期原话、原件或引用")
 		}
 	}
-	for i, id := range []string{"response-assistant", "conversation-turn-1", "", "1"} {
+	for i, id := range []string{"response-assistant", "conversation-turn-1", "", "1", "", ""} {
 		key := "pair-" + strconv.Itoa(i)
 		text := "OK"
 		if i >= 2 {
 			text = "我没有找到足够的信息，请补充具体情况后再试一次。"
 		}
 		a := M{"role": "assistant", "externalId": id, "content": text}
-		if i < 3 {
+		if i != 3 {
 			a["attachments"] = []M{{"filename": "A.txt"}}
 		}
-		old := sync(key, []M{{"role": "user", "content": "A"}, a})
+		ask := func(question string) M {
+			if i < 4 {
+				return M{"role": "user", "content": question}
+			}
+			file := M{"filename": "image.png"}
+			if i == 4 {
+				file["sourceUrl"] = "https://example.invalid/" + question
+			} else {
+				file["dataUrl"] = "data:image/png," + question
+			}
+			return M{"role": "user", "content": "[图片附件]", "attachments": []M{file}}
+		}
+		old := sync(key, []M{ask("A"), a})
+		if i >= 4 {
+			again := sync(key, []M{ask("A"), {"role": "assistant", "content": text}})
+			if again[1]["id"] != old[1]["id"] || len(maps(again[1]["attachments"])) != 1 {
+				t.Fatal("同一张图片的旧回复丢失", i)
+			}
+		}
 		if i == 3 {
 			id = "3"
 		}
 		for _, question := range []string{"B", "C"} {
-			row := sync(key, []M{{"role": "user", "content": question}, {"role": "assistant", "externalId": id, "content": text}})[1]
+			current := sync(key, []M{ask(question), {"role": "assistant", "externalId": id, "content": text}})
+			if i >= 4 && len(maps(current[0]["attachments"])) != 1 {
+				t.Error("不同图片不能当成同一个问题", i)
+			}
+			row := current[1]
 			if row["id"] == old[1]["id"] || len(maps(row["attachments"])) != 0 {
 				t.Fatal("不同问题的相同回答沿用了旧附件或旧引用", i)
 			}

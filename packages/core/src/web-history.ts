@@ -54,7 +54,8 @@ function webIds(messages: MessageInput[], stored: boolean) {
 // 桌面归档和扩展待发送队列使用相同的消息对齐规则，只拼接能够定位的网页片段。
 export function mergeWebDomMessages(
   existingMessages: InternalMessageInput[],
-  incomingMessages: MessageInput[]
+  incomingMessages: MessageInput[],
+  imageDigest?: (raw: string) => string | undefined
 ): { messages: InternalMessageInput[]; prepended: number; replacedFrom: number; replacedTo: number } {
   const M = existingMessages.length;
   const K = incomingMessages.length;
@@ -84,8 +85,20 @@ export function mergeWebDomMessages(
     if (oldIds[i] && newIds[j] && oldIds[i] !== newIds[j]) return false;
     const ec = previous[i];
     const nc = next[j];
-    if (ec && nc) return ec === nc || (allowStreamingGrowth && /^.{16}/u.test(ec) && nc.startsWith(ec));
-    return !ec && !nc && Boolean(e.attachments?.length && n.attachments?.length);
+    // 只发图片时占位文字相同。核对消息编号、图片来源或原件，避免回答沿用另一张图的标记。
+    if (ec === nc && (!ec || ec === '[图片附件]') && (e.attachments?.length || n.attachments?.length)) {
+      if (sameId(i, j)) return true;
+      return Boolean(n.attachments?.some(file => {
+        const digest = file.dataUrl && imageDigest?.(file.dataUrl);
+        return e.attachments?.some(old => {
+          if (file.sourceUrl && file.sourceUrl === old.sourceUrl) return true;
+          if (file.dataUrl && old.dataUrl) return file.dataUrl === old.dataUrl;
+          if (digest && old._preserved?.localPath) return digest === old._preserved.sha256;
+          return !file.sourceUrl && !old.sourceUrl && file.filename === old.filename;
+        });
+      }));
+    }
+    return !!ec && (ec === nc || (allowStreamingGrowth && /^.{16}/u.test(ec) && nc.startsWith(ec)));
   };
 
   let bestAnchor = -1;

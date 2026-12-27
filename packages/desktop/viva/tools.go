@@ -472,7 +472,7 @@ func (m *model) commandsPage() {
 		ui.Text(tr("↑ ↓ 选择     ↩ 打开     Esc 返回")).FontSize(12).Muted()
 	}, func() {
 		ui.Column().FillWidth().Grow(1).Pad(20).Gap(12).Children(func() {
-			input := ui.TextField(&m.command, tr("搜索对话或命令"), tr("搜索对话标题、正文或操作名")).Icon(m.symbol("magnifyingglass")).FillWidth().Small()
+			input := ui.TextField(&m.command, tr("搜索对话或命令"), tr("搜索标题、正文、附件名或操作")).Icon(m.symbol("magnifyingglass")).FillWidth().Small()
 			input.OnKey(m.commandKey)
 			if m.commandFocus {
 				input.RequestFocus()

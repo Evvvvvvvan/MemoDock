@@ -397,7 +397,7 @@ func (m *model) relayReview() {
 		})
 		return
 	}
-	relayHint(tr("只有确认的摘要才会供其他 Agent 读取。请先核对原文，移除敏感信息。"))
+	relayHint(tr("确认后，接入的Agent可以读取这些摘要。请先核对原文，移除敏感信息。自动提炼的内容可在「上下文」查看。"))
 	if len(r.rules) > 0 {
 		var rules []map[string]string
 		for _, e := range r.rules {
@@ -462,7 +462,7 @@ func (m *model) relayReview() {
 		}
 	})
 	if conflict {
-		relayHint(tr("所选项包含同一原文的不同候选或已有标记，请逐条核对。"))
+		relayHint(tr("每条原文只能采用一份候选。已有标记或原文变化时，可取消勾选或忽略该候选。"))
 	}
 	for _, p := range r.board.Proposals {
 		e := r.entries[p.Stamp]
@@ -478,7 +478,9 @@ func (m *model) relayReview() {
 				if ui.Button(tr("忽略")).XSmall().Ghost().Disabled(r.busy).Clicked() {
 					m.relayLoad(map[string]any{"type": "review", "ids": []string{p.ID}, "approve": false})
 				}
-				if ui.Button(tr("核对")).XSmall().Outline().Disabled(e == nil || e.ChangedAt != "" || r.busy).Clicked() {
+				if e != nil && (e.ChangedAt != "" || e.RetiredBy != "") {
+					ui.Text(tr("原文已有标记")).Muted().FontSize(12)
+				} else if e != nil && ui.Button(tr("核对")).XSmall().Outline().Disabled(r.busy).Clicked() {
 					m.relayEdit(e, &p)
 				}
 			})

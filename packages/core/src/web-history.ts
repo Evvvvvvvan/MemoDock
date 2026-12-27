@@ -88,12 +88,12 @@ export function mergeWebDomMessages(
     return !!id && id === newIds[j] && oldIds.indexOf(id) === oldIds.lastIndexOf(id)
       && newIds.indexOf(id) === newIds.lastIndexOf(id);
   };
+  const uniqueText = (i: number, j: number): boolean => previous.indexOf(previous[i]) === previous.lastIndexOf(previous[i])
+    && next.indexOf(next[j]) === next.lastIndexOf(next[j]);
   const singleAnchor = (i: number, j: number): boolean => {
     if (sameId(i, j)) return true;
     // 已经核对过正文或流式增长前缀，唯一性要按两次抓取各自的原文判断。
-    const text = previous[i];
-    return /^.{24}/u.test(text) && previous.indexOf(text) === previous.lastIndexOf(text)
-      && next.indexOf(next[j]) === next.lastIndexOf(next[j]);
+    return /^.{24}/u.test(previous[i]) && uniqueText(i, j);
   };
   const msgMatches = (i: number, j: number, allowStreamingGrowth: boolean): boolean => {
     const e = existingMessages[i];
@@ -105,14 +105,39 @@ export function mergeWebDomMessages(
     // 只发图片时占位文字相同。核对消息编号、图片来源或原件，避免回答沿用另一张图的标记。
     const imageOnly = !ec || ec === '[图片附件]';
     if (ec === nc && (imageOnly || e.role === 'user') && (e.attachments?.length || n.attachments?.length)) {
-      if (sameId(i, j)) return true;
       const before = imageOnly ? e.attachments : e.attachments?.filter(isWebImage);
       const after = imageOnly ? n.attachments : n.attachments?.filter(isWebImage);
-      if (!before?.length || !after?.length) return !imageOnly;
+      if (!before?.length || !after?.length) return !imageOnly || sameId(i, j);
       // 重排和分批加载时，较少的一组能逐张匹配。两边各有不同图片时不能沿用旧回答。
       return mergeAttachments(before, after, digest)?.length === Math.max(before.length, after.length);
     }
     return !!ec && (ec === nc || (allowStreamingGrowth && /^.{16}/u.test(ec) && nc.startsWith(ec)));
+  };
+
+  // 同一提问换图会打断连续匹配。仅在编号或相邻原话能确定窗口位置时替换这一轮。
+  const edits: { anchor: number; start: number; length: number; from: number; to: number }[] = [];
+  const checkImageEdit = (anchor: number, start: number, from: number, length: number) => {
+    if (from >= length) return;
+    const i = anchor + from;
+    const j = start + from;
+    if (existingMessages[i].role !== 'user' || incomingMessages[j].role !== 'user' || previous[i] !== next[j] ||
+        !existingMessages[i].attachments?.some(isWebImage) || !incomingMessages[j].attachments?.some(isWebImage)) return;
+    let to = from + 1;
+    while (to < length && existingMessages[anchor + to].role === 'assistant' && incomingMessages[start + to].role === 'assistant') to++;
+    // 网页还没显示新回答时，不把屏幕外的旧回答接回已换图的问题。
+    if (to === length && existingMessages[anchor + to]?.role === 'assistant') return;
+    let located = sameId(i, j);
+    for (let n = 0; n < length; n++) {
+      if (n >= from && n < to) continue;
+      const a = anchor + n;
+      const b = start + n;
+      if (n >= to && !msgMatches(a, b, a === M - 1)) return;
+      if (!located && existingMessages[a].role === 'user') {
+        located = singleAnchor(a, b) || (n + 1 < length && existingMessages[a + 1].role === 'assistant'
+          && uniqueText(a, b) && uniqueText(a + 1, b + 1));
+      }
+    }
+    if (located) edits.push({ anchor, start, length, from, to });
   };
 
   let bestAnchor = -1;
@@ -129,6 +154,7 @@ export function mergeWebDomMessages(
   }
   // 重复提问可能只在开头碰巧匹配一条，完整的连续片段优先。
   if (bestOverlap < Math.min(M, K)) {
+    checkImageEdit(0, 0, bestOverlap, Math.min(M, K));
     // Search for a tail/middle overlap anchor > 0 inside existingMessages
     // (virtual scroll dropped earlier messages from the top of the DOM)
     for (let anchor = 1; anchor < M; anchor++) {
@@ -136,7 +162,10 @@ export function mergeWebDomMessages(
       if (maxOverlap <= bestOverlap) break;
       let j = 0;
       while (j < maxOverlap && msgMatches(anchor + j, j, anchor + j === M - 1)) j++;
-      if (j !== maxOverlap) continue;
+      if (j !== maxOverlap) {
+        checkImageEdit(anchor, 0, j, maxOverlap);
+        continue;
+      }
       if (j >= 2 || singleAnchor(anchor, 0) || (K < M && (anchor === M - 1 || K === 1 || /^.{8}/u.test(previous[anchor])))) {
         bestAnchor = anchor;
         bestOverlap = j;
@@ -151,6 +180,7 @@ export function mergeWebDomMessages(
     if (n <= bestOverlap) break;
     let i = 0;
     while (i < n && msgMatches(i, start + i, i === M - 1)) i++;
+    if (i < n) checkImageEdit(0, start, i, n);
     if (i === n && (n >= 2 || singleAnchor(0, start))) {
       bestAnchor = 0;
       bestOverlap = n;
@@ -168,12 +198,21 @@ export function mergeWebDomMessages(
     if (suffix === K - 1 && !singleAnchor(suffix, suffix)) suffix = K;
     if (suffix < K) bestAnchor = 0;
   }
+  let replaceFrom = bestOverlap;
+  if (edits.length === 1 && edits[0].length > bestOverlap) {
+    const edit = edits[0];
+    bestAnchor = edit.anchor;
+    prepended = edit.start;
+    bestOverlap = edit.length;
+    replaceFrom = edit.from;
+    suffix = edit.to;
+  }
   if (bestAnchor < 0) return replacement;
   // Growth or same-length update from message 0: preserve persisted attachments & thinking on matching prefix
   const merged = prepended ? incomingMessages.slice(0, prepended) : existingMessages.slice(0, bestAnchor);
   for (let j = 0; j < K - prepended; j++) {
     const n = incomingMessages[prepended + j];
-    if (j >= bestOverlap && j < suffix) {
+    if (bestAnchor + j >= M || (j >= replaceFrom && j < suffix)) {
       merged.push(n);
       continue;
     }
@@ -186,8 +225,8 @@ export function mergeWebDomMessages(
       attachments: mergeAttachments(e.attachments, n.attachments, digest),
     });
   }
-  if (prepended + bestOverlap === K && bestAnchor + bestOverlap < M) {
-    return { messages: merged.concat(existingMessages.slice(bestAnchor + bestOverlap)), prepended, replacedFrom: 0, replacedTo: 0 };
-  }
-  return { messages: merged, prepended, replacedFrom: bestAnchor + prepended + bestOverlap, replacedTo: bestAnchor + suffix };
+  const messages = prepended + bestOverlap === K && bestAnchor + bestOverlap < M
+    ? merged.concat(existingMessages.slice(bestAnchor + bestOverlap)) : merged;
+  const offset = bestAnchor + prepended;
+  return { messages, prepended, replacedFrom: offset + replaceFrom, replacedTo: offset + Math.min(suffix, K - prepended) };
 }

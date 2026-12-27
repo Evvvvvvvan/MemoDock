@@ -125,32 +125,37 @@ test('不同问题的相同回复不能复用旧原件、思考和已确认标�
 test('不同问题的相同回复在换图后失效，重排或分批加载仍保留原件和决定', (t) => {
   const { store, load, memory, project } = setup(t);
   for (const [i, content] of ['[图片附件]', '核对图片', '核对图片'].entries()) {
-    const save = (keys, first = false) => store.getConversation(store.upsertConversation({
+    const save = (keys, first = false, start = 0) => store.getConversation(store.upsertConversation({
       platform: 'chatgpt', sourceKind: 'web_dom', externalId: 'images-' + i, workspaceCwd: project, title: '资料',
       messages: [
-        { role: 'user', content, attachments: [...keys].map((key, j) => ({
+        { role: 'user', content: '早期提问' }, { role: 'assistant', content: '早期决定' },
+        { role: 'user', content, externalId: i === 2 ? 'photo' : undefined, attachments: [...keys].map((key, j) => ({
           filename: 'image-' + j + '.png',
           ...(i === 1 ? { sourceUrl: 'https://example.invalid/' + key } : { dataUrl: 'data:image/png,' + key }),
           ...(i === 2 ? { sourceUrl: 'https://example.invalid/preview/' + j } : {}),
         })) },
         { role: 'assistant', content: 'OK', ...(first ? { thinking: '依据A', attachments: [{ filename: 'A.txt' }] } : {}) },
-      ],
+        { role: 'user', content: '后续提问' }, { role: 'assistant', content: '后续决定' },
+      ].slice(start),
     }).id);
     const old = save('AS', true);
-    const ref = load().entries.find(e => e.conversationId === old.id && e.seq === 1);
-    load({ type: 'mark', ref, kind: 'decision', summary: '适用A' });
+    const refs = load().entries.filter(e => e.conversationId === old.id && e.role === 'assistant');
+    for (const ref of refs) load({ type: 'mark', ref, kind: 'decision', summary: ref.content });
+    const decisions = () => memory().filter(m => m.conversationId === old.id).map(m => m.summary).sort();
     for (const keys of ['SA', 'S']) {
-      const [question, answer] = save(keys).messages;
+      const [question, answer] = save(keys).messages.slice(2);
       assert.equal(question.attachments.length, 2);
-      assert.equal(answer.id, old.messages[1].id);
-      assert.equal(memory().length, 1);
+      assert.equal(answer.id, old.messages[3].id);
+      assert.equal(decisions().length, 3);
     }
-    const [question, answer] = save('SB').messages;
+    const updated = save('SB', false, 2);
+    assert.equal(updated.messages.length, 6);
+    const [question, answer] = updated.messages.slice(2);
     assert.equal(question.attachments.length, 2);
-    assert.notEqual(answer.id, old.messages[1].id);
+    assert.notEqual(answer.id, old.messages[3].id);
     assert.equal(answer.thinking, '');
     assert.equal(answer.attachments.length, 0);
-    assert.equal(memory().length, 0);
+    assert.deepEqual(decisions(), ['后续决定', '早期决定']);
   }
 });
 

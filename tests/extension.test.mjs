@@ -238,28 +238,33 @@ describe('Browser Extension Manifest, Build Artifacts & DOM-to-Markdown Suite', 
     // 提问文字没有变化时，离线队列和搜索快照也要区分换图和分批加载。
     delete state.memodock_auth_token;
     const pictures = (keys, first = false) => windowSync('pictures', [
+      ...turns.slice(0, 2),
       { role: 'user', content: '核对图片', attachments: [...keys].map((key, i) => ({
         filename: 'image-' + i + '.png', mimeType: 'image/png', dataUrl: 'data:image/png,' + key,
       })) },
       { role: 'assistant', content: 'OK', ...(first ? { thinking: '依据A', attachments: [file] } : {}) },
-    ]);
+      ...turns.slice(4),
+    ].slice(keys === 'SB' ? 2 : 0));
     const snapshot = () => state.memodock_local_snapshots['chatgpt:pictures'].messages;
     assert.equal((await pictures('AS', true)).status, 'cached');
     await pictures('SA');
     await pictures('S');
-    assert.equal(snapshot()[0].attachments.length, 2);
-    assert.equal(snapshot()[1].thinking, '依据A');
+    assert.equal(snapshot()[2].attachments.length, 2);
+    assert.equal(snapshot()[3].thinking, '依据A');
     await pictures('SB');
-    assert.ok(snapshot()[0].attachments.every(a => !a.dataUrl));
+    assert.ok(snapshot()[2].attachments.every(a => !a.dataUrl));
     const pending = state.memodock_pending_queue['chatgpt:pictures'].payload.messages;
-    assert.deepEqual(pending[0].attachments.map(a => a.dataUrl), ['data:image/png,S', 'data:image/png,B']);
+    assert.deepEqual(pending[2].attachments.map(a => a.dataUrl), ['data:image/png,S', 'data:image/png,B']);
     state.memodock_auth_token = server.authToken;
     const result = await pictures('SB');
     assert.equal(result.status, 'synced');
     for (const messages of [pending, snapshot(), store.getConversation(result.remoteId).messages]) {
-      assert.equal(messages[0].attachments.length, 2);
-      assert.ok(!messages[1].thinking);
-      assert.equal(messages[1].attachments?.length ?? 0, 0);
+      assert.equal(messages.length, 6);
+      assert.equal(messages[0].content, turns[0].content);
+      assert.equal(messages[2].attachments.length, 2);
+      assert.ok(!messages[3].thinking);
+      assert.equal(messages[3].attachments?.length ?? 0, 0);
+      assert.equal(messages[5].content, turns[5].content);
     }
 
     // 模拟浏览器写入中断。未成功写入的更新不能挤掉已排队的原件。

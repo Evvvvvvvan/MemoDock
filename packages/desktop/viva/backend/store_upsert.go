@@ -289,14 +289,13 @@ func mergeStoreWeb(old, next []M) ([]M, webPlacement) {
 		}
 		return !repeated[id]
 	}
-	singleAnchor := func(i, j int) bool {
-		if sameID(i, j) {
-			return true
-		}
-		// 已经核对过正文或流式增长前缀，唯一性要按两次抓取各自的原文判断。
-		return len([]rune(prev[i])) >= 24 &&
-			!slices.Contains(prev[:i], prev[i]) && !slices.Contains(prev[i+1:], prev[i]) &&
+	uniqueText := func(i, j int) bool {
+		return !slices.Contains(prev[:i], prev[i]) && !slices.Contains(prev[i+1:], prev[i]) &&
 			!slices.Contains(body[:j], body[j]) && !slices.Contains(body[j+1:], body[j])
+	}
+	singleAnchor := func(i, j int) bool {
+		// 已经核对过正文或流式增长前缀，唯一性要按两次抓取各自的原文判断。
+		return sameID(i, j) || len([]rune(prev[i])) >= 24 && uniqueText(i, j)
 	}
 	match := func(i, j int, growing bool) bool {
 		if old[i]["role"] != next[j]["role"] {
@@ -310,14 +309,14 @@ func mergeStoreWeb(old, next []M) ([]M, webPlacement) {
 		imageOnly := a == "" || a == "[图片附件]"
 		if a == b && (imageOnly || old[i]["role"] == "user" && old[i]["attachments"] != nil && next[j]["attachments"] != nil) {
 			before, after := maps(old[i]["attachments"]), maps(next[j]["attachments"])
-			if sameID(i, j) || len(before)+len(after) == 0 {
+			if len(before)+len(after) == 0 {
 				return true
 			}
 			if !imageOnly {
 				before, after = webImages(before), webImages(after)
 			}
 			if len(before) == 0 || len(after) == 0 {
-				return !imageOnly
+				return !imageOnly || sameID(i, j)
 			}
 			_, compatible := mergeStoreFiles(before, after, digests)
 			return compatible
@@ -325,6 +324,44 @@ func mergeStoreWeb(old, next []M) ([]M, webPlacement) {
 		return a != "" && (a == b || growing && len([]rune(a)) >= 16 && strings.HasPrefix(b, a))
 	}
 	m, k := len(old), len(next)
+	// 同一提问换图会打断连续匹配。仅在编号或相邻原话能确定窗口位置时替换这一轮。
+	type imageEdit struct{ anchor, start, length, from, to int }
+	var edits []imageEdit
+	checkImageEdit := func(anchor, start, from, length int) {
+		if from >= length {
+			return
+		}
+		i, j := anchor+from, start+from
+		if old[i]["role"] != "user" || next[j]["role"] != "user" || prev[i] != body[j] ||
+			len(webImages(maps(old[i]["attachments"]))) == 0 || len(webImages(maps(next[j]["attachments"]))) == 0 {
+			return
+		}
+		to := from + 1
+		for to < length && old[anchor+to]["role"] == "assistant" && next[start+to]["role"] == "assistant" {
+			to++
+		}
+		// 网页还没显示新回答时，不把屏幕外的旧回答接回已换图的问题。
+		if to == length && anchor+to < m && old[anchor+to]["role"] == "assistant" {
+			return
+		}
+		located := sameID(i, j)
+		for n := 0; n < length; n++ {
+			if n >= from && n < to {
+				continue
+			}
+			a, b := anchor+n, start+n
+			if n >= to && !match(a, b, a == m-1) {
+				return
+			}
+			if !located && old[a]["role"] == "user" {
+				located = singleAnchor(a, b) || n+1 < length && old[a+1]["role"] == "assistant" &&
+					uniqueText(a, b) && uniqueText(a+1, b+1)
+			}
+		}
+		if located {
+			edits = append(edits, imageEdit{anchor, start, length, from, to})
+		}
+	}
 	anchor, overlap := -1, 0
 	if match(0, 0, m == 1) {
 		anchor = 0
@@ -334,6 +371,7 @@ func mergeStoreWeb(old, next []M) ([]M, webPlacement) {
 	}
 	// 重复提问可能只在开头碰巧匹配一条，完整的连续片段优先。
 	if overlap < min(m, k) {
+		checkImageEdit(0, 0, overlap, min(m, k))
 		for i := 1; i < m; i++ {
 			n := min(m-i, k)
 			if n <= overlap {
@@ -344,6 +382,7 @@ func mergeStoreWeb(old, next []M) ([]M, webPlacement) {
 				j++
 			}
 			if j != n {
+				checkImageEdit(i, 0, j, n)
 				continue
 			}
 			if n >= 2 || singleAnchor(i, 0) || k < m && (i == m-1 || k == 1 || len([]rune(prev[i])) >= 8) {
@@ -361,6 +400,9 @@ func mergeStoreWeb(old, next []M) ([]M, webPlacement) {
 		i := 0
 		for i < n && match(i, start+i, i == m-1) {
 			i++
+		}
+		if i < n {
+			checkImageEdit(0, start, i, n)
 		}
 		if i == n && (n >= 2 || singleAnchor(0, start)) {
 			anchor, overlap, prepended = 0, n, start
@@ -384,6 +426,12 @@ func mergeStoreWeb(old, next []M) ([]M, webPlacement) {
 			anchor = 0
 		}
 	}
+	replaceFrom := overlap
+	if len(edits) == 1 && edits[0].length > overlap {
+		edit := edits[0]
+		anchor, prepended, overlap = edit.anchor, edit.start, edit.length
+		replaceFrom, suffix = edit.from, edit.to
+	}
 	if anchor < 0 {
 		return next, webPlacement{replacedTo: k}
 	}
@@ -393,7 +441,7 @@ func mergeStoreWeb(old, next []M) ([]M, webPlacement) {
 		result = append(result, savedStoreMessage(prev))
 	}
 	for j, msg := range next[prepended:] {
-		if j < overlap || j >= suffix {
+		if anchor+j < m && (j < replaceFrom || j >= suffix) {
 			msg = mergeStorePair(old[anchor+j], msg, digests)
 			msg["externalId"] = storeFirst(newIDs[prepended+j], oldIDs[anchor+j])
 		}
@@ -403,9 +451,9 @@ func mergeStoreWeb(old, next []M) ([]M, webPlacement) {
 		for _, prev := range old[anchor+overlap:] {
 			result = append(result, savedStoreMessage(prev))
 		}
-		return result, webPlacement{prepended: prepended}
 	}
-	return result, webPlacement{prepended: prepended, replacedFrom: anchor + prepended + overlap, replacedTo: anchor + suffix}
+	offset := anchor + prepended
+	return result, webPlacement{prepended: prepended, replacedFrom: offset + replaceFrom, replacedTo: offset + min(suffix, k-prepended)}
 }
 
 func storeFileExists(path string) bool {

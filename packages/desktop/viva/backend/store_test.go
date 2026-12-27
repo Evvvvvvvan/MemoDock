@@ -433,18 +433,33 @@ func TestWebControlIdentity(t *testing.T) {
 					reply["thinking"] = "依据A"
 					reply["attachments"] = []M{{"filename": "A.txt"}}
 				}
-				return sync("images-"+strconv.Itoa(i), []M{{"role": "user", "content": content, "attachments": files}, reply})
+				question := M{"role": "user", "content": content, "attachments": files}
+				if i == 2 {
+					question["externalId"] = "photo"
+				}
+				visible := []M{
+					{"role": "user", "content": "早期提问"}, {"role": "assistant", "content": "早期决定"},
+					question, reply,
+					{"role": "user", "content": "后续提问"}, {"role": "assistant", "content": "后续决定"},
+				}
+				if keys == "SB" {
+					visible = visible[2:]
+				}
+				return sync("images-"+strconv.Itoa(i), visible)
 			}
 			old := save("AS", true)
 			for _, keys := range []string{"SA", "S"} {
 				now := save(keys, false)
-				if len(maps(now[0]["attachments"])) != 2 || now[1]["id"] != old[1]["id"] || now[1]["thinking"] != "依据A" {
+				if len(maps(now[2]["attachments"])) != 2 || now[3]["id"] != old[3]["id"] || now[3]["thinking"] != "依据A" {
 					t.Fatal("重排或分批加载时原件、回答引用不一致", i, keys)
 				}
 			}
 			now := save("SB", false)
-			if len(maps(now[0]["attachments"])) != 2 || now[1]["id"] == old[1]["id"] ||
-				str(now[1]["thinking"]) != "" || len(maps(now[1]["attachments"])) != 0 {
+			if len(now) != 6 || now[1]["id"] != old[1]["id"] || now[5]["id"] != old[5]["id"] {
+				t.Fatal("局部换图丢失了前后原话", i)
+			}
+			if len(maps(now[2]["attachments"])) != 2 || now[3]["id"] == old[3]["id"] ||
+				str(now[3]["thinking"]) != "" || len(maps(now[3]["attachments"])) != 0 {
 				t.Fatal("替换图片后仍引用前一个问题的资料", i)
 			}
 		}

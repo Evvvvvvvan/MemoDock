@@ -50,6 +50,8 @@ type stats struct {
 
 type model struct {
 	language string
+	location *backend.DataLocation
+	moveTo   string
 	readerState
 	relayState
 	adminState

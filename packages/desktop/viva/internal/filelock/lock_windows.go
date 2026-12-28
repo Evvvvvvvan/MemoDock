@@ -32,8 +32,16 @@ func Open(path string) (*os.File, error) {
 }
 
 func Try(f *os.File) (bool, error) {
+	return tryLock(f, windows.LOCKFILE_EXCLUSIVE_LOCK)
+}
+
+func TryShared(f *os.File) (bool, error) {
+	return tryLock(f, 0)
+}
+
+func tryLock(f *os.File, flags uint32) (bool, error) {
 	// Windows会拒绝读取锁定的字节。把锁放在进程号之后，便于第二个实例唤起窗口。
-	err := windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY,
+	err := windows.LockFileEx(windows.Handle(f.Fd()), flags|windows.LOCKFILE_FAIL_IMMEDIATELY,
 		0, 1, 0, &windows.Overlapped{Offset: 64})
 	if errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
 		return false, nil

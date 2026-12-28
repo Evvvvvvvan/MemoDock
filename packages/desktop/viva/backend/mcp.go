@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // 协议描述由旧版服务的发现响应固定，工具参数校验和客户端发现共用同一份定义。
@@ -359,7 +360,9 @@ func (s *service) rpc(ctx context.Context, req M, caller, project string) (M, fu
 		var data any
 		var err error
 		if project != "" {
+			start := time.Now()
 			data, err = s.memory.projectTool(ctx, project, name, obj(params["arguments"]))
+			done = s.projectReceipt(project, caller, name, obj(params["arguments"]), data, start, err)
 		} else {
 			var args M
 			args, err = toolArgs(name, obj(params["arguments"]))

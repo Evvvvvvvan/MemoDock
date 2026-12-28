@@ -318,6 +318,11 @@ jobs:
           $test = Resolve-Path ./tests-bin/backend.test.exe
           Set-Location packages/desktop/viva/backend
           $cases = @(
+            'TestLocationFailedCopyPreservesSource', 'TestLocationMoveAndRestore', 'TestLocationRefusesConflictingMove',
+            'TestProjectGapLifecycle', 'TestWorkDocumentsAndAttachmentScope', 'TestWorkExtractionReview',
+            'TestWorkGraphAndSearchMap', 'TestWorkHTTPPermissions', 'TestWorkModelProtocol',
+            'TestWorkPDFText', 'TestWorkRepositoryLearning', 'TestWorkSearchAndCitations',
+            'TestWorkTaskGates', 'TestWorkToolTraceAndDeliverables', 'TestWorkVectorRankAndCancellation',
             'TestStoreColdWALStartupAndExternalRead', 'TestWindowsCodexIndexRecovery', 'TestWindowsSnapshotWAL',
             'TestWindowsColdArchiveSnapshot', 'TestWindowsSnapshotDiskFull',
             'TestDeviceVaultSync', 'TestDeviceVaultRecovery', 'TestDeviceSchedule', 'TestDeviceRestore', 'TestDeviceUpgrade', 'TestDevicePortableBackup',

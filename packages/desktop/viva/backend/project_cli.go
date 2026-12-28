@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const projectUsage = "MemoDock --project <absolute-directory|.> context | prompt | hook | changes <cursor> | source <id> | search <text> | propose | export | import | stdio | pi [args...] | omp [args...]"
+const projectUsage = "MemoDock --project <absolute-directory|.> context | prompt | hook | changes <cursor> | source <id> | search <text> | propose | export | import | stdio | serve [options] | pi [args...] | omp [args...]"
 
 // 本地命令和项目MCP共用校验与查询逻辑。启动钩子必须同时匹配客户端报告的目录。
 func ProjectCLI(dir, exe string, args []string, in io.Reader, out io.Writer) error {
@@ -41,6 +41,8 @@ func ProjectCLI(dir, exe string, args []string, in io.Reader, out io.Writer) err
 	var tool string
 	input := M{}
 	switch {
+	case op == "serve":
+		return ServeProject(dir, project, args[2:], out)
 	case op == "pi" || op == "omp":
 		if args[0] != "." {
 			return errContextProject

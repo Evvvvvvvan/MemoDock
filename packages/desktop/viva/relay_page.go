@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -61,6 +62,13 @@ func (m *model) relayPage() {
 					}
 				} else {
 					ui.Spacer()
+				}
+				if ui.Button(tr("项目工作台")).Small().Outline().Disabled(r.busy || r.contextBusy).Tooltip(tr("在浏览器中提问、查缺口和管理知识库")).Clicked() {
+					if r.project == "" {
+						m.pickFolder(tr("选择项目目录"), m.openWorkspace)
+					} else {
+						m.openWorkspace(r.project)
+					}
 				}
 				if r.project != "" && ui.Button(tr("关联对话")).Small().Outline().Disabled(r.busy || r.contextBusy).Clicked() {
 					m.relayBack()
@@ -125,6 +133,21 @@ func (m *model) relayPage() {
 				m.relayDraft()
 			})
 		}
+	})
+}
+
+func (m *model) openWorkspace(project string) {
+	m.backend("projectWorkspace", []any{project}, nil, func(raw json.RawMessage, err error) {
+		if err != nil {
+			m.fail(err)
+			return
+		}
+		var address string
+		if json.Unmarshal(raw, &address) != nil || !strings.HasPrefix(address, m.service.APIBaseURL+"/work/#") {
+			m.notice(tr("无法打开项目工作台"))
+			return
+		}
+		m.openAfterLayout(address, true, tr("无法打开项目工作台"))
 	})
 }
 

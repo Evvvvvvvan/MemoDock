@@ -240,7 +240,7 @@ func openArchive(dir string) (*Store, error) {
 		err = s.quickCheck()
 	}
 	if err == nil {
-		err = s.Exec(archiveSchema)
+		err = s.Exec(archiveSchema + workSchema)
 	}
 	if err != nil {
 		return nil, errors.Join(err, s.Close())

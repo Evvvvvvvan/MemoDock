@@ -143,7 +143,9 @@ def package(arch, release=False):
         for name in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
             shutil.copy2(viva / name, licenses / ("Viva-" + name))
 
-        for module, name in (("github.com/ebitengine/purego", "purego"), ("golang.org/x/sys", "x-sys")):
+        for module, name in (("github.com/ebitengine/purego", "purego"), ("golang.org/x/sys", "x-sys"),
+                             ("github.com/ledongthuc/pdf", "pdf"), ("golang.org/x/net", "x-net"),
+                             ("golang.org/x/text", "x-text")):
             src = Path(output("go", "list", "-m", "-f", "{{.Dir}}", module))
             shutil.copy2(src / "LICENSE", licenses / (name + "-LICENSE"))
 

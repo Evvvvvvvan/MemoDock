@@ -11,6 +11,7 @@ import (
 	"memodock/desktop/internal/update"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -43,6 +44,9 @@ func stdioMode(args []string, resources string) bool {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == backend.PDFReaderFlag {
+		os.Exit(backend.PDFReader())
+	}
 	// 由Trae的本机钩子启动时不初始化窗口、后台服务或HTTP监听。
 	if len(os.Args) == 2 && os.Args[1] == backend.TraeHookFlag {
 		exe, err := os.Executable()
@@ -68,7 +72,7 @@ func main() {
 	}
 }
 
-func run() error {
+func run() (runErr error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -83,14 +87,12 @@ func run() error {
 		resources = filepath.Dir(exe)
 		assets = filepath.Join(resources, "native-assets")
 	}
-	dir := os.Getenv("MEMODOCK_DATA_DIR")
-	if dir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return err
-		}
-		dir = filepath.Join(home, ".memodock")
+	location, err := backend.OpenLocation()
+	if err != nil {
+		return err
 	}
+	defer location.Close()
+	dir := location.Directory
 	if len(os.Args) >= 2 && os.Args[1] == "--project" {
 		return backend.ProjectCLI(dir, exe, os.Args[2:], os.Stdin, os.Stdout)
 	}
@@ -152,6 +154,9 @@ func run() error {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 	preferred := app.PreferredLanguages()
+	if updateStatus == "" {
+		m.location = location
+	}
 	useEnglish.Store(englishFor("", preferred))
 	layoutErr := m.loadLayout(dir)
 	useEnglish.Store(englishFor(m.language, preferred))
@@ -169,6 +174,18 @@ func run() error {
 		cancel()
 		m.client.CloseIdleConnections()
 		<-stopped
+		if runErr == nil && m.moveTo != "" {
+			if err := location.Move(m.moveTo); err != nil {
+				runErr = fmt.Errorf("%s\n%w", tr("目录迁移未完成，原库保留。"), err)
+				return
+			}
+			restart := exec.Command(exe)
+			if err := restart.Start(); err != nil {
+				runErr = fmt.Errorf("%s\n%w", tr("迁移已完成，请手动重新打开记忆坞。"), err)
+				return
+			}
+			runErr = restart.Process.Release()
+		}
 	}()
 
 	// 应用图标解析与本地库就绪并行进行，渲染仍在主线程上执行。

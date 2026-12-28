@@ -2,6 +2,21 @@ package main
 
 // 词条只用于界面和内置提示，不翻译用户的标题、消息和文件名。
 var englishText = map[string]string{
+	"项目工作台": "Workspace",
+	"在浏览器中提问、查缺口和管理知识库": "Ask questions, review gaps and manage documents in your browser",
+	"无法打开项目工作台": "Could not open the workspace",
+	"更改目录…": "Change folder…",
+	"选择目标磁盘或上级目录": "Choose a drive or parent folder",
+	"旧目录已保留": "Previous folder kept",
+	"请先核对对话、附件和快照，再自行清理旧副本以释放空间。": "Check chats, attachments and snapshots before removing the old copy to reclaim space.",
+	"打开旧目录": "Open previous folder",
+	"当前由环境变量指定资料目录。请先退出并取消该设置。": "The data folder is set by an environment variable. Quit and unset it first.",
+	"正在检查资料目录": "Checking data folder",
+	"即将退出并复制约%s至新建目录，核对后重新启动。请先关闭MCP客户端。原库保留，请勿选择共享或网盘目录。": "Close MCP clients first. MemoDock will quit, copy about %s to a new folder, verify it and restart. The original stays in place. Choose a private local drive.",
+	"迁移本地资料并重启？": "Move data and restart?",
+	"目录迁移未完成，原库保留。": "Data move failed. Your original is intact.",
+	"迁移已完成，请手动重新打开记忆坞。": "Move complete. Please reopen MemoDock.",
+	"操作进行中，请稍后重试": "Please wait for the current operation to finish.",
 	"查看全部 %d 份快照": "Show all %d snapshots",
 	"只显示最近三份": "Show latest three",
 	"用网盘同步多台电脑？": "Using cloud storage?",

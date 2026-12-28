@@ -19,7 +19,7 @@ const deviceFormat = "memodock.device.v1"
 const deviceChats = 100
 const deviceMessages = 20000
 
-var deviceInvitation = memoryRE(`(?i)MD[12]/[^\s<>"'）)，。；、\]]+`)
+var deviceInvitation = memoryRE(`(?i)MD[123]/[^\s<>"'）)，。；、\]]+`)
 
 var errDeviceSize = errors.New("每次最多发送100段对话、2万条消息和32 MiB内容")
 var errDeviceEmpty = errors.New("请至少选择一段可发送的对话或有效记忆")

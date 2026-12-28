@@ -38,6 +38,18 @@ type Peer struct {
 	Online bool   `json:"online"`
 }
 
+type joinRequest struct {
+	Name  string `json:"name"`
+	Token string `json:"token"`
+	Sync  bool   `json:"sync,omitempty"`
+}
+
+// 同步密钥仅随本次配对响应返回，不进入成员名单或注册表。
+type joinResponse struct {
+	Peer
+	Key []byte `json:"key,omitempty"`
+}
+
 type Delivery struct {
 	ID      string `json:"id"`
 	From    string `json:"from"`
@@ -69,6 +81,8 @@ type Hub struct {
 	seen                   map[string]time.Time
 	invitation             string
 	until                  time.Time
+	syncKey                []byte
+	inviteTimer            *time.Timer
 	batches                map[string]*hubBatch
 	used, uploading        int
 	vault                  *os.Root
@@ -95,10 +109,44 @@ func hubHash(value string) string {
 func (h *Hub) Invite(secret string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.inviteLocked(secret, nil)
+}
+
+func (h *Hub) inviteLocked(secret string, key []byte) {
+	h.clearInviteLocked()
+	if secret == "" || len(h.members) == 0 {
+		return
+	}
+	h.invitation = hubHash(secret)
+	h.until = time.Now().Add(hubLifetime)
+	if key == nil {
+		return
+	}
+	h.syncKey = slices.Clone(key)
+	h.inviteTimer = time.AfterFunc(hubLifetime, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if !time.Now().Before(h.until) {
+			h.clearInviteLocked()
+		}
+	})
+}
+
+func (h *Hub) clearInviteLocked() {
+	if h.inviteTimer != nil {
+		h.inviteTimer.Stop()
+		h.inviteTimer = nil
+	}
+	clear(h.syncKey)
+	h.syncKey = nil
 	h.invitation = ""
-	if secret != "" && len(h.members) > 0 {
-		h.invitation = hubHash(secret)
-		h.until = time.Now().Add(hubLifetime)
+}
+
+func (h *Hub) RevokeSyncInvite() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.syncKey != nil {
+		h.clearInviteLocked()
 	}
 }
 
@@ -116,7 +164,7 @@ func (h *Hub) RevokeInvite(invite string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if i := strings.LastIndexByte(invite, '/'); i >= 0 && hubHash(invite[i+1:]) == h.invitation && time.Now().Before(h.until) {
-		h.invitation = ""
+		h.clearInviteLocked()
 		return true
 	}
 	return false
@@ -125,7 +173,7 @@ func (h *Hub) RevokeInvite(invite string) bool {
 func (h *Hub) Close() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.invitation = ""
+	h.clearInviteLocked()
 	h.members = nil
 	if h.vault != nil {
 		h.vault.Close()
@@ -195,25 +243,29 @@ func (h *Hub) member(hash string) Member {
 	return Member{}
 }
 
-func (h *Hub) join(hash, name, token string) (Peer, int) {
+func (h *Hub) join(hash string, input joinRequest) (joinResponse, int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.members) == 0 || subtle.ConstantTimeCompare([]byte(hash), []byte(h.invitation)) != 1 || !time.Now().Before(h.until) {
-		return Peer{}, http.StatusUnauthorized
+	// 口令与授权范围同时校验，改写邀请前缀不能升级或降级为另一种配对。
+	if len(h.members) == 0 || input.Sync != (h.syncKey != nil) || input.Sync && h.vault == nil ||
+		subtle.ConstantTimeCompare([]byte(hash), []byte(h.invitation)) != 1 || !time.Now().Before(h.until) {
+		return joinResponse{}, http.StatusUnauthorized
 	}
+	name, token := input.Name, input.Token
 	if !ValidName(name) || len(token) < 22 || len(token) > 128 || strings.IndexFunc(token, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
-		return Peer{}, http.StatusBadRequest
+		return joinResponse{}, http.StatusBadRequest
 	}
 	next := Member{ID: rand.Text(), Name: name, Hash: hubHash(token)}
 	if len(h.members) >= 64 || next.Hash == hash || h.member(next.Hash).ID != "" || slices.ContainsFunc(h.members, func(m Member) bool { return strings.EqualFold(m.Name, name) }) {
-		return Peer{}, http.StatusConflict
+		return joinResponse{}, http.StatusConflict
 	}
 	if err := h.replace(append(slices.Clone(h.members), next)); err != nil {
-		return Peer{}, http.StatusInternalServerError
+		return joinResponse{}, http.StatusInternalServerError
 	}
-	h.invitation = ""
+	result := joinResponse{Peer: Peer{ID: next.ID, Name: name, Online: true}, Key: slices.Clone(h.syncKey)}
+	h.clearInviteLocked()
 	h.seen[next.ID] = time.Now()
-	return Peer{ID: next.ID, Name: name, Online: true}, http.StatusOK
+	return result, http.StatusOK
 }
 
 func (h *Hub) recipients(ids []string, from string) map[string]bool {
@@ -381,17 +433,16 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveVault(w, r, hash)
 		return
 	case "/join":
-		var input struct {
-			Name  string `json:"name"`
-			Token string `json:"token"`
-		}
+		var input joinRequest
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
 		decoder.DisallowUnknownFields()
 		if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		result, status = h.join(hash, input.Name, input.Token)
+		joined, code := h.join(hash, input)
+		defer clear(joined.Key)
+		result, status = joined, code
 	case "/send":
 		result, status = h.send(r, hash)
 	case "/get", "/leave":

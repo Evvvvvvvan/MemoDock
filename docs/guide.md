@@ -8,7 +8,7 @@
 | Try sample data | [Search five everyday chats](#try-five-everyday-chats) or [move an Antigravity conversation into Codex](#try-atlas). |
 | Continue an existing conversation | Choose [a full import or a draft](#continue-one-conversation) in the reader. |
 | Pick up a project spread across several chats | [Group messages by folder and save decisions with sources](#project-handoff). |
-| Use multiple computers | [Set up sync, a device group and cloud backups](devices.md). |
+| Use multiple computers | [Start syncing on the same local network or set up remote access and cloud backups](devices.md). |
 | Move my archive to another computer | Check [what the two backup formats include](#backup-and-restore). |
 
 Use **Quick actions** at the top of the sidebar to find a chat or command. Below it are **All chats**, **Starred**, **Attachments** and **Project handoff**. **Import &amp; sync**, **Devices** and **Settings &amp; data** stay at the bottom as you scroll through sources.
@@ -17,23 +17,23 @@ Use **Quick actions** at the top of the sidebar to find a chat or command. Below
 
 Open the [latest release](https://github.com/Evvvvvvvan/MemoDock/releases/latest) and choose one file for your system. You don’t need a GitHub account. The table on a development branch can list an upcoming version before the files are available.
 
-**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.26 once. For future releases, [update from settings](#update-memodock).
+**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.27 once. For future releases, [update from settings](#update-memodock).
 
 | System | Run without an installer | Other downloads |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-macos-arm64.dmg) |
-| macOS 14+ on Intel (x86_64) | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-macos-x64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-macos-x64.dmg) |
-| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-windows-x64.zip) |
+| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-macos-arm64.dmg) |
+| macOS 14+ on Intel (x86_64) | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-macos-x64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-macos-x64.dmg) |
+| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-windows-x64.zip) |
 
 **Which Mac download?** Open the Apple menu → **About This Mac**. If **Chip** shows an Apple M-series chip, choose `arm64`. If **Processor** shows Intel, choose `x64`. In-app updates use the same architecture as your installed app.
 
 Skip GitHub’s **Source code** archives. They contain source files for developers.
 
-**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
+**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
 
-- Mac Terminal (Apple silicon) — `shasum -a 256 MemoDock-0.0.26-macos-arm64.zip`
-- Mac Terminal (Intel) — `shasum -a 256 MemoDock-0.0.26-macos-x64.zip`
-- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.26-windows-x64.exe).Hash`
+- Mac Terminal (Apple silicon) — `shasum -a 256 MemoDock-0.0.27-macos-arm64.zip`
+- Mac Terminal (Intel) — `shasum -a 256 MemoDock-0.0.27-macos-x64.zip`
+- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.27-windows-x64.exe).Hash`
 
 The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch, even if the checksum matches. Leave its protections enabled.
 
@@ -47,7 +47,7 @@ If macOS only warns that it cannot verify the developer, check the source and SH
 
 On first launch MemoDock reads supported local histories automatically. To try the sample without collecting personal chats, use a separate OS account with no personal histories. Changing the archive location alone still leaves the source folders in scope.
 
-Check **Settings &amp; data → General** for `0.0.26` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
+Check **Settings &amp; data → General** for `0.0.27` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
 
 Under **Settings &amp; data → General**, you can change the appearance and language or turn on **Launch at login**. The app follows your system language by default. Select English or Simplified Chinese and restart MemoDock to override it. If the executable moved, check the path in any [Stdio client configuration](mcp.md).
 
@@ -170,7 +170,7 @@ The conversation JSON in one ZIP can total up to 4 GiB uncompressed. Each chat, 
 
 **Several Gemini chats have the same title?** Update the desktop to 0.0.21 or later first, then update the extension to 1.2.7 or later. Refresh any open Gemini tabs. Open each affected chat, wait for its title and messages to load, then sync. The extension matches the current chat link. MemoDock corrects an old name only when it matches the last title the extension successfully synced. Desktop renames stay in place. If you changed browsers or cleared the extension cache, you can rename the chat manually on the desktop.
 
-Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
+Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
 
 To build the extension from source instead, run the following commands from the repository root with Node.js 24.
 
@@ -400,7 +400,9 @@ Before an upgrade, open **Settings &amp; data → Data &amp; backup**. Choose **
 | Full conversation ZIP | Conversations and archived attachment files. Project links, progress and confirmed memory are excluded. | Open **Import &amp; sync → Files** and select the ZIP. |
 | Markdown | A readable copy of a conversation. | Open in a text editor. |
 
-For [automatic sync and backup](devices.md), choose **Open Devices** under **Settings &amp; data → Data &amp; backup**. This opens **Devices → Sync &amp; backup**.
+**Both computers on the same local network?** Update both to 0.0.27. On the computer you keep online, choose **Devices → Device group → Start syncing**, then **Copy sync invite**. Send the invite privately to your other computer and keep the management page open. On the other computer, open **Devices → I have an invite**, paste it and choose **Join &amp; sync**. The invite works once within five minutes. Both computers will sync their entire archives in both directions.
+
+For [automatic sync and backup](devices.md), choose **Open Devices** under **Settings &amp; data → Data &amp; backup**. This opens **Devices → Sync &amp; backup**. With group sync enabled, choose **Copy code**, confirm and save the recovery code in a password manager. You can also check progress here or set up a synced folder or WebDAV separately.
 
 The default directory is `~/.memodock/` on Mac and `%USERPROFILE%\.memodock` on Windows. Set `MEMODOCK_DATA_DIR` to use another location. Keep `memodock.db`, `attachments/`, `backups/`, `config.json`, `runtime.json` and `auth-token` private. The browser extension also has its own local storage.
 

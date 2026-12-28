@@ -49,8 +49,7 @@ func (s *service) loadVault() {
 		return
 	}
 	v.cfg, v.seen = &cfg, map[string]string{}
-	v.running = true
-	v.wake <- struct{}{}
+	v.run()
 }
 
 // 恢复会替换归档。新一轮保留恢复前的远端条目，重新核对本机和其他设备的版本。
@@ -95,6 +94,51 @@ func (s *service) vaultUsesGroup() bool {
 	return s.vault.cfg != nil && s.vault.cfg.Kind == "group"
 }
 
+// 配对与手动设置共享同一份同步配置。需同时访问设备组时，先锁设备组再锁同步状态。
+func (v *vaultState) groupSync(group *devicelink.Config) bool {
+	c := v.cfg
+	return group != nil && c != nil && c.Kind == "group" && c.ID == group.ID && !c.PushOnly && !c.PullOnly && len(c.Key) == 32
+}
+
+func (s *service) checkNewVault() error {
+	v := &s.vault
+	if v.wake == nil {
+		return errors.New("升级确认中，请稍后再试")
+	}
+	if _, err := os.Lstat(s.vaultPath()); !os.IsNotExist(err) || v.cfg != nil || v.problem != "" {
+		return errors.New("请先停用已有同步设置")
+	}
+	return nil
+}
+
+func (s *service) saveVault(cfg *vaultConfig, save func(string, []byte) error) error {
+	var group *devicelink.Config
+	if cfg.Kind == "group" {
+		group = s.group.cfg
+		if group == nil {
+			return errGroup
+		}
+		cfg.ID, cfg.Path = group.ID, ""
+	}
+	if _, err := cfg.storage(s.Dir, group); err != nil {
+		return err
+	}
+	if err := save(s.vaultPath(), []byte(jsonText(cfg))); err != nil {
+		return err
+	}
+	v := &s.vault
+	v.cfg, v.seen = cfg, map[string]string{}
+	v.run()
+	return nil
+}
+
+func (v *vaultState) run() {
+	if !v.running {
+		v.running = true
+		v.wake <- struct{}{}
+	}
+}
+
 func (s *service) vaultAction(ctx context.Context, req M) (M, error) {
 	action := str(req["type"])
 	if action == "vaultKey" {
@@ -102,7 +146,7 @@ func (s *service) vaultAction(ctx context.Context, req M) (M, error) {
 		rand.Read(key[:])
 		return M{"key": base64.RawURLEncoding.EncodeToString(key[:])}, nil
 	}
-	if action == "vaultSave" && req["kind"] == "group" {
+	if action == "vaultStop" || action == "vaultReveal" || action == "vaultSave" && req["kind"] == "group" {
 		s.group.mu.Lock()
 		defer s.group.mu.Unlock()
 	}
@@ -110,6 +154,11 @@ func (s *service) vaultAction(ctx context.Context, req M) (M, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	switch action {
+	case "vaultReveal":
+		if !v.groupSync(s.group.cfg) {
+			return nil, errors.New("请先开启设备组双向同步")
+		}
+		return M{"key": base64.RawURLEncoding.EncodeToString(v.cfg.Key)}, nil
 	case "vaultStop":
 		if v.running {
 			return nil, errors.New("请等待当前同步结束")
@@ -118,16 +167,16 @@ func (s *service) vaultAction(ctx context.Context, req M) (M, error) {
 			if err := os.Remove(s.vaultPath()); err != nil && !os.IsNotExist(err) {
 				return nil, err
 			}
+			if v.cfg.Kind == "group" && s.group.hub != nil {
+				s.group.hub.RevokeSyncInvite()
+			}
 			v.cfg, v.seen, v.last, v.problem = nil, nil, "", ""
 			v.pushed, v.pulled, v.success = 0, 0, ""
 			v.etag, v.revision = "", ""
 		}
 	case "vaultSave":
-		if v.wake == nil {
-			return nil, errors.New("升级确认中，请稍后再试")
-		}
-		if v.cfg != nil || v.problem != "" {
-			return nil, errors.New("请先停用已有同步设置")
+		if err := s.checkNewVault(); err != nil {
+			return nil, err
 		}
 		key, err := base64.RawURLEncoding.Strict().DecodeString(strings.TrimSpace(str(req["key"])))
 		if err != nil || len(key) != 32 {
@@ -138,30 +187,14 @@ func (s *service) vaultAction(ctx context.Context, req M) (M, error) {
 		if cfg.Kind == "webdav" {
 			cfg.User, cfg.Password = str(req["user"]), str(req["password"])
 		}
-		if cfg.Kind == "group" {
-			if s.group.cfg == nil {
-				return nil, errGroup
-			}
-			cfg.ID, cfg.Path = s.group.cfg.ID, ""
-			if _, err = cfg.storage(s.Dir, s.group.cfg); err != nil {
-				return nil, err
-			}
-		} else if _, err = cfg.storage(s.Dir, nil); err != nil {
+		if err := s.saveVault(cfg, writeAtomic); err != nil {
 			return nil, err
 		}
-		if err := writeAtomic(s.vaultPath(), []byte(jsonText(cfg))); err != nil {
-			return nil, err
-		}
-		v.cfg, v.seen = cfg, map[string]string{}
-		fallthrough
 	case "vaultRun":
 		if v.cfg == nil || v.wake == nil {
 			return nil, errors.New("请先配置自动同步")
 		}
-		if !v.running {
-			v.running = true
-			v.wake <- struct{}{}
-		}
+		v.run()
 	case "vaultCancel":
 		if v.running {
 			v.interrupt = true

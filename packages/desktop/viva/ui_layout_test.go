@@ -81,7 +81,11 @@ func TestDesktopLayoutBounds(t *testing.T) {
 				r := &m.relayState
 				devices := &devicePanel{route: "我的设备组"}
 				r.panel, r.device = "device", devices
-				devices.group.tab, devices.group.setup = "管理设备", "建立中心"
+				devices.group.tab = "管理设备"
+				check(tr("一键开启同步"), tr("我有邀请"), tr("高级设置"), tr("网盘同步"))
+				devices.group.setup = "我有邀请"
+				check(tr("返回快速连接"), tr("加入并同步"), tr("粘贴"))
+				devices.group.setup = "建立中心"
 				check(tr("局域网直连"), tr("我的设备组"), tr("自动同步与备份"), tr("监听地址"), tr("连接地址"), tr("建立并启动中心"))
 				devices.group.Role, devices.group.ID = "host", "hub"
 				devices.group.Peers = []devicelink.Peer{{ID: "hub", Name: "Atlas"}, {ID: "laptop", Name: strings.Repeat("Atlas", 9)}}

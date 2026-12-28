@@ -256,7 +256,7 @@ func TestWorkspaceNavigation(t *testing.T) {
 			}
 		}
 		click("设备互联", true)
-		click("设置自动同步", false)
+		click("网盘同步", false)
 		if m.pane != "device" || !m.device.vault.loaded || m.device.vault.Enabled {
 			t.Fatal("空库不能直接配置同步，或打开页面就启动了同步")
 		}

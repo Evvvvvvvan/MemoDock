@@ -5,6 +5,7 @@ import (
 	"net"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -141,6 +142,7 @@ func TestDevicePage(t *testing.T) {
 		if receiver == nil || receiver.route != "我的设备组" || b.nextID != 1 {
 			t.Fatal("空归档未直接打开设备组")
 		}
+		b.run("高级设置")
 		address := deviceLoopback(t)
 		receiver.group.name, receiver.group.listen, receiver.group.endpoint = "Hub", address, address
 		b.run("建立并启动中心")
@@ -152,6 +154,7 @@ func TestDevicePage(t *testing.T) {
 		a.openView("device", "")
 		a.wait()
 		d := a.relayState.device
+		a.run("高级设置")
 		a.run("加入设备组")
 		d.group.name = "Member"
 		a.driver.SetClipboard(b.driver.Clipboard())
@@ -248,6 +251,105 @@ func TestDevicePage(t *testing.T) {
 		a.goBack()
 		if a.project != "original" || a.panel != "review" || a.errorText != "saved" || a.draft != "edited" || !a.editedDraft() {
 			t.Fatal("独立设备页改动了项目接力的编辑状态")
+		}
+	}
+}
+
+func TestOneClickDeviceSync(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer useEnglish.Store(useEnglish.Load())
+	for _, english := range []bool{false, true} {
+		useEnglish.Store(english)
+		host := newDeviceScreen(t, "Atlas")
+		guest := newDeviceScreen(t)
+		for _, s := range []deviceScreen{host, guest} {
+			s.openView("device", "")
+			s.wait()
+			if err := s.driver.Paint(); err != nil {
+				t.Fatal(err)
+			}
+			visible := map[string]bool{}
+			for _, h := range s.driver.Snapshot().Hits {
+				if h.Bounds.Y >= 0 && h.Bounds.Y+h.Bounds.Height <= 570 && !h.Backdrop {
+					visible[h.Label] = true
+				}
+			}
+			if !visible[tr("一键开启同步")] || !visible[tr("我有邀请")] || visible[tr("连接地址")] || visible[tr("本机名称")] {
+				t.Fatal("首次打开时应能直接开启或加入，无需滚动或填写网络配置")
+			}
+		}
+		waitForLibrary := func(s deviceScreen) {
+			t.Helper()
+			for until := time.Now().Add(10 * time.Second); time.Now().Before(until); {
+				s.groupRequest("group", "")
+				s.wait()
+				g := s.device.group
+				if g.SyncProblem != "" || g.Problem != "" {
+					t.Fatal("设备同步失败", g.SyncProblem, g.Problem)
+				}
+				if g.SyncEnabled && !g.SyncRunning && g.SyncLast != "" {
+					return
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			t.Fatal("等待首次同步超时")
+		}
+		// 常规测试只在回环地址建组，自动选网和空闲端口另由后端测试覆盖。
+		host.run("高级设置")
+		g := &host.device.group
+		address := deviceLoopback(t)
+		g.name, g.listen, g.endpoint = "Atlas", address, address
+		host.click(tr("在本机托管组内加密备份"))
+		host.run("建立并启动中心")
+		host.run("自动同步与备份")
+		host.run("设备组中心")
+		host.run("生成恢复码")
+		host.click(tr("我已妥善保存这份恢复码"))
+		host.run("保存并开始同步")
+		host.run("我的设备组")
+		waitForLibrary(host)
+		host.run("添加同步设备")
+		host.click(tr("复制同步邀请"))
+		invite := host.driver.Clipboard()
+		if !strings.HasPrefix(invite, "MD3/") || !host.driver.ClipboardSensitive() {
+			t.Fatal("同步邀请未复制到敏感剪贴板")
+		}
+		guest.run("我有邀请")
+		guest.device.busy = "join"
+		guest.goBack()
+		if guest.device == nil || guest.device.group.setup != "我有邀请" {
+			t.Fatal("配对尚未完成时不能退出加入页")
+		}
+		guest.device.busy = ""
+		guest.driver.SetClipboard(invite)
+		guest.click(tr("粘贴"))
+		guest.run("加入并同步")
+		if guest.device.code != "" || guest.device.group.Role != "member" || guest.device.group.Name == "" || !guest.device.group.SyncEnabled {
+			t.Fatal("加入后未自动启用同步或仍显示邀请")
+		}
+		waitForLibrary(guest)
+		g.capacity = 1 << 30
+		host.run("刷新")
+		if g.capacity != 1<<30 {
+			t.Fatal("刷新覆盖了编辑中的托管上限")
+		}
+		if len(g.Peers) != 2 || g.Invite != "" || host.driver.Clipboard() != "" {
+			t.Fatal("领取后未更新设备列表或未清除邀请")
+		}
+		guest.run("管理同步")
+		if v := guest.device.vault; !v.Enabled || v.Kind != "group" || v.Pulled != 1 || v.key != "" || v.PullOnly || v.PushOnly {
+			t.Fatal("新设备未接收示例对话，或回显了恢复码")
+		}
+		guest.openView("relay", "")
+		guest.wait()
+		if len(guest.board.Conversations) != 1 || guest.board.Conversations[0].Title != "Atlas" {
+			t.Fatal("无法在新设备的项目里读回已同步对话")
+		}
+		host.run("添加同步设备")
+		host.run("撤销邀请")
+		if g.Invite != "" {
+			t.Fatal("未撤销后续同步邀请")
 		}
 	}
 }
@@ -363,6 +465,7 @@ func checkDeviceGroup(t *testing.T, a, b deviceScreen) deviceScreen {
 	c := startDeviceScreen(t, false)
 	for _, client := range []deviceScreen{a, b, c} {
 		client.run("我的设备组")
+		client.run("高级设置")
 	}
 	address := deviceLoopback(t)
 	hub := &a.relayState.device.group

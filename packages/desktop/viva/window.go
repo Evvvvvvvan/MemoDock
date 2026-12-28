@@ -38,7 +38,10 @@ func (m *model) open() error {
 				if m.pane == "device" {
 					m.leavePane()
 				} else {
-					m.goBack()
+					m.closeDevice()
+					if m.relayState.dirty {
+						m.relayEnter()
+					}
 				}
 			}
 			if runtime.GOOS == "windows" && !trayReady {
@@ -340,6 +343,8 @@ func (m *model) backLabel() string {
 	case m.attachmentPreview.ID != "":
 		return tr("返回阅读")
 	case m.pane == "commands" && m.commandFrom != "", m.pane == "relay" && m.relayState.panel != "", m.pane == "device" && m.device != nil && m.device.State != "":
+		return tr("返回上一页")
+	case m.pane == "device" && m.device != nil && m.device.route == "我的设备组" && m.device.group.Role == "" && m.device.group.setup != "":
 		return tr("返回上一页")
 	case m.back == "attachments":
 		return tr("返回附件")

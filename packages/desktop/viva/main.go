@@ -370,6 +370,8 @@ func (m *model) handle(p packet) {
 			}
 			if d := m.relayState.device; d != nil && d.route == "自动同步与备份" && d.vault.Enabled {
 				m.vaultRequest("vault")
+			} else if d != nil && d.route == "我的设备组" && d.State == "" && d.group.SyncEnabled && d.group.tab == "管理设备" {
+				m.groupRequest("group", "")
 			}
 		}
 	case "syncCompleted":

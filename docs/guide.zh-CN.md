@@ -8,7 +8,7 @@
 | 先试试记忆坞 | [用5段日常对话试搜索和续聊](#试用日常对话)，或[从Antigravity导入Codex](#试用离线地图示例) |
 | 换个AI接着做 | 在阅读器里选[整段导入或续聊稿](#继续一段对话) |
 | 整理几段对话里的项目决定 | [按项目找消息，给每条决定留出处](#项目接力) |
-| 同时用多台电脑 | [设置自动同步、设备组与云盘备份](devices.zh-CN.md) |
+| 同时用多台电脑 | [在同一局域网一键开启同步，或设置跨网连接与网盘备份](devices.zh-CN.md) |
 | 换电脑或备份 | [核对快照和对话ZIP分别能保留什么](#备份与恢复) |
 
 侧栏顶部的「快速命令」可以搜对话或操作。下方依次是「全部对话」「我的收藏」「附件」和「项目接力」。滚动来源列表时，底部的「导入与同步」「设备互联」「数据与设置」始终可见。
@@ -17,23 +17,23 @@
 
 打开[最新正式版](https://github.com/Evvvvvvvan/MemoDock/releases/latest)，按系统选一个文件，无需登录GitHub。开发分支的表格会提前列出目标版本，若还未发布，请以正式发布页为准。
 
-**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.26。以后可以[在应用内升级](#在应用内升级)。
+**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.27。以后可以[在应用内升级](#在应用内升级)。
 
 | 系统 | 免安装 | 其他下载 |
 | --- | --- | --- |
-| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-macos-arm64.dmg) |
-| 搭载Intel处理器的Mac（x86_64），macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-macos-x64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-macos-x64.dmg) |
-| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-windows-x64.zip) |
+| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-macos-arm64.dmg) |
+| 搭载Intel处理器的Mac（x86_64），macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-macos-x64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-macos-x64.dmg) |
+| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-windows-x64.zip) |
 
 **Mac该选哪一版？** 打开苹果菜单 →「关于本机」。如果「芯片」显示Apple M系列，选 `arm64`。如果「处理器」显示Intel，选 `x64`。两个版本都支持在应用内更新，更新时会下载与当前应用架构一致的版本。
 
 GitHub自动生成的 **Source code** 只包含源码，想直接运行应用，请选上表里的文件。
 
-**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
+**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
 
-- macOS终端（Apple芯片）用 `shasum -a 256 MemoDock-0.0.26-macos-arm64.zip`
-- macOS终端（Intel）用 `shasum -a 256 MemoDock-0.0.26-macos-x64.zip`
-- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.26-windows-x64.exe).Hash`
+- macOS终端（Apple芯片）用 `shasum -a 256 MemoDock-0.0.27-macos-arm64.zip`
+- macOS终端（Intel）用 `shasum -a 256 MemoDock-0.0.27-macos-x64.zip`
+- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.27-windows-x64.exe).Hash`
 
 Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即使校验值一致，系统也可能拦截首次启动。请保持安全防护开启。
 
@@ -47,7 +47,7 @@ Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即�
 
 首次启动时，记忆坞会自动读取支持的本地历史。如果只想试样例，避免收录个人对话，可以使用没有个人历史的独立系统账号。单独更改归档目录不会改变读取来源。
 
-在「数据与设置 → 常规」确认版本号是 `0.0.26`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
+在「数据与设置 → 常规」确认版本号是 `0.0.27`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
 
 在「数据与设置 → 常规」可以调整外观和界面语言，也可以开启「登录时启动」。语言默认跟随系统，指定简体中文或英文后重启生效。程序位置有变动时，请核对[Stdio客户端配置](mcp.md)里的启动路径。
 
@@ -170,7 +170,7 @@ ZIP内的对话JSON解压后合计最多4 GiB，每条对话、每个附件、�
 
 **Gemini会话标题相同怎么办？** 先把桌面端升级到0.0.21或更高版本，再将扩展更新到1.2.7或更高版本，刷新已打开的Gemini网页。逐一打开有问题的会话，等标题和正文加载完成后同步。扩展会优先匹配当前会话链接。旧标题与扩展上次成功同步的记录一致时才能自动纠正。手动改过的标题会保留。若扩展缓存已清除、换过浏览器或无法核对旧名，可在桌面端打开原文后手动重命名。
 
-下载[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-browser-extension.zip)，解压到准备长期保留的文件夹，确认里面有 `manifest.json`。Chrome和Edge需为116或更高版本。扩展跟随浏览器语言，支持英文和简体中文。对话原文和导出的内容保持原样。
+下载[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-browser-extension.zip)，解压到准备长期保留的文件夹，确认里面有 `manifest.json`。Chrome和Edge需为116或更高版本。扩展跟随浏览器语言，支持英文和简体中文。对话原文和导出的内容保持原样。
 
 如果你想从源码构建，可以在仓库根目录用Node.js 24运行以下命令。
 
@@ -404,7 +404,9 @@ macOS版会在 `/Applications` 下的ChatGPT或Codex应用中找兼容的可执�
 | 完整对话ZIP | 对话和已归档的附件文件，不含项目关联、进度和确认过的记忆。 | 点「导出完整ZIP」保存。恢复时在「导入与同步 → 文件导入」选择ZIP。 |
 | Markdown | 方便直接阅读的对话副本。 | 从阅读器导出，用文本编辑器打开。 |
 
-在「数据与设置 → 数据与备份」点「前往设备互联」，可以直接打开[自动同步与备份](devices.zh-CN.md)。
+**两台电脑在同一局域网？** 两端都升级到0.0.27。在常开的电脑上点「设备互联 → 我的设备组 → 一键开启同步」，点「复制同步邀请」，通过私密渠道把邀请发给另一台电脑。保持管理页打开，在另一台点「设备互联 → 我有邀请」，粘贴后点「加入并同步」。邀请5分钟内有效，限一台设备。加入后两台电脑会双向同步整个资料库。
+
+在「数据与设置 → 数据与备份」点「前往设备互联」，可以直接打开[自动同步与备份](devices.zh-CN.md)。已开启设备组同步时，点「复制恢复码」并确认，将恢复码另存到密码管理器。这里也可以查看同步进度，或单独设置网盘同步文件夹和WebDAV。
 
 Mac默认把数据放在 `~/.memodock/`，Windows放在 `%USERPROFILE%\.memodock`，可以通过 `MEMODOCK_DATA_DIR` 指定其他位置。`memodock.db` 存数据库，`attachments/` 存附件，`backups/` 存快照。配置、运行端口和本机令牌分别放在 `config.json`、`runtime.json` 和 `auth-token` 里。请勿公开这些文件。浏览器扩展也有独立的本地存储。
 

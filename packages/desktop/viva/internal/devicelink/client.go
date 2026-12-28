@@ -15,11 +15,13 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -31,6 +33,7 @@ type Config struct {
 	DER, Key                  []byte
 	Members                   []Member
 	StorageLimit              int64 `json:",omitempty"`
+	autoPort                  bool
 }
 
 var errCenter = errors.New("无法连接设备中心，请检查地址、证书和网络")
@@ -55,12 +58,25 @@ func Create(name, listen, endpoint string) (*Config, error) {
 	if !ValidName(name) || err != nil || addr.Port() == 0 || addr.Addr().Zone() != "" || addr.Addr().IsMulticast() || !endpointOK(endpoint) {
 		return nil, errAddress
 	}
+	return newConfig(name, listen, endpoint, false)
+}
+
+func CreateAuto(name, ip string) (*Config, error) {
+	addr, err := netip.ParseAddr(ip)
+	if !ValidName(name) || err != nil || !private(addr) {
+		return nil, errAddress
+	}
+	listen := netip.AddrPortFrom(addr, 0).String()
+	return newConfig(name, listen, listen, true)
+}
+
+func newConfig(name, listen, endpoint string, autoPort bool) (*Config, error) {
 	der, key, err := certificate(time.Now().AddDate(10, 0, 0))
 	if err != nil {
 		return nil, err
 	}
 	pin := sha256.Sum256(der)
-	c := &Config{ID: rand.Text(), Name: name, Endpoint: endpoint, Token: rand.Text(), Listen: listen, DER: der, Key: key, Pin: pin[:]}
+	c := &Config{ID: rand.Text(), Name: name, Endpoint: endpoint, Token: rand.Text(), Listen: listen, DER: der, Key: key, Pin: pin[:], autoPort: autoPort}
 	c.Members = []Member{{ID: c.ID, Name: name, Hash: hubHash(c.Token)}}
 	return c, nil
 }
@@ -73,12 +89,21 @@ func (c *Config) Start(save func([]Member, int64) error) (*Hub, func(), error) {
 		return nil, nil, errCenter
 	}
 	addr, err := netip.ParseAddrPort(c.Listen)
-	if err != nil || addr.Port() == 0 || !endpointOK(c.Endpoint) {
+	if c.autoPort {
+		if err != nil || !private(addr.Addr()) || addr.Port() != 0 {
+			return nil, nil, errAddress
+		}
+	} else if err != nil || addr.Port() == 0 || !endpointOK(c.Endpoint) {
 		return nil, nil, errAddress
 	}
 	ln, err := net.ListenTCP("tcp", net.TCPAddrFromAddrPort(addr))
 	if err != nil {
 		return nil, nil, errors.New("设备中心未能启动，请检查监听地址和端口占用")
+	}
+	if c.autoPort {
+		// 直接持有系统分配的监听端口，重启时复用保存的实际地址。
+		c.Listen = ln.Addr().String()
+		c.Endpoint, c.autoPort = c.Listen, false
 	}
 	h := NewHub(c.Members, save)
 	h.vaultLimit = c.StorageLimit
@@ -99,31 +124,93 @@ func (c *Config) Start(save func([]Member, int64) error) (*Hub, func(), error) {
 func (c *Config) Invitation(h *Hub) string {
 	secret := rand.Text()
 	h.Invite(secret)
-	return "MD2/" + base64.RawURLEncoding.EncodeToString([]byte(c.Endpoint)) + "/" + base64.RawURLEncoding.EncodeToString(c.Pin) + "/" + secret
+	return c.invitation("MD2", secret)
+}
+
+func (c *Config) SyncInvitation(h *Hub, key []byte) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(key) != 32 || h.vault == nil || len(h.members) == 0 || c.Listen == "" || h.members[0].ID != c.ID || h.members[0].Hash != hubHash(c.Token) {
+		return "", ErrInvitation
+	}
+	secret := rand.Text()
+	h.inviteLocked(secret, key)
+	return c.invitation("MD3", secret), nil
+}
+
+func (c *Config) invitation(version, secret string) string {
+	return version + "/" + base64.RawURLEncoding.EncodeToString([]byte(c.Endpoint)) + "/" + base64.RawURLEncoding.EncodeToString(c.Pin) + "/" + secret
 }
 
 func Join(ctx context.Context, name, invite string) (*Config, error) {
-	fields := strings.Split(strings.TrimSpace(invite), "/")
-	if len(fields) != 4 || fields[0] != "MD2" || !ValidName(name) || !memberPattern.MatchString(fields[3]) {
-		return nil, ErrInvitation
+	c, _, err := joinGroup(ctx, name, invite, "MD2")
+	return c, err
+}
+
+func JoinSync(ctx context.Context, name, invite string) (*Config, []byte, error) {
+	return joinGroup(ctx, name, invite, "MD3")
+}
+
+func parseGroupInvite(invite, version string) *Config {
+	invite = strings.TrimSpace(invite)
+	fields := strings.Split(invite, "/")
+	if len(fields) != 4 || fields[0] != version || !memberPattern.MatchString(fields[3]) ||
+		version == "MD3" && strings.ContainsAny(invite, "\r\n") {
+		return nil
 	}
 	address, err := base64.RawURLEncoding.Strict().DecodeString(fields[1])
 	pin, e := base64.RawURLEncoding.Strict().DecodeString(fields[2])
 	if err != nil || e != nil || len(pin) != sha256.Size || !endpointOK(string(address)) {
-		return nil, ErrInvitation
+		return nil
 	}
-	c := &Config{Name: name, Endpoint: string(address), Pin: pin, Token: fields[3]}
-	token := rand.Text()
-	body, _ := json.Marshal(map[string]string{"name": name, "token": token})
-	var peer Peer
-	if _, err := c.request(ctx, "join", nil, body, &peer); err != nil {
-		return nil, err
+	return &Config{Endpoint: string(address), Pin: pin, Token: fields[3]}
+}
+
+// 预览仅返回中心地址，域名不做解析，也不向中心发送邀请。
+func SyncEndpoint(invite string) (string, bool) {
+	c := parseGroupInvite(invite, "MD3")
+	if c == nil {
+		return "", false
 	}
-	if !memberPattern.MatchString(peer.ID) || peer.Name != name {
-		return nil, ErrInvitation
+	addr, err := netip.ParseAddrPort(c.Endpoint)
+	return c.Endpoint, err == nil && (addr.Addr().IsPrivate() || addr.Addr().IsLoopback())
+}
+
+func joinGroup(ctx context.Context, name, invite, version string) (*Config, []byte, error) {
+	c := parseGroupInvite(invite, version)
+	if c == nil || !ValidName(name) {
+		return nil, nil, ErrInvitation
 	}
-	c.ID, c.Token = peer.ID, token
-	return c, nil
+	c.Name = name
+	input := joinRequest{Name: name, Token: rand.Text(), Sync: version == "MD3"}
+	body, _ := json.Marshal(input)
+	var sent atomic.Bool
+	trace := &httptrace.ClientTrace{WroteRequest: func(info httptrace.WroteRequestInfo) {
+		if info.Err == nil {
+			sent.Store(true)
+		}
+	}}
+	var result joinResponse
+	status, err := c.request(httptrace.WithClientTrace(ctx, trace), "join", nil, body, &result)
+	c.Token = input.Token
+	if err == nil && memberPattern.MatchString(result.ID) && result.Name == name &&
+		(input.Sync && len(result.Key) == 32 || !input.Sync && result.Key == nil) {
+		c.ID = result.ID
+		return c, result.Key, nil
+	}
+	clear(result.Key)
+	if err == nil {
+		err = ErrInvitation
+	}
+	// 中心先登记成员再返回身份。请求发出后响应丢失时，仅用本次生成的成员凭据退出。
+	if status == http.StatusOK || status == http.StatusNoContent || status == 0 && sent.Load() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		if _, leaveErr := c.Action(cleanup, "leave", ""); leaveErr != nil {
+			return nil, nil, errors.New("配对未完成，请在中心核对设备列表并重新邀请")
+		}
+	}
+	return nil, nil, err
 }
 
 func (c *Config) request(ctx context.Context, action string, params url.Values, body []byte, out any) (int, error) {

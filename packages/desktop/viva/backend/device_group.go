@@ -2,10 +2,14 @@ package backend
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -92,7 +96,12 @@ func (s *service) deviceSchedule() {
 		}
 	}()
 	for {
-		if c := s.group.current(); c != nil && c.Listen == "" {
+		g := &s.group
+		g.mu.Lock()
+		s.retryGroupListener()
+		c := g.cfg
+		g.mu.Unlock()
+		if c != nil && c.Listen == "" {
 			// 离线后下一次心跳自动重连，界面刷新时显示实际连接结果。
 			c.List(s.ctx)
 		}
@@ -104,14 +113,186 @@ func (s *service) deviceSchedule() {
 	}
 }
 
+// 启动时网络未就绪或端口临时占用，只重试已配对的地址，避免其他设备的邀请和配置失效。
+func (s *service) retryGroupListener() {
+	g := &s.group
+	if g.problem != nil && g.cfg != nil && g.cfg.Listen != "" && g.hub == nil && g.stop == nil && s.ctx.Err() == nil {
+		g.problem = s.startGroup(g.cfg)
+	}
+}
+
+func localGroupAddress() string {
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return ""
+	}
+	var fallback string
+	for _, iface := range interfaces {
+		const active = net.FlagUp | net.FlagRunning | net.FlagBroadcast
+		if iface.Flags&active != active || iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 || len(iface.HardwareAddr) == 0 {
+			continue
+		}
+		name := strings.ToLower(iface.Name)
+		if slices.ContainsFunc([]string{"bridge", "virtual", "vethernet", "vmnet", "vbox", "vmware", "docker", "vpn", "tailscale", "zerotier"}, func(part string) bool {
+			return strings.Contains(name, part)
+		}) {
+			continue
+		}
+		addresses, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, item := range addresses {
+			block, err := netip.ParsePrefix(item.String())
+			if err != nil || !block.Addr().Is4() || !block.Addr().IsPrivate() {
+				continue
+			}
+			// 优先选择常见有线和无线网卡，允许用户重命名的网卡作为备选。
+			if strings.HasPrefix(name, "en") || strings.HasPrefix(name, "eth") || strings.HasPrefix(name, "wi-fi") ||
+				strings.HasPrefix(name, "wlan") || strings.HasPrefix(name, "以太网") {
+				return block.Addr().String()
+			}
+			if fallback == "" {
+				fallback = block.Addr().String()
+			}
+		}
+	}
+	return fallback
+}
+
+func groupDeviceName() string {
+	platform := "MemoDock"
+	switch runtime.GOOS {
+	case "darwin":
+		platform = "Mac"
+	case "windows":
+		platform = "Windows"
+	}
+	return platform + "-" + rand.Text()[:6]
+}
+
+func (s *service) setupGroup(ctx context.Context, req M, limit int64, address func() string) (string, error) {
+	g := &s.group
+	if g.cfg != nil || g.problem != nil {
+		return "", errors.New("已有设备组配置，请先退出")
+	}
+	if _, err := s.readConfig(); err != nil {
+		return "", err
+	}
+	automatic, host := req["automatic"] == true, req["type"] == "host"
+	save := writeAtomic
+	if automatic {
+		// 在消耗邀请前检查同步设置，配对期间若出现其他配置，落盘时也不覆盖。
+		s.vault.mu.Lock()
+		defer s.vault.mu.Unlock()
+		if err := s.checkNewVault(); err != nil {
+			return "", err
+		}
+		save = publishSession
+	}
+	name := strings.TrimSpace(str(req["name"]))
+	if automatic || !host && req["autoName"] == true {
+		name = groupDeviceName()
+	}
+	var c *devicelink.Config
+	var key []byte
+	var err error
+	switch {
+	case automatic && host:
+		ip := address()
+		if ip == "" {
+			return "", errors.New("未找到可用的局域网地址，请连接 Wi-Fi 或有线网络后重试")
+		}
+		c, err = devicelink.CreateAuto(name, ip)
+		limit = devicelink.DefaultVaultLimit
+		key = make([]byte, 32)
+		rand.Read(key)
+	case automatic:
+		c, key, err = devicelink.JoinSync(ctx, name, str(req["invite"]))
+	case host:
+		c, err = devicelink.Create(name, str(req["listen"]), str(req["endpoint"]))
+	default:
+		c, err = devicelink.Join(ctx, name, str(req["invite"]))
+	}
+	if err != nil {
+		return "", err
+	}
+	c.StorageLimit = limit
+	if err = s.startGroup(c); err != nil {
+		return "", err
+	}
+	var invite string
+	if automatic && host {
+		if g.storageProblem != nil {
+			err = errors.New("备份托管未启动，请检查目录权限和磁盘空间后重新开启")
+		} else {
+			invite, err = c.SyncInvitation(g.hub, key)
+		}
+	}
+	if err == nil {
+		err = save(s.groupPath(), []byte(jsonText(c)))
+	}
+	if err == nil && automatic {
+		if err = s.saveVault(&vaultConfig{Kind: "group", Key: key}, save); err != nil {
+			err = errors.Join(err, os.Remove(s.groupPath()))
+		}
+	}
+	if err != nil {
+		if g.stop != nil {
+			g.stop()
+		} else {
+			_, leaveErr := c.Action(context.WithoutCancel(ctx), "leave", "")
+			err = errors.Join(err, leaveErr)
+		}
+		g.stop, g.cfg, g.hub, g.storageProblem = nil, nil, nil, nil
+		return "", err
+	}
+	return invite, nil
+}
+
+func (s *service) groupSyncState(result M) {
+	v := &s.vault
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	enabled := v.groupSync(s.group.cfg)
+	result["syncEnabled"], result["syncRunning"] = enabled, enabled && v.running
+	result["otherSync"] = !enabled && (v.cfg != nil || v.problem != "")
+	result["syncLast"], result["syncProblem"] = "", ""
+	if enabled {
+		result["syncLast"] = v.success
+		if v.problem != "" {
+			result["syncProblem"] = "上次同步未完成，请在自动同步与备份中检查"
+		} else if result["storageEnabled"] == false {
+			result["syncProblem"] = "中心未开启备份托管，请在中心的管理设备页开启"
+		} else if result["problem"] != nil {
+			result["syncProblem"] = "无法连接设备中心，请检查地址、证书和网络"
+		}
+	}
+}
+
+func (s *service) syncInvitation() (string, error) {
+	v := &s.vault
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if !v.groupSync(s.group.cfg) {
+		return "", errors.New("请先开启设备组双向同步")
+	}
+	// 单条归档缺附件等错误仍在同步状态中提示，不阻断已启用托管的中心邀请其他设备。
+	return s.group.cfg.SyncInvitation(s.group.hub, v.cfg.Key)
+}
+
 func (s *service) groupAction(ctx context.Context, req M) (M, error) {
+	return s.manageGroup(ctx, req, localGroupAddress)
+}
+
+func (s *service) manageGroup(ctx context.Context, req M, address func() string) (M, error) {
 	g := &s.group
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	action := str(req["type"])
 	result := M{}
 	var limit int64
-	if (action == "host" || action == "storage") && req["storageEnabled"] == true {
+	if (action == "host" && req["automatic"] != true || action == "storage") && req["storageEnabled"] == true {
 		limit = int64(integer(req["storageLimit"]))
 		if !slices.Contains(devicelink.VaultLimits, limit) {
 			return nil, errors.New("请选择备份托管上限")
@@ -119,35 +300,12 @@ func (s *service) groupAction(ctx context.Context, req M) (M, error) {
 	}
 	switch action {
 	case "host", "join":
-		if g.cfg != nil || g.problem != nil {
-			return nil, errors.New("已有设备组配置，请先退出")
-		}
-		if _, err := s.readConfig(); err != nil {
-			return nil, err
-		}
-		name := strings.TrimSpace(str(req["name"]))
-		var c *devicelink.Config
-		var err error
-		if action == "host" {
-			c, err = devicelink.Create(name, str(req["listen"]), str(req["endpoint"]))
-		} else {
-			c, err = devicelink.Join(ctx, name, str(req["invite"]))
-		}
+		invite, err := s.setupGroup(ctx, req, limit, address)
 		if err != nil {
 			return nil, err
 		}
-		c.StorageLimit = limit
-		if err = s.startGroup(c); err != nil {
-			return nil, err
-		}
-		if err = writeAtomic(s.groupPath(), []byte(jsonText(c))); err != nil {
-			if g.stop != nil {
-				g.stop()
-			} else {
-				c.Action(ctx, "leave", "")
-			}
-			g.stop, g.cfg, g.hub = nil, nil, nil
-			return nil, err
+		if invite != "" {
+			result["invite"] = invite
 		}
 	case "leave":
 		if g.cfg == nil {
@@ -168,7 +326,6 @@ func (s *service) groupAction(ctx context.Context, req M) (M, error) {
 			return nil, err
 		}
 		g.stop, g.cfg, g.hub, g.problem, g.storageProblem = nil, nil, nil, nil, nil
-		return result, nil
 	case "invite", "uninvite", "revoke", "storage":
 		if g.hub == nil {
 			return nil, errGroup
@@ -184,7 +341,15 @@ func (s *service) groupAction(ctx context.Context, req M) (M, error) {
 			}
 			g.storageProblem = nil
 		case "invite":
-			result["invite"] = g.cfg.Invitation(g.hub)
+			if req["automatic"] == true {
+				invite, err := s.syncInvitation()
+				if err != nil {
+					return nil, err
+				}
+				result["invite"] = invite
+			} else {
+				result["invite"] = g.cfg.Invitation(g.hub)
+			}
 		case "uninvite":
 			result["revoked"] = g.hub.RevokeInvite(str(req["invite"]))
 		case "revoke":
@@ -200,11 +365,13 @@ func (s *service) groupAction(ctx context.Context, req M) (M, error) {
 			return nil, err
 		}
 	case "group":
+		s.retryGroupListener()
 	default:
 		return nil, errors.New("未知的设备组操作")
 	}
 	c := g.cfg
 	if c == nil {
+		s.groupSyncState(result)
 		return result, g.problem
 	}
 	result["role"] = "member"
@@ -229,5 +396,6 @@ func (s *service) groupAction(ctx context.Context, req M) (M, error) {
 		result["peers"], result["inbox"] = roster.Peers, roster.Inbox
 		result["storageEnabled"] = roster.StorageEnabled
 	}
+	s.groupSyncState(result)
 	return result, nil
 }

@@ -18,7 +18,7 @@ func TestDeviceFusion(t *testing.T) {
 		id := projectDialog(t, from, linked, "Atlas",
 			M{"role": "system", "content": "private system"},
 			M{"role": "user", "content": "本项目使用 LakeDB。"},
-			M{"role": "assistant", "content": "password=not-public <think>inner</think> MD1/10.0.0.1:3111/privateToken MD2/privateInvite " + linked + " https://private.invalid", "thinking": "reasoning"},
+			M{"role": "assistant", "content": "password=not-public <think>inner</think> MD1/10.0.0.1:3111/privateToken MD2/privateInvite MD3/privateSyncInvite " + linked + " https://private.invalid", "thinking": "reasoning"},
 			M{"role": "user", "attachments": []M{{"filename": "private.txt", "dataUrl": "data:text/plain;base64,aGVsbG8="}}})
 		s := newService(t.Context(), from, "app")
 		if err := s.changeFolder(a, linked, "", true); err != nil {

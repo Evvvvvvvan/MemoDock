@@ -80,7 +80,7 @@ func (m *model) devicePage() {
 				}
 			})
 		}
-		ui.Key(d.route + d.mode + d.group.tab + d.State + d.source.Project)
+		ui.Key(d.route + d.mode + d.group.tab + d.group.setup + d.State + d.source.Project)
 		ui.Scroll().FillWidth().Grow(1).PadX(20).PadY(16).Gap(12).Scrollbars().Children(m.deviceView)
 	})
 }

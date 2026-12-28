@@ -244,6 +244,16 @@ func (m *model) goBack() {
 		m.clearImage()
 		return
 	}
+	if d := m.device; d != nil && m.pane != "commands" && (d.busy == "host" || d.busy == "join") {
+		m.notice(tr("正在连接设备，请稍候"))
+		return
+	}
+	if d := m.device; d != nil && m.pane != "commands" && d.route == "我的设备组" && d.group.Role == "" && d.group.setup != "" {
+		d.group.setup, d.code = "", ""
+		m.setDeviceError("")
+		m.wake.Invalidate()
+		return
+	}
 	if m.pane == "relay" && m.relayState.panel != "" {
 		if m.relayState.device != nil {
 			m.closeDevice()

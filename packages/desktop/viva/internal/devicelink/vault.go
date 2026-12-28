@@ -121,6 +121,9 @@ func (h *Hub) ConfigureVault(dir string, limit int64) error {
 	if root == old {
 		return nil
 	}
+	if h.syncKey != nil {
+		h.clearInviteLocked()
+	}
 	h.vault, h.vaultBytes = root, used
 	if old != nil {
 		return old.Close()

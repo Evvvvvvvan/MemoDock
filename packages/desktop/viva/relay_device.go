@@ -34,7 +34,7 @@ type devicePanel struct {
 
 func newDevicePanel(route string) *devicePanel {
 	d := &devicePanel{mode: "接收", route: route, selected: map[string]bool{}}
-	d.group.tab, d.group.setup, d.group.listen = "管理设备", "建立中心", "0.0.0.0:43150"
+	d.group.tab, d.group.listen = "管理设备", "0.0.0.0:43150"
 	return d
 }
 
@@ -53,6 +53,10 @@ func (m *model) clearDeviceSecrets(d *devicePanel) {
 	if d.stop != nil {
 		d.stop()
 		d.stop = nil
+	}
+	if d.group.poll != nil {
+		d.group.poll()
+		d.group.poll = nil
 	}
 	d.code, d.Invite, d.group.Invite = "", "", ""
 	d.vault.key, d.vault.password, d.vault.saved = "", "", false
@@ -112,8 +116,14 @@ func (m *model) deviceSettings(args map[string]any, result any, apply func()) {
 			err = json.Unmarshal(raw, result)
 		}
 		if r.device != d {
-			if info, ok := result.(*groupInfo); ok && d.busy == "invite" && err == nil {
+			if info, ok := result.(*groupInfo); ok && err == nil {
 				m.revokeGroupInvite(info.Invite)
+				if info.SyncEnabled && (d.busy == "host" || d.busy == "join") {
+					m.notice(tr("双向同步已开启，可在「设备互联 → 自动同步与备份」管理"))
+					if m.device != nil && m.device.route == "我的设备组" && m.device.State == "" {
+						m.groupRequest("group", "")
+					}
+				}
 			}
 			if err != nil && d.busy != "group" && d.busy != "vault" && d.busy != "projects" {
 				m.notice(tr(err.Error()))

@@ -435,7 +435,7 @@ func (m *model) quickActions(query string) []quickAction {
 		{"导入到记忆坞", "square.and.arrow.down", "import", "导入与同步", "导入与同步 文件导入 import & sync files zip json"},
 		{"本地同步与来源", "externaldrive", "agents", "导入与同步", "管理来源 本地Agent local sync sources"},
 		{"浏览器扩展配对", "point.3.connected.trianglepath.dotted", "webpair", "导入与同步", "配对扩展 网页扩展 配对码 web extension chrome edge one-time pairing code"},
-		{"设备互联", "point.3.connected.trianglepath.dotted", "device", "我的设备组", "多机 我的设备组 邀请设备 设备配对 建立中心 加入设备组 device group devices hub pair invite cluster"},
+		{"设备互联", "point.3.connected.trianglepath.dotted", "device", "我的设备组", "多机 我的设备组 邀请设备 一键开启同步 我有邀请 复制同步邀请 同步电脑 设备配对 建立中心 加入设备组 device group devices hub pair invite cluster start syncing join & sync"},
 		{"局域网收发", "point.3.connected.trianglepath.dotted", "lan", "设备互联", "局域网直连 发送 接收 local network"},
 		{"跨设备同步与备份", "arrow.triangle.2.circlepath", "vault", "设备互联", "云端 云备份 网盘 同步文件夹 备份恢复 自动同步与备份 换机 加密链接 sync & backup sync folder encrypted link webdav cloud onedrive icloud dropbox"},
 		{"MCP接入", "point.3.connected.trianglepath.dotted", "mcp", "数据与设置", "客户端 mcp clients stdio"},

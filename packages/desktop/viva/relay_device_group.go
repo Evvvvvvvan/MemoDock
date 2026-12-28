@@ -15,6 +15,8 @@ type groupInfo struct {
 	Role, ID, Name, Endpoint, Listen, Invite, Expires, Problem string
 	StorageBytes, StorageLimit                                 int64
 	Revoked                                                    bool
+	SyncEnabled, SyncRunning, OtherSync                        bool
+	SyncLast, SyncProblem                                      string
 	devicelink.Roster
 }
 
@@ -22,7 +24,8 @@ type deviceGroup struct {
 	groupInfo
 	tab, setup, name, listen, endpoint, delivery string
 	selected                                     map[string]bool
-	hostStorage                                  bool
+	hostStorage, advanced                        bool
+	poll                                         func()
 	capacity                                     int64
 }
 
@@ -55,8 +58,14 @@ func (m *model) groupRequest(action, id string) {
 	}
 	g := &d.group
 	args := map[string]any{"type": action}
+	if id == "automatic" && (action == "host" || action == "invite" || action == "join") {
+		args["automatic"] = true
+	}
 	switch action {
 	case "host":
+		if args["automatic"] == true {
+			break
+		}
 		args["name"], args["listen"], args["endpoint"] = strings.TrimSpace(g.name), strings.TrimSpace(g.listen), strings.TrimSpace(g.endpoint)
 		fallthrough
 	case "storage":
@@ -65,6 +74,9 @@ func (m *model) groupRequest(action, id string) {
 	case "uninvite":
 		args["invite"] = g.Invite
 	case "join":
+		if g.setup == "我有邀请" {
+			args["autoName"] = true
+		}
 		args["name"], args["invite"] = strings.TrimSpace(g.name), strings.TrimSpace(d.code)
 	case "discard", "revoke":
 		args["id"] = id
@@ -72,11 +84,11 @@ func (m *model) groupRequest(action, id string) {
 	var info groupInfo
 	m.deviceSettings(args, &info, func() {
 		if g.ID != info.ID {
-			g.tab = "管理设备"
+			g.tab, g.setup, g.advanced = "管理设备", "", false
 			d.resetSelection()
 			g.hostStorage, g.capacity = false, devicelink.DefaultVaultLimit
 		}
-		if info.StorageLimit > 0 {
+		if info.StorageLimit > 0 && (action != "group" || g.ID != info.ID || g.capacity == 0 || g.capacity == g.StorageLimit) {
 			g.capacity = info.StorageLimit
 		} else if g.capacity == 0 {
 			g.capacity = devicelink.DefaultVaultLimit
@@ -99,11 +111,23 @@ func (m *model) groupRequest(action, id string) {
 			d.stop()
 			d.stop = nil
 		}
+		if g.poll != nil {
+			g.poll()
+			g.poll = nil
+		}
 		if g.Invite != "" {
 			at, _ := time.Parse(time.RFC3339, g.Expires)
 			d.stop = m.application.PostAfter(time.Until(at), func() {
 				m.clearDeviceSecrets(d)
 				m.wake.Invalidate()
+			})
+		}
+		// 邀请被领取和首次同步结束时就地更新，不要求用户反复点刷新。
+		if g.tab == "管理设备" && (g.Invite != "" || g.SyncRunning) {
+			g.poll = m.application.PostAfter(3*time.Second, func() {
+				if m.device == d && d.State == "" && g.tab == "管理设备" && d.route == "我的设备组" {
+					m.groupRequest("group", "")
+				}
 			})
 		}
 	})
@@ -139,7 +163,11 @@ func (m *model) deviceGroupView(d *devicePanel) {
 			label = tr("中心")
 		}
 		adminStatus(label, g.Problem == "")
-		ui.Text(g.Name + " · " + g.Endpoint).FontSize(13).Width(0).Grow(1).Ellipsis().EllipsisTooltip(true)
+		name := g.Name
+		if !g.SyncEnabled || g.Role == "member" || g.advanced {
+			name += " · " + g.Endpoint
+		}
+		ui.Text(name).FontSize(13).Width(0).Grow(1).Ellipsis().EllipsisTooltip(true)
 		if ui.Button(tr("刷新")).Small().Outline().Disabled(busy).Clicked() {
 			m.groupRequest("group", "")
 		}
@@ -193,25 +221,31 @@ func (m *model) deviceGroupView(d *devicePanel) {
 			})
 		}
 	default:
-		relayHint(tr("中心随桌面应用启动，成员自动重连。全库同步需另行开启。"))
+		if g.SyncEnabled {
+			m.groupSyncStatus(d)
+			m.groupPeers(d, false)
+			if !g.advanced || g.Role != "host" {
+				return
+			}
+			divider()
+		} else {
+			relayHint(tr("中心随桌面应用启动，成员自动重连。全库同步需另行开启。"))
+		}
 		if g.Role == "host" {
 			relayHint(fmt.Sprintf(tr("监听 %s · 邀请5分钟内有效，每份限一台设备。离开管理页将撤销未使用的邀请，请私下分享。"), g.Listen))
-			relayLine(32, func() {
-				if g.Invite == "" {
-					if ui.Button(tr("邀请设备")).Small().Primary().Disabled(busy).Clicked() {
-						m.groupRequest("invite", "")
-					}
-				} else {
-					m.copySecret(d, tr("复制邀请"), g.Invite)
-					ui.Textf(tr("有效至 %s"), relayTime(g.Expires, "15:04:05")).FontSize(12).Muted()
-					if ui.Button(tr("撤销邀请")).Small().Outline().Disabled(busy).Clicked() {
-						m.groupRequest("uninvite", "")
-					}
+			if g.Invite == "" {
+				if ui.Button(tr("邀请设备")).Small().Outline().Disabled(busy).Clicked() {
+					m.groupRequest("invite", "")
 				}
-			})
+			} else if !g.SyncEnabled {
+				m.groupInviteLine(d)
+			}
 			m.groupStorage(d)
 		} else if g.Problem == "" && !g.StorageEnabled {
 			relayHint(tr("中心未开启备份托管，请在中心的管理设备页开启"))
+		}
+		if g.SyncEnabled {
+			return
 		}
 		m.groupPeers(d, false)
 		divider()
@@ -290,16 +324,168 @@ func (m *model) groupStorage(d *devicePanel) {
 	})
 }
 
+func (m *model) groupSyncStatus(d *devicePanel) {
+	g := &d.group
+	busy := d.busy != ""
+	detail := tr("保持中心电脑上的记忆坞运行。每5分钟同步一次，删除不会同步到其他电脑。")
+	if g.SyncProblem != "" {
+		detail = tr(g.SyncProblem)
+	} else if g.SyncRunning {
+		detail = tr("正在同步资料库，首次同步可能需要一些时间。")
+	} else if g.SyncLast != "" {
+		detail = fmt.Sprintf(tr("上次完整同步 %s"), adminDate(g.SyncLast))
+	}
+	ui.Row().FillWidth().Pad(14).Gap(12).Items(ui.Center).Background(ui.PageTheme().Muted).Radius(9).Children(func() {
+		title := tr("已开启双向同步")
+		if g.Problem != "" || g.SyncProblem != "" || !g.StorageEnabled {
+			title = tr("同步需要处理")
+		}
+		adminCaption(title, detail)
+		if ui.Button(tr("管理同步")).Small().Outline().Disabled(busy).Clicked() {
+			m.openDevicePage("自动同步与备份")
+		}
+	})
+	if g.Role == "host" {
+		if g.Invite != "" {
+			m.groupInviteLine(d)
+		} else if g.StorageEnabled {
+			adminLine(func() {
+				adminCaption(tr("连接下一台电脑"), tr("每台电脑需要一份新邀请。接收方可以读取整个资料库，只邀请自己的设备。"))
+				if ui.Button(tr("添加同步设备")).Primary().Small().Disabled(busy).Clicked() {
+					m.groupRequest("invite", "automatic")
+				}
+			})
+		}
+	}
+	divider()
+	relayLine(28, func() {
+		ui.Text(tr("组内设备")).Bold().FontSize(14).Grow(1)
+		if g.Role == "host" {
+			label := tr("高级设置")
+			if g.advanced {
+				label = tr("收起高级设置")
+			}
+			if ui.Button(label).Small().Ghost().Clicked() {
+				g.advanced = !g.advanced
+			}
+		}
+	})
+}
+
+func (m *model) groupInviteLine(d *devicePanel) {
+	g := &d.group
+	label := tr("复制邀请")
+	if strings.HasPrefix(g.Invite, "MD3/") {
+		label = tr("复制同步邀请")
+		ui.Text(tr("下一步，在另一台电脑加入")).Bold().FontSize(15)
+		relayHint(tr("私下发送这份邀请，在另一台电脑打开「设备互联 → 我有邀请」，粘贴后点「加入并同步」。"))
+		relayHint(tr("邀请可访问整个资料库，仅限一台电脑，5分钟内有效。离开管理页会撤销未使用的邀请。"))
+	}
+	relayLine(32, func() {
+		m.copySecret(d, label, g.Invite)
+		ui.Textf(tr("有效至 %s"), relayTime(g.Expires, "15:04:05")).FontSize(12).Muted()
+		if ui.Button(tr("撤销邀请")).Small().Outline().Disabled(d.busy != "").Clicked() {
+			m.groupRequest("uninvite", "")
+		}
+	})
+}
+
+func (m *model) quickGroupSetup(d *devicePanel) {
+	g := &d.group
+	busy := d.busy != ""
+	ui.Text(tr("在多台电脑上同步")).Bold().FontSize(19)
+	relayHint(tr("将电脑连到同一个网络。先在常用电脑上开启，再邀请其他电脑。"))
+	ui.Column().FillWidth().Pad(18).Gap(10).Background(ui.PageTheme().Muted).Radius(10).Children(func() {
+		adminLine(func() {
+			adminCaption(tr("这是第一台电脑"), tr("本机保存加密备份，默认最多8 GiB。同步时请保持记忆坞运行。"))
+			label := tr("一键开启同步")
+			if d.busy == "host" {
+				label = tr("正在开启…")
+			}
+			if ui.Button(label).Primary().Disabled(busy || g.OtherSync).Clicked() {
+				m.groupRequest("host", "automatic")
+			}
+		})
+		relayHint(tr("加入的电脑会双向同步全部对话、思考、附件、记忆和项目路径。删除不会同步。"))
+	})
+	ui.Row().FillWidth().Pad(18).Gap(12).Items(ui.Center).Border(1, ui.PageTheme().Border).Radius(10).Children(func() {
+		adminCaption(tr("这台电脑要加入同步"), tr("已在另一台电脑开启？用那台电脑的同步邀请加入。"))
+		if ui.Button(tr("我有邀请")).Outline().Disabled(busy).Clicked() {
+			g.setup, d.code = "我有邀请", ""
+			m.setDeviceError("")
+		}
+	})
+	if g.OtherSync {
+		relayHint(tr("本机已有同步设置。请先在「自动同步与备份」检查，现有设置不会被覆盖。"))
+	}
+	divider()
+	adminLine(func() {
+		adminCaption(tr("其他连接方式"), tr("跨网络或只收发指定对话，可手动建组。也可以用自己的网盘同步。"))
+		if ui.Button(tr("高级设置")).Small().Outline().Disabled(busy).Clicked() {
+			g.setup = "建立中心"
+			m.setDeviceError("")
+		}
+		if ui.Button(tr("网盘同步")).Small().Outline().Disabled(busy).Clicked() {
+			m.openDevicePage("自动同步与备份")
+		}
+	})
+}
+
+func (m *model) joinByInvite(d *devicePanel) {
+	busy := d.busy != ""
+	adminGroup(tr("在这台电脑上加入"), func() {
+		relayHint(tr("在第一台电脑上点「复制同步邀请」，通过私密渠道发给自己，再粘贴到这里。"))
+		m.inviteField(d, tr("设备组邀请"))
+		code := strings.TrimSpace(d.code)
+		switch {
+		case strings.HasPrefix(code, "MD2/"):
+			relayHint(tr("这是普通设备组邀请。加入后可以手动收发，不会自动同步资料库。"))
+			if ui.Button(tr("仅加入设备组")).Primary().Disabled(busy).Clicked() {
+				m.groupRequest("join", "")
+			}
+		case strings.HasPrefix(code, "MD1/"):
+			relayHint(tr("这是临时传输邀请，可在局域网直连中预览内容。"))
+			if ui.Button(tr("前往接收")).Primary().Disabled(busy).Clicked() {
+				m.openDevicePage("局域网直连")
+				d.mode, d.code = "接收", code
+			}
+		default:
+			endpoint, private := devicelink.SyncEndpoint(code)
+			if d.group.OtherSync {
+				relayHint(tr("本机已有同步设置。请先在「自动同步与备份」检查，现有设置不会被覆盖。"))
+			} else if code != "" && endpoint == "" {
+				relayHint(tr("请复制完整的设备邀请"))
+			} else {
+				if endpoint != "" {
+					ui.Wrap(fmt.Sprintf(tr("将连接到 %s"), endpoint)).FillWidth().Bold().FontSize(14)
+					if !private {
+						relayHint(tr("邀请使用域名或公网地址。请先与自己的中心电脑核对地址。"))
+					}
+				}
+				relayHint(tr("仅接受自己电脑的邀请。加入后，组内同步设备可读取本机全部对话、思考、附件、记忆和项目路径。"))
+			}
+			if ui.Button(tr("加入并同步")).Primary().Disabled(busy || d.group.OtherSync || endpoint == "").Clicked() {
+				m.groupRequest("join", "automatic")
+			}
+		}
+	})
+}
+
 func (m *model) deviceGroupSetup(d *devicePanel) {
 	g := &d.group
 	busy := d.busy != ""
-	if m.pane == "device" {
-		ui.Row().FillWidth().PadX(14).PadY(11).Gap(12).Items(ui.Center).Background(ui.PageTheme().Muted).Radius(9).Children(func() {
-			adminCaption(tr("用网盘同步多台电脑？"), tr("已有网盘同步文件夹或 WebDAV，可以直接设置自动同步，无需建立中心。"))
-			if ui.Button(tr("设置自动同步")).Small().Outline().Disabled(busy).Clicked() {
-				m.openDevicePage("自动同步与备份")
-			}
-		})
+	if g.setup == "" {
+		m.quickGroupSetup(d)
+		return
+	}
+	if ui.Button(tr("返回快速连接")).Small().Ghost().Disabled(busy).Clicked() {
+		g.setup, d.code = "", ""
+		m.setDeviceError("")
+		return
+	}
+	if g.setup == "我有邀请" {
+		m.joinByInvite(d)
+		return
 	}
 	relayHint(tr("选一台自己的设备作为中心，其他设备用邀请加入。中心可读取中转内容，请只加入可信的设备组。"))
 	if ui.Choice(&g.setup, []string{"建立中心", "加入设备组"}, tr).FillWidth().Height(30).Disabled(busy).Changed() {

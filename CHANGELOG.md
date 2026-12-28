@@ -1,3 +1,31 @@
+## MemoDock 0.0.27
+
+**[Mac (Apple silicon) ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-macos-arm64.zip) · [Mac (Intel) ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-macos-x64.zip) · [Windows EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-windows-x64.exe)** · [Mac (Apple silicon) DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-macos-arm64.dmg) · [Mac (Intel) DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-macos-x64.dmg) · [Windows installer / 安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-windows-x64.zip) · [Chrome / Edge 1.2.9](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-browser-extension.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/SHA256SUMS.txt)
+
+### 中文 · 在第一台电脑上点一次，其他电脑用邀请加入
+
+#### ✨ 新增功能
+
+- **一键开启同步** 两台电脑都升级到0.0.27并连到同一网络。在常用电脑打开「设备互联」，点「一键开启同步」。记忆坞会自动取名、选择私网地址和空闲端口，在这台电脑保存加密备份，初始上限为8 GiB。
+- **用邀请加入** 点「复制同步邀请」，私下发给自己的另一台电脑。保留管理页，在另一台电脑点「我有邀请」，粘贴后点「加入并同步」。每份邀请限用一次，5分钟内有效。再连接一台时，点「添加同步设备」。
+- **了解同步范围** 同步设备可以读取整个资料库，包括对话、思考、附件、记忆和项目路径。请只邀请自己的电脑。开启后立即同步，以后在启动时及每5分钟同步一次，删除只在本机生效。请保持中心电脑在线并运行记忆坞。
+
+#### 🎨 体验优化
+
+- **按需配置** 跨网和仅手动收发可用「高级设置」。旧设备组邀请仍只用来入组。已有网盘和其他同步设置不会自动替换。双向同步的设备可以在「自动同步与备份」确认后复制恢复码，请另存到安全位置。
+
+### English · Start sync on one computer and invite the others
+
+#### ✨ New Features
+
+- **Start syncing in one click** Update both computers to 0.0.27 and connect them to the same network. Open Devices on the computer you keep online and select Start syncing. MemoDock picks a device name, private address and free port. This computer hosts encrypted backups with an initial limit of 8 GiB.
+- **Join with an invite** Choose Copy sync invite and send it privately to your other computer. Keep the management page open. On the other computer choose I have an invite, paste it and select Join & sync. Invites are single-use and expire in five minutes. Choose Add sync device to connect more computers.
+- **Know what you share** Sync grants access to all chats, reasoning, attachments, memories and project paths. Only invite your own computers. Sync runs immediately, on startup and every five minutes. Deletions stay local. Keep MemoDock running on the host.
+
+#### 🎨 Improvements
+
+- **Choose your setup** Use Advanced for remote access or manual transfers. Regular invitations still only join a group. Existing cloud and sync settings are preserved. On a device with two-way group sync, open Sync & backup and confirm before copying the recovery code. Store it securely.
+
 ## MemoDock 0.0.26
 
 **[Mac (Apple silicon) ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-macos-arm64.zip) · [Mac (Intel) ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-macos-x64.zip) · [Windows EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-windows-x64.exe)** · [Mac (Apple silicon) DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-macos-arm64.dmg) · [Mac (Intel) DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-macos-x64.dmg) · [Windows installer / 安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-windows-x64.zip) · [Chrome / Edge 1.2.9](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/MemoDock-0.0.26-browser-extension.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.26/SHA256SUMS.txt)

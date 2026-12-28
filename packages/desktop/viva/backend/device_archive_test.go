@@ -399,9 +399,11 @@ func TestDeviceArchive(t *testing.T) {
 			}
 		}
 		invite := "MD2/ZW5kcG9pbnQ/" + strings.Repeat("H", 43) + "/" + strings.Repeat("F", 26)
-		projectDialog(t, db, folder, "private", M{"role": "user", "attachments": []M{{"filename": "memo.txt", "dataUrl": "data:text/plain," + invite}}})
-		if err := db.archiveRecords(t.Context(), func(string, []byte) error { return nil }); !errors.Is(err, errArchiveSecret) {
-			t.Fatal("未拦截附件中的邀请", err)
+		for _, code := range []string{invite, "MD3" + invite[3:]} {
+			projectDialog(t, db, folder, "private", M{"role": "user", "attachments": []M{{"filename": "memo.txt", "dataUrl": "data:text/plain," + code}}})
+			if err := db.archiveRecords(t.Context(), func(string, []byte) error { return nil }); !errors.Is(err, errArchiveSecret) {
+				t.Fatal("未拦截附件中的邀请", err)
+			}
 		}
 		cfg.Password = "1"
 		if err := writeAtomic(filepath.Join(db.Dir, "device-sync.json"), []byte(jsonText(cfg))); err != nil {

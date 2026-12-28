@@ -30,9 +30,17 @@ func (m *model) vaultRequest(action string) {
 	}
 	v := &d.vault
 	args := map[string]any{"type": action}
-	if action == "vaultKey" {
+	if action == "vaultKey" || action == "vaultReveal" {
 		var secret struct{ Key string }
 		m.deviceSettings(args, &secret, func() {
+			if action == "vaultReveal" {
+				if d.stop != nil {
+					d.stop()
+				}
+				m.copySensitiveText(secret.Key, &d.clear)
+				d.stop = m.application.PostAfter(time.Minute, func() { m.clearSecret(&d.clear) })
+				return
+			}
 			v.key, v.saved = secret.Key, false
 		})
 		return
@@ -127,8 +135,19 @@ func (m *model) deviceVaultView(d *devicePanel) {
 					m.vaultRequest("vault")
 				}
 				ui.Spacer()
+				if v.Kind == "group" && !v.PushOnly && !v.PullOnly && ui.Button(tr("复制恢复码")).Small().Outline().Disabled(busy || v.Running).Clicked() {
+					m.confirm(tr("复制本机保存的恢复码？"), tr("恢复码能解密整个资料库。请另存到安全位置，不要发给他人或放进同步目录。"), func() {
+						if m.device == d && v.Enabled && v.Kind == "group" && !v.Running {
+							m.vaultRequest("vaultReveal")
+						}
+					})
+				}
 				if ui.Button(tr("停止同步")).Small().Outline().Disabled(busy || v.Running).Clicked() {
-					m.confirm(tr("停止本机同步？"), tr("移除本机同步设置和已保存的恢复码。本机归档及远端数据将保留，请先确认已另存恢复码。"), func() {
+					message := tr("移除本机同步设置和已保存的恢复码。本机归档及远端数据将保留，请先确认已另存恢复码。")
+					if v.Kind == "group" {
+						message += "\n" + tr("如果本机是中心，其他设备仍可使用托管备份。如需关闭，请到「我的设备组 → 管理设备」选择「停止托管」。")
+					}
+					m.confirm(tr("停止本机同步？"), message, func() {
 						if m.relayState.device == d && v.Enabled && !v.Running {
 							m.vaultRequest("vaultStop")
 						}

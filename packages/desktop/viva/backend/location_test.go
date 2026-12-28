@@ -157,6 +157,17 @@ func TestLocationRefusesConflictingMove(t *testing.T) {
 	if _, e := v.Destination(filepath.Dir(vault)); e != nil {
 		t.Fatal("同级目录被错误拒绝", e)
 	}
+	// 设备组可以同时启用直连和网盘备用目录。备用目录同样只允许存放加密对象。
+	standby := M{"Kind": "group", "CloudKind": "folder", "Path": vault}
+	if err = os.WriteFile(config, []byte(jsonText(standby)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, e := v.Destination(child); !errors.Is(e, errVaultLocation) {
+		t.Fatal("允许将原库迁入设备组备用网盘", e)
+	}
+	if _, e := v.Destination(filepath.Dir(vault)); e != nil {
+		t.Fatal("设备组备用网盘的同级目录被拒绝", e)
+	}
 	if _, err = v.Destination(filepath.Join(v.Directory, "attachments")); err == nil {
 		t.Fatal("递归路径")
 	}

@@ -166,11 +166,11 @@ func (v *DataLocation) Destination(parent string) (string, error) {
 	var syncFolder os.FileInfo
 	raw, err := os.ReadFile(filepath.Join(v.Directory, "device-sync.json"))
 	if err == nil {
-		var cfg vaultConfig
+		var cfg struct{ Kind, CloudKind, Path string }
 		if json.Unmarshal(raw, &cfg) != nil {
 			return "", errVaultLocation
 		}
-		if cfg.Kind == "folder" {
+		if cfg.Kind == "folder" || cfg.Kind == "group" && cfg.CloudKind == "folder" {
 			if !filepath.IsAbs(cfg.Path) {
 				return "", errVaultLocation
 			}

@@ -62,6 +62,7 @@ type Roster struct {
 	Peers          []Peer     `json:"peers"`
 	Inbox          []Delivery `json:"inbox"`
 	StorageEnabled bool       `json:"storageEnabled"`
+	Endpoints      []string   `json:"endpoints,omitempty"`
 }
 
 type hubBatch struct {
@@ -75,6 +76,7 @@ type hubBatch struct {
 
 // 注册表只持久化设备名、编号与凭据摘要。每批内容由收件人共享，最后一次确认即释放。
 type Hub struct {
+	cloudIdentity          *Config
 	mu                     sync.Mutex
 	members                []Member
 	save                   func([]Member, int64) error
@@ -140,6 +142,13 @@ func (h *Hub) clearInviteLocked() {
 	clear(h.syncKey)
 	h.syncKey = nil
 	h.invitation = ""
+}
+
+func (h *Hub) CurrentSyncInvite(code string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	i := strings.LastIndexByte(code, '/')
+	return i >= 0 && h.syncKey != nil && time.Now().Before(h.until) && hubHash(code[i+1:]) == h.invitation
 }
 
 func (h *Hub) RevokeSyncInvite() {
@@ -465,6 +474,13 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	default:
 		result, status = h.control(hash, r.URL.Path, r.URL.Query().Get("id"))
+		// 身份校验成功后再取网卡快照，避免持有成员锁时等待监听器切换。
+		if roster, ok := result.(Roster); ok && h.cloudIdentity != nil && (h.cloudIdentity.Auto || h.cloudIdentity.Listen == h.cloudIdentity.Endpoint) {
+			if endpoints := h.cloudIdentity.Routes(); validRoutes(endpoints) {
+				roster.Endpoints = endpoints
+				result = roster
+			}
+		}
 	}
 	if status != http.StatusOK {
 		w.WriteHeader(status)

@@ -114,8 +114,8 @@ func (s *Store) deviceSecrets() (deviceSecrets, error) {
 
 func (secrets deviceSecrets) check(data []byte) error {
 	// 附件原件和来源字段不能通过替换字节脱敏。发现完整邀请时拒绝交付整段。
-	if (bytes.Contains(data, []byte("MD1/")) || bytes.Contains(data, []byte("MD2/")) || bytes.Contains(data, []byte("MD3/"))) &&
-		memoryRE(`MD(?:1/[0-9.:]+/[a-zA-Z0-9_-]{64}|[23]/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]{43}/[A-Z2-7]{26})`).Match(data) {
+	if (bytes.Contains(data, []byte("MD1/")) || bytes.Contains(data, []byte("MD2/")) || bytes.Contains(data, []byte("MD3/")) || bytes.Contains(data, []byte("MD4/"))) &&
+		memoryRE(`MD(?:1/[0-9.:]+/[a-zA-Z0-9_-]{64}|[234]/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]{43}/[A-Z2-7]{26})`).Match(data) {
 		return errArchiveSecret
 	}
 	for _, secret := range secrets {

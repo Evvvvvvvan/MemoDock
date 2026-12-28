@@ -250,6 +250,7 @@ func (m *model) goBack() {
 	}
 	if d := m.device; d != nil && m.pane != "commands" && d.route == "我的设备组" && d.group.Role == "" && d.group.setup != "" {
 		d.group.setup, d.code = "", ""
+		d.group.showCloud, d.group.standby = false, deviceVault{}
 		m.setDeviceError("")
 		m.wake.Invalidate()
 		return

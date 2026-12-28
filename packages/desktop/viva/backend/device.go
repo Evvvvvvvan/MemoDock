@@ -35,7 +35,7 @@ func (s *service) deviceAction(ctx context.Context, req M) (M, error) {
 		return s.vaultAction(ctx, req)
 	}
 	switch action {
-	case "host", "group", "join", "invite", "uninvite", "leave", "discard", "revoke", "storage":
+	case "host", "group", "join", "invite", "uninvite", "leave", "discard", "revoke", "storage", "internet", "standby", "cancelJoin":
 		return s.groupAction(ctx, req)
 	case "addresses":
 		addresses, err := devicelink.Addresses()

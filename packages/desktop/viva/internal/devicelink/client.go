@@ -12,15 +12,16 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"net/http/httptrace"
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -32,8 +33,12 @@ type Config struct {
 	Listen                    string
 	DER, Key                  []byte
 	Members                   []Member
-	StorageLimit              int64 `json:",omitempty"`
+	StorageLimit              int64    `json:",omitempty"`
+	Extra                     []string `json:",omitempty"`
+	Auto                      bool     `json:",omitempty"`
+	Public                    bool     `json:"-"`
 	autoPort                  bool
+	routes                    *routeSet
 }
 
 var errCenter = errors.New("无法连接设备中心，请检查地址、证书和网络")
@@ -62,12 +67,24 @@ func Create(name, listen, endpoint string) (*Config, error) {
 }
 
 func CreateAuto(name, ip string) (*Config, error) {
+	return createAutomatic(name, ip, false)
+}
+
+func CreatePublicAuto(name, ip string) (*Config, error) {
+	return createAutomatic(name, ip, true)
+}
+
+func createAutomatic(name, ip string, public bool) (*Config, error) {
 	addr, err := netip.ParseAddr(ip)
-	if !ValidName(name) || err != nil || !private(addr) {
+	if !ValidName(name) || err != nil || !routeIP(addr, public) && !private(addr) {
 		return nil, errAddress
 	}
 	listen := netip.AddrPortFrom(addr, 0).String()
-	return newConfig(name, listen, listen, true)
+	c, err := newConfig(name, listen, listen, true)
+	if err == nil {
+		c.Auto, c.Public = true, public
+	}
+	return c, err
 }
 
 func newConfig(name, listen, endpoint string, autoPort bool) (*Config, error) {
@@ -76,7 +93,7 @@ func newConfig(name, listen, endpoint string, autoPort bool) (*Config, error) {
 		return nil, err
 	}
 	pin := sha256.Sum256(der)
-	c := &Config{ID: rand.Text(), Name: name, Endpoint: endpoint, Token: rand.Text(), Listen: listen, DER: der, Key: key, Pin: pin[:], autoPort: autoPort}
+	c := &Config{ID: rand.Text(), Name: name, Endpoint: endpoint, Token: rand.Text(), Listen: listen, DER: der, Key: key, Pin: pin[:], autoPort: autoPort, routes: &routeSet{}}
 	c.Members = []Member{{ID: c.ID, Name: name, Hash: hubHash(c.Token)}}
 	return c, nil
 }
@@ -89,12 +106,18 @@ func (c *Config) Start(save func([]Member, int64) error) (*Hub, func(), error) {
 		return nil, nil, errCenter
 	}
 	addr, err := netip.ParseAddrPort(c.Listen)
-	if c.autoPort {
-		if err != nil || !private(addr.Addr()) || addr.Port() != 0 {
-			return nil, nil, errAddress
-		}
-	} else if err != nil || addr.Port() == 0 || !endpointOK(c.Endpoint) {
+	if err != nil || c.autoPort != (addr.Port() == 0) || !c.autoPort && !endpointOK(c.Endpoint) ||
+		c.Auto && !routeIP(addr.Addr(), c.Public) && !private(addr.Addr()) {
 		return nil, nil, errAddress
+	}
+	if c.routes == nil {
+		c.routes = &routeSet{}
+	}
+	r := c.routes
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.listeners != nil {
+		return nil, nil, errCenter
 	}
 	ln, err := net.ListenTCP("tcp", net.TCPAddrFromAddrPort(addr))
 	if err != nil {
@@ -106,23 +129,16 @@ func (c *Config) Start(save func([]Member, int64) error) (*Hub, func(), error) {
 		c.Endpoint, c.autoPort = c.Listen, false
 	}
 	h := NewHub(c.Members, save)
+	h.cloudIdentity = c
 	h.vaultLimit = c.StorageLimit
 	cfg := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{{Certificate: [][]byte{c.DER}, PrivateKey: ed25519.PrivateKey(c.Key)}}}
-	server := &http.Server{Handler: h, ReadHeaderTimeout: 8 * time.Second, ReadTimeout: time.Minute, WriteTimeout: 2 * time.Minute,
-		IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192, ErrorLog: log.New(io.Discard, "", 0)}
-	stopped := make(chan struct{})
-	go func() {
-		defer close(stopped)
-		if err := server.Serve(tls.NewListener(ln, cfg)); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			h.Close()
-		}
-	}()
-	return h, func() {
-		server.Close()
-		// 立即停止时，Serve可能尚未登记监听器。等它释放端口再允许原址重启。
-		<-stopped
-		h.Close()
-	}, nil
+	r.hub, r.tls, r.public = h, cfg, c.Public
+	r.listeners = make(map[string]*routeListener)
+	if c.Auto {
+		r.order = []string{c.Listen}
+	}
+	r.serve(ln)
+	return h, sync.OnceFunc(r.stop), nil
 }
 
 func (c *Config) Invitation(h *Hub) string {
@@ -132,6 +148,10 @@ func (c *Config) Invitation(h *Hub) string {
 }
 
 func (c *Config) SyncInvitation(h *Hub, key []byte) (string, error) {
+	routes := c.Routes()
+	if len(routes) == 0 || len(routes) > 1 && !validRoutes(routes) {
+		return "", errAddress
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(key) != 32 || h.vault == nil || len(h.members) == 0 || c.Listen == "" || h.members[0].ID != c.ID || h.members[0].Hash != hubHash(c.Token) {
@@ -139,11 +159,19 @@ func (c *Config) SyncInvitation(h *Hub, key []byte) (string, error) {
 	}
 	secret := rand.Text()
 	h.inviteLocked(secret, key)
-	return c.invitation("MD3", secret), nil
+	version := "MD3"
+	if len(routes) > 1 {
+		version = "MD4"
+	}
+	return c.encodeInvite(version, strings.Join(routes, ","), secret), nil
 }
 
 func (c *Config) invitation(version, secret string) string {
-	return version + "/" + base64.RawURLEncoding.EncodeToString([]byte(c.Endpoint)) + "/" + base64.RawURLEncoding.EncodeToString(c.Pin) + "/" + secret
+	return c.encodeInvite(version, c.ActiveEndpoint(), secret)
+}
+
+func (c *Config) encodeInvite(version, address, secret string) string {
+	return version + "/" + base64.RawURLEncoding.EncodeToString([]byte(address)) + "/" + base64.RawURLEncoding.EncodeToString(c.Pin) + "/" + secret
 }
 
 func Join(ctx context.Context, name, invite string) (*Config, error) {
@@ -157,17 +185,31 @@ func JoinSync(ctx context.Context, name, invite string) (*Config, []byte, error)
 
 func parseGroupInvite(invite, version string) *Config {
 	invite = strings.TrimSpace(invite)
+	if len(invite) > 1024 {
+		return nil
+	}
+	if version == "MD3" && strings.HasPrefix(invite, "MD4/") {
+		version = "MD4"
+	}
 	fields := strings.Split(invite, "/")
 	if len(fields) != 4 || fields[0] != version || !memberPattern.MatchString(fields[3]) ||
-		version == "MD3" && strings.ContainsAny(invite, "\r\n") {
+		version != "MD2" && strings.ContainsAny(invite, "\r\n") {
 		return nil
 	}
 	address, err := base64.RawURLEncoding.Strict().DecodeString(fields[1])
 	pin, e := base64.RawURLEncoding.Strict().DecodeString(fields[2])
-	if err != nil || e != nil || len(pin) != sha256.Size || !endpointOK(string(address)) {
+	if err != nil || e != nil || len(pin) != sha256.Size {
 		return nil
 	}
-	return &Config{Endpoint: string(address), Pin: pin, Token: fields[3]}
+	routes := strings.Split(string(address), ",")
+	if version == "MD4" {
+		if len(routes) < 2 || !validRoutes(routes) {
+			return nil
+		}
+	} else if len(routes) != 1 || !endpointOK(routes[0]) {
+		return nil
+	}
+	return &Config{Endpoint: routes[0], Extra: routes[1:], Pin: pin, Token: fields[3], routes: &routeSet{}}
 }
 
 // 预览仅返回中心地址，域名不做解析，也不向中心发送邀请。
@@ -176,8 +218,15 @@ func SyncEndpoint(invite string) (string, bool) {
 	if c == nil {
 		return "", false
 	}
-	addr, err := netip.ParseAddrPort(c.Endpoint)
-	return c.Endpoint, err == nil && (addr.Addr().IsPrivate() || addr.Addr().IsLoopback())
+	routes := c.Routes()
+	local := true
+	for _, endpoint := range routes {
+		addr, err := netip.ParseAddrPort(endpoint)
+		if err != nil || !localRoute(addr.Addr()) && !addr.Addr().IsLoopback() {
+			local = false
+		}
+	}
+	return strings.Join(routes, ", "), local
 }
 
 func joinGroup(ctx context.Context, name, invite, version string) (*Config, []byte, error) {
@@ -218,8 +267,11 @@ func joinGroup(ctx context.Context, name, invite, version string) (*Config, []by
 }
 
 func (c *Config) request(ctx context.Context, action string, params url.Values, body []byte, out any) (int, error) {
-	address := c.Endpoint
-	if c.Listen != "" {
+	candidates := c.Routes()
+	if len(candidates) == 0 {
+		return 0, errUnreachable
+	}
+	if c.Listen != "" && !c.Auto {
 		// 中心本机不依赖路由器回环或公网域名解析。
 		local, err := netip.ParseAddrPort(c.Listen)
 		if err != nil {
@@ -232,9 +284,14 @@ func (c *Config) request(ctx context.Context, action string, params url.Values, 
 			}
 			local = netip.AddrPortFrom(ip, local.Port())
 		}
-		address = local.String()
+		candidates = []string{local.String()}
+	} else if c.Listen != "" && len(candidates) > 1 {
+		candidates = candidates[:1]
+	} else if i := slices.Index(candidates, c.ActiveEndpoint()); i > 0 {
+		candidates[0], candidates[i] = candidates[i], candidates[0]
 	}
-	if !endpointOK(address) || len(c.Pin) != sha256.Size {
+	address := candidates[0]
+	if !endpointOK(address) || len(c.Pin) != sha256.Size || len(candidates) > 1 && !validRoutes(candidates) {
 		return 0, errCenter
 	}
 	u := url.URL{Scheme: "https", Host: address, Path: "/" + action, RawQuery: params.Encode()}
@@ -248,9 +305,15 @@ func (c *Config) request(ctx context.Context, action string, params url.Values, 
 		timeout = time.Minute
 	}
 	client := &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		Transport: &http.Transport{TLSClientConfig: pinned(c.Pin), DisableKeepAlives: true, DisableCompression: true, TLSHandshakeTimeout: 6 * time.Second}}
+		Transport: &http.Transport{DisableKeepAlives: true, DisableCompression: true,
+			DialTLSContext: func(_ context.Context, _, _ string) (net.Conn, error) {
+				return c.dialRoutes(ctx, candidates)
+			}}}
 	resp, err := client.Do(req)
 	if err != nil {
+		if IsUnreachable(err) && ctx.Err() == nil {
+			return 0, errUnreachable
+		}
 		return 0, errCenter
 	}
 	defer resp.Body.Close()
@@ -296,6 +359,11 @@ func (c *Config) request(ctx context.Context, action string, params url.Values, 
 func (c *Config) List(ctx context.Context) (Roster, error) {
 	var result Roster
 	_, err := c.request(ctx, "list", nil, nil, &result)
+	if err == nil && c.Listen == "" && len(result.Endpoints) > 0 {
+		if !slices.ContainsFunc(result.Peers, func(p Peer) bool { return p.ID == c.ID }) || c.UpdateRoutes(result.Endpoints) != nil {
+			return Roster{}, errCenter
+		}
+	}
 	return result, err
 }
 

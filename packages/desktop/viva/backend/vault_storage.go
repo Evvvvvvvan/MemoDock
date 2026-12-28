@@ -26,26 +26,31 @@ const vaultChunk = 8 << 20
 var errVaultUnchanged = errors.New("backup not modified")
 
 var vaultIndexName = regexp.MustCompile(`^[A-Z2-7]{26}\.index$`)
+var vaultNeedName = regexp.MustCompile(`^mdsync-[0-9a-f]{64}\.need$`)
 var errVaultLocation = errors.New("请选择独立同步文件夹、现有HTTPS WebDAV目录或HTTPS索引链接")
 var errVaultNetwork = errors.New("无法访问备份位置，请检查地址、权限、容量和网络")
 var errVaultData = errors.New("备份不完整或恢复码不匹配，请检查同步进度和恢复码")
 
 type vaultConfig struct {
 	Kind, Path, User, Password, ID string
+	CloudKind                      string `json:",omitempty"`
 	Key                            []byte
 	PullOnly, PushOnly             bool
 }
 
 type vaultStore struct {
 	vaultConfig
-	group       *devicelink.Config
-	client      *http.Client
-	incremental bool
-	skipPush    bool
-	etag        string
-	bundle      map[string]*zip.File
-	linkIndex   []byte
-	progress    func(stage string, done, total int)
+	group         *devicelink.Config
+	members       []string
+	hostIndex     bool
+	waitHostIndex bool
+	client        *http.Client
+	incremental   bool
+	skipPush      bool
+	etag          string
+	bundle        map[string]*zip.File
+	linkIndex     []byte
+	progress      func(stage string, done, total int)
 }
 
 func (v *vaultStore) report(stage string, done, total int) {
@@ -94,6 +99,10 @@ func (cfg vaultConfig) storage(dir string, group *devicelink.Config) (*vaultStor
 
 // 凭据只随请求送往用户指定的目录，不跟随重定向，也不回显服务端错误正文。
 func (v *vaultStore) remote(ctx context.Context, method, name string, raw []byte) ([]byte, error) {
+	pair := v.Kind == "webdav" && isPairObject(name)
+	if method == "DELETE" && !pair {
+		return nil, errVaultLocation
+	}
 	target := v.Path
 	if name != "" {
 		base, _ := url.Parse(v.Path)
@@ -112,6 +121,9 @@ func (v *vaultStore) remote(ctx context.Context, method, name string, raw []byte
 		req.Header.Set("Content-Type", "application/xml; charset=utf-8")
 	case "PUT":
 		req.Header.Set("Content-Type", "application/octet-stream")
+		if pair {
+			req.Header.Set("If-None-Match", "*")
+		}
 	}
 	resp, err := v.client.Do(req)
 	if err != nil {
@@ -119,6 +131,11 @@ func (v *vaultStore) remote(ctx context.Context, method, name string, raw []byte
 	}
 	defer resp.Body.Close()
 	switch method {
+	case "DELETE":
+		if resp.StatusCode == 200 || resp.StatusCode == 204 || resp.StatusCode == 404 {
+			return nil, nil
+		}
+		return nil, errVaultNetwork
 	case "PUT":
 		if resp.StatusCode == 200 || resp.StatusCode == 201 || resp.StatusCode == 204 {
 			return nil, nil
@@ -129,8 +146,15 @@ func (v *vaultStore) remote(ctx context.Context, method, name string, raw []byte
 			return nil, errVaultNetwork
 		}
 	default:
+		// 没有配对申请或备用同步请求时，网盘为空是正常状态。归档和成员清单缺失仍须报错。
+		if method == "GET" && resp.StatusCode == 404 && v.Kind == "webdav" && (pair || vaultNeedName.MatchString(name)) {
+			return nil, nil
+		}
 		if resp.StatusCode != 200 {
 			return nil, errVaultNetwork
+		}
+		if pair {
+			return readPairFile(resp.Body)
 		}
 	}
 	return readVaultObject(resp.Body)
@@ -142,6 +166,40 @@ func readVaultObject(r io.Reader) ([]byte, error) {
 		return nil, errVaultData
 	}
 	return raw, nil
+}
+
+func (v *vaultStore) cloudNames(ctx context.Context, match func(string) bool) ([]string, error) {
+	var names []string
+	switch v.Kind {
+	case "folder":
+		files, err := os.ReadDir(v.Path)
+		if err != nil {
+			return nil, errVaultNetwork
+		}
+		for _, item := range files {
+			if match(item.Name()) {
+				names = append(names, item.Name())
+			}
+		}
+	case "webdav":
+		raw, err := v.remote(ctx, "PROPFIND", "", []byte(`<propfind xmlns="DAV:"><prop><resourcetype/></prop></propfind>`))
+		if err != nil {
+			return nil, err
+		}
+		var result struct {
+			Hrefs []string `xml:"response>href"`
+		}
+		if xml.Unmarshal(raw, &result) != nil {
+			return nil, errVaultNetwork
+		}
+		for _, href := range result.Hrefs {
+			u, err := url.Parse(href)
+			if err == nil && match(path.Base(u.Path)) {
+				names = append(names, path.Base(u.Path))
+			}
+		}
+	}
+	return names, nil
 }
 
 func (v *vaultStore) list(ctx context.Context) ([]string, error) {
@@ -163,37 +221,26 @@ func (v *vaultStore) list(ctx context.Context) ([]string, error) {
 		if err := v.group.Vault(ctx, "vaultList", "", nil, &names); err != nil {
 			return nil, err
 		}
-	case "folder":
-		files, err := os.ReadDir(v.Path)
-		if err != nil {
-			return nil, errVaultNetwork
-		}
-		for _, item := range files {
-			if vaultIndexName.MatchString(item.Name()) {
-				names = append(names, item.Name())
-			}
-		}
-	case "webdav":
-		raw, err := v.remote(ctx, "PROPFIND", "", []byte(`<propfind xmlns="DAV:"><prop><resourcetype/></prop></propfind>`))
+	case "folder", "webdav":
+		var err error
+		names, err = v.cloudNames(ctx, vaultIndexName.MatchString)
 		if err != nil {
 			return nil, err
-		}
-		var result struct {
-			Hrefs []string `xml:"response>href"`
-		}
-		if xml.Unmarshal(raw, &result) != nil {
-			return nil, errVaultNetwork
-		}
-		for _, href := range result.Hrefs {
-			u, err := url.Parse(href)
-			if err == nil && vaultIndexName.MatchString(path.Base(u.Path)) {
-				names = append(names, path.Base(u.Path))
-			}
 		}
 	}
 	for _, name := range names {
 		if !vaultIndexName.MatchString(name) {
 			return nil, errVaultData
+		}
+	}
+	// 备用位置可能留有已撤销设备的旧清单。只合入本轮中心确认仍在组内的设备。
+	if v.members != nil {
+		names = slices.DeleteFunc(names, func(name string) bool {
+			return !slices.Contains(v.members, strings.TrimSuffix(name, ".index"))
+		})
+		v.hostIndex = len(v.members) > 0 && slices.Contains(names, v.members[0]+".index")
+		if v.waitHostIndex && !v.hostIndex {
+			return nil, errStandbyWaiting
 		}
 	}
 	slices.Sort(names)
@@ -223,6 +270,9 @@ func (v *vaultStore) get(ctx context.Context, name string) ([]byte, error) {
 		return raw, err
 	case "folder":
 		f, err := os.OpenInRoot(v.Path, name)
+		if os.IsNotExist(err) && vaultNeedName.MatchString(name) {
+			return nil, nil
+		}
 		if err != nil {
 			return nil, errVaultNetwork
 		}

@@ -73,6 +73,9 @@ func main() {
 }
 
 func run() (runErr error) {
+	if len(os.Args) == 3 && os.Args[1] == "--project" && os.Args[2] == "--help" {
+		return backend.ProjectCLI("", "", os.Args[2:], os.Stdin, os.Stdout)
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -154,7 +157,7 @@ func run() (runErr error) {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 	preferred := app.PreferredLanguages()
-	if updateStatus == "" {
+	if updateStatus != update.Probe {
 		m.location = location
 	}
 	useEnglish.Store(englishFor("", preferred))
@@ -175,6 +178,11 @@ func run() (runErr error) {
 		m.client.CloseIdleConnections()
 		<-stopped
 		if runErr == nil && m.moveTo != "" {
+			// 迁移触发的是正常启动，不能继承上一次升级的探测和回退状态。
+			if err := errors.Join(os.Unsetenv("MEMODOCK_UPDATE_STATUS"), os.Unsetenv("MEMODOCK_UPDATE_FOLDER")); err != nil {
+				runErr = err
+				return
+			}
 			if err := location.Move(m.moveTo); err != nil {
 				runErr = fmt.Errorf("%s\n%w", tr("目录迁移未完成，原库保留。"), err)
 				return
@@ -271,7 +279,7 @@ func run() (runErr error) {
 								application.Quit()
 								return
 							}
-							go m.awaitUpgrade(ready)
+							go m.awaitUpgrade(ready, location)
 						} else {
 							m.notice(tr(update.RollbackMessage(updateStatus)))
 						}

@@ -29,11 +29,13 @@ func TestWorkspaceControls(t *testing.T) {
 		m := relayFixture(t)
 		m.location = location
 		m.service.DataDir = filepath.Join(home, "MemoDock")
+		location.Previous = []string{filepath.Join(home, ".memodock")}
 		for _, c := range []struct {
 			label string
 			view  func()
 		}{
 			{"更改目录…", func() { ui.Column().Fill().Children(m.dataDirectoryLine) }},
+			{"打开旧目录", func() { ui.Column().Fill().Children(m.dataDirectoryLine) }},
 			{"项目工作台", func() { ui.Row().Fill().Children(m.relayPage) }},
 		} {
 			page := ui.NewPage(ui.PageConfig{View: c.view})

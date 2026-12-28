@@ -184,11 +184,12 @@ func (m *model) dataDirectoryLine() {
 	})
 	if m.location != nil && len(m.location.Previous) > 0 {
 		adminLine(func() {
-			adminCaption(tr("旧目录已保留"), tr("请先核对对话、附件和快照，再自行清理旧副本以释放空间。"))
+			adminCaption(tr("上次迁移的原目录"), m.location.Previous[0])
 			if ui.Button(tr("打开旧目录")).Small().Height(28).Outline().Clicked() {
 				m.openAfterLayout(m.location.Previous[0], false, tr("无法打开数据目录"))
 			}
 		})
+		adminHint(tr("迁移会保留旧副本。请先核对当前库的对话、附件和快照，再自行清理旧副本以释放空间。"))
 	} else if m.location != nil && !m.location.CanMove() {
 		adminHint(tr("当前由环境变量指定资料目录。请先退出并取消该设置。"))
 	}

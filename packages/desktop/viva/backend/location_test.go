@@ -33,6 +33,20 @@ func testMoveAndRestore(t *testing.T, home, parent string) {
 	if _, err = s.changeGap(project, questionID("read_project_memory", "Atlas theme"), 1, "teach", "Blue."); err != nil {
 		t.Fatal(err)
 	}
+	service := newService(t.Context(), s, "")
+	owner := workAccess{Project: project, Role: "owner", Name: "Atlas"}
+	grant, err := service.grantAccess(owner, M{"name": "Reviewer", "role": "reader"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	document, err := s.indexDocument(t.Context(), project, "guide.md", "", owner.Name, []byte("Atlas blue route"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifact, err := s.putArtifact(owner, "route.txt", []byte("Atlas map"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	backup, err := s.Backup()
 	if err != nil {
 		t.Fatal(err)
@@ -88,6 +102,15 @@ func testMoveAndRestore(t *testing.T, home, parent string) {
 		result, e := NewMemory(db).projectTool(t.Context(), project, "read_project_memory", M{"query": "Atlas theme"})
 		if e != nil || len(maps(obj(result)["memories"])) != 1 {
 			t.Fatal(result, e)
+		}
+		if rows, e := db.knowledgeMatches(project, "route", false); e != nil || len(rows) != 1 || rows[0]["documentId"] != document["id"] {
+			t.Fatal("文档索引无法使用", e)
+		}
+		if file, e := db.getArtifact(owner, str(artifact["id"])); e != nil || file["digest"] != artifact["digest"] {
+			t.Fatal("交付物未恢复", e)
+		}
+		if member, ok := newService(t.Context(), db, "").workPermission(project, str(grant["token"]), false); !ok || member.Role != "reader" {
+			t.Fatal("本机授权未跟随目录迁移")
 		}
 	}
 	if err = os.WriteFile(filepath.Join(dst, volumeMarker), []byte("another-volume"), 0600); err != nil {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"memodock/desktop/backend"
 	"memodock/desktop/internal/bundle"
 	"memodock/desktop/internal/update"
 	"os"
@@ -81,7 +82,7 @@ func parseNotes(markdown string, english bool) []releaseNote {
 }
 
 // 升级助手在新程序稳定运行后移除就绪文件。确认前不能弹窗或保存版本号，否则回退后重试会漏掉提示。
-func (m *model) awaitUpgrade(ready string) {
+func (m *model) awaitUpgrade(ready string, location *backend.DataLocation) {
 	tick := time.NewTicker(200 * time.Millisecond)
 	defer tick.Stop()
 	timeout := time.NewTimer(time.Minute)
@@ -95,6 +96,7 @@ func (m *model) awaitUpgrade(ready string) {
 		case <-tick.C:
 			if _, err := os.Stat(ready); os.IsNotExist(err) {
 				m.post(func() {
+					m.location = location
 					m.backend("resumeDevices", nil, nil, nil)
 					m.recordRelease(true)
 				})

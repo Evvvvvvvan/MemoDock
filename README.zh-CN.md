@@ -39,7 +39,7 @@
 
 **官网指南** · [体验示例](https://memodockai.com/guides/) · [浏览器扩展](https://memodockai.com/browser/) · [项目记忆与MCP](https://memodockai.com/project-memory/) · [设备互联](https://memodockai.com/devices/) · [价格](https://memodockai.com/pricing/) · [隐私说明](https://memodockai.com/privacy/)
 
-**功能指南** · [项目工作台与Meko对标升级](docs/workspace.zh-CN.md) · [设备互联二期与网盘备用](docs/devices.zh-CN.md#不在同一网络) · [本地数据目录迁移](docs/workspace.zh-CN.md#更改本地数据目录)
+**功能指南** · [项目工作台](docs/workspace.zh-CN.md) · [设备互联二期与网盘备用](docs/devices.zh-CN.md#不在同一网络) · [本地数据目录迁移](docs/workspace.zh-CN.md#更改本地数据目录)
 
 <p align="center">
   <a href="docs/readme/overview-zh.gif"><img src="docs/readme/overview-zh.gif" width="940" alt="记忆坞实机轮播，依次展示向Codex迁移会话、从附件回到原文、填入网页草稿、项目接力和已确认的记忆"></a>

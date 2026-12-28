@@ -39,7 +39,7 @@ I built **MemoDock** to keep my chats on my computer. When I switch tools, I can
 
 **On the web** · [Try sample chats](https://memodockai.com/en/guides/) · [Browser extension](https://memodockai.com/en/browser/) · [Project memory](https://memodockai.com/en/project-memory/) · [Sync devices](https://memodockai.com/en/devices/) · [Pricing](https://memodockai.com/en/pricing/) · [Privacy](https://memodockai.com/en/privacy/)
 
-**Feature guides** · [Meko-inspired project workspace](docs/workspace.md) · [Cross-network sync and cloud fallback](docs/devices.md#on-different-networks) · [Move your local data folder](docs/workspace.md#change-the-local-data-folder)
+**Feature guides** · [Project workspace](docs/workspace.md) · [Cross-network sync and cloud fallback](docs/devices.md#on-different-networks) · [Move your local data folder](docs/workspace.md#change-the-local-data-folder)
 
 <p align="center">
   <a href="docs/readme/overview-en.gif"><img src="docs/readme/overview-en.gif" width="940" alt="MemoDock walkthrough showing session transfer to Codex, attachment lookup, web drafts, project handoff and confirmed memory"></a>

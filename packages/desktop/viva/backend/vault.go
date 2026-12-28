@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -181,7 +182,7 @@ func (s *service) vaultAction(ctx context.Context, req M) (M, error) {
 				s.group.stopCloudPairing()
 				s.group.stopInternet()
 			}
-			warning = s.closeStandby(*v.cfg)
+			warning = s.closeStandby(s.ctx, *v.cfg, s.group.cfg)
 			v.cfg, v.seen, v.last, v.problem = nil, nil, "", ""
 			v.cloudSeen, v.viaCloud, v.pendingCloud, v.pendingRoster = nil, false, false, false
 			v.pushed, v.pulled, v.success = 0, 0, ""
@@ -261,6 +262,7 @@ func (s *service) vaultSchedule() {
 			v.cloudSeen = map[string]string{}
 		}
 		cloudSeen, force := v.cloudSeen, v.pendingCloud
+		wasCloud := v.viaCloud
 		publish := v.pendingRoster
 		v.pendingCloud, v.pendingRoster = false, false
 		etag, revision := v.etag, v.revision
@@ -339,6 +341,12 @@ func (s *service) vaultSchedule() {
 						pushed += up
 						pulled += down
 					}
+				}
+			}
+			// 直连恢复后撤回本机上轮请求，避免随后休眠时中心按旧请求重新上传。
+			if standby && group.Listen == "" && wasCloud && !viaCloud && directErr == nil && ctx.Err() == nil {
+				if s.closeStandby(ctx, cfg, group) != "" {
+					log.Print("直连已恢复，网盘中的备用同步请求未能撤回，将自动过期")
 				}
 			}
 			err = errors.Join(directErr, err)

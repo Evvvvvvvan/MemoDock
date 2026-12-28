@@ -115,6 +115,19 @@ func TestCloudPairIdentity(t *testing.T) {
 			t.Fatal("配对文件泄露明文")
 		}
 	}
+	checkOnline := func(want bool) {
+		t.Helper()
+		roster, err := c.List(t.Context())
+		if err != nil || len(roster.Peers) != 2 || roster.Peers[1].ID != member.ID || roster.Peers[1].Online != want {
+			t.Fatal("中心未按实际直连状态选择备用同步", want, err)
+		}
+	}
+	checkOnline(false)
+	var names []string
+	if err := member.Vault(t.Context(), "vaultList", "", nil, &names); err != nil {
+		t.Fatal(err)
+	}
+	checkOnline(true)
 	if roster, err := member.List(t.Context()); err != nil || len(roster.Peers) != 2 {
 		t.Fatal("网盘授予的身份无法连接中心", err)
 	}

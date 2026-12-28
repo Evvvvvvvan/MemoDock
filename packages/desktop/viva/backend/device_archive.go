@@ -21,7 +21,7 @@ const archiveRecordFormat = "memodock.archive.v1"
 
 var errArchiveRecord = errors.New("设备归档内容或附件不完整，请检查来源后重试")
 var errArchiveSize = errors.New("单段归档超过512 MiB或单个附件超过200 MiB")
-var errArchiveSecret = errors.New("归档含设备配对凭据，请移除敏感内容后重试")
+var errArchiveSecret = errors.New("内容含设备、项目或工作台凭据，请移除敏感内容后重试")
 
 // 来源字段仅供备份和识别同一段记录。远端目录、平台编号、会话链接均不作为本机打开或续写的入口。
 const archiveSourceTable = `CREATE TABLE IF NOT EXISTS device_archive_sources (
@@ -115,7 +115,10 @@ func (s *Store) deviceSecrets() (deviceSecrets, error) {
 func (secrets deviceSecrets) check(data []byte) error {
 	// 附件原件和来源字段不能通过替换字节脱敏。发现完整邀请时拒绝交付整段。
 	if (bytes.Contains(data, []byte("MD1/")) || bytes.Contains(data, []byte("MD2/")) || bytes.Contains(data, []byte("MD3/")) || bytes.Contains(data, []byte("MD4/"))) &&
-		memoryRE(`MD(?:1/[0-9.:]+/[a-zA-Z0-9_-]{64}|[234]/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]{43}/[A-Z2-7]{26})`).Match(data) {
+		memoryRE(deviceInvitePattern).Match(data) {
+		return errArchiveSecret
+	}
+	if (bytes.Contains(data, []byte("mdw")) || bytes.Contains(data, []byte("mdp1."))) && memoryRE(memoCredentialPattern).Match(data) {
 		return errArchiveSecret
 	}
 	for _, secret := range secrets {

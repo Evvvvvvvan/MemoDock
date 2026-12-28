@@ -94,10 +94,6 @@ func TestDeviceStandby(t *testing.T) {
 	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 || files[0].Name() != base+".routes" {
 		t.Fatal("直连正常时网盘应只含加密寻址文件", err)
 	}
-
-	call(host, M{"type": "standby", "cloudKind": ""})
-	wait(host, false)
-
 	directStore, err := direct.vault.cfg.pairStore(direct.Dir)
 	if err != nil {
 		t.Fatal(err)
@@ -106,11 +102,7 @@ func TestDeviceStandby(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := directStore.readRoutes(ctx, direct.group.cfg, oldBox, base); !errors.Is(err, errStandby) {
-		t.Fatal("中心停用后旧目录仍然允许成员写入", err)
-	}
-
-	// 两端共用同一份邀请，仅把中心端口替换为已关闭的回环端口，保留真实证书和一次性授权。
+	// 直连恢复后即使成员随后休眠，中心也不能继续根据这轮旧请求上传资料。
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -119,6 +111,39 @@ func TestDeviceStandby(t *testing.T) {
 	if err := ln.Close(); err != nil {
 		t.Fatal(err)
 	}
+	direct.group.mu.Lock()
+	connected := direct.group.cfg
+	cut := connected.SnapshotRoutes()
+	cut.Endpoint = unreachable
+	direct.group.cfg = cut
+	direct.group.mu.Unlock()
+	call(direct, M{"type": "vaultRun"})
+	if wait(direct, true)["problem"] != errStandbyWaiting.Error() {
+		t.Fatal("直连中断后应请求备用同步")
+	}
+	direct.group.mu.Lock()
+	direct.group.cfg = connected
+	direct.group.mu.Unlock()
+	if run(direct)["viaCloud"] == true {
+		t.Fatal("未切回直连")
+	}
+	name := standbyRequestName(base, connected.ID)
+	raw, err := directStore.get(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := openVault(oldBox, name, raw)
+	if err != nil || string(plain) != jsonText(standbyDemand{ID: connected.ID}) {
+		t.Fatal("直连恢复后未撤回旧的备用请求", err)
+	}
+
+	call(host, M{"type": "standby", "cloudKind": ""})
+	wait(host, false)
+	if _, err := directStore.readRoutes(ctx, direct.group.cfg, oldBox, base); !errors.Is(err, errStandby) {
+		t.Fatal("中心停用后旧目录仍然允许成员写入", err)
+	}
+
+	// 两端共用同一份邀请，仅把中心端口替换为已关闭的回环端口，保留真实证书和一次性授权。
 	fields := strings.Split(str(call(host, M{"type": "invite", "automatic": true})["invite"]), "/")
 	if len(fields) != 4 || fields[0] != "MD3" {
 		t.Fatal("回环邀请格式错误")

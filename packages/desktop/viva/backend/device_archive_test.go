@@ -399,7 +399,16 @@ func TestDeviceArchive(t *testing.T) {
 			}
 		}
 		invite := "MD2/ZW5kcG9pbnQ/" + strings.Repeat("H", 43) + "/" + strings.Repeat("F", 26)
+		for _, token := range []string{"mdwo." + recallRandom(32), "mdw1." + recallRandom(12) + "." + recallRandom(12) + "." + recallRandom(32), "mdp1." + recallRandom(12) + "." + recallRandom(32)} {
+			projectDialog(t, db, folder, "private", M{"role": "user", "content": "访问凭据 " + token})
+			if err := db.archiveRecords(t.Context(), func(string, []byte) error { return nil }); !errors.Is(err, errArchiveSecret) {
+				t.Fatal("未拦截项目或工作台凭据", err)
+			}
+		}
 		for _, code := range []string{invite, "MD3" + invite[3:], "MD4" + invite[3:]} {
+			if text, n := maskSecrets("邀请 " + code); n != 1 || strings.Contains(text, code) {
+				t.Fatal("项目资料未遮盖设备邀请")
+			}
 			projectDialog(t, db, folder, "private", M{"role": "user", "attachments": []M{{"filename": "memo.txt", "dataUrl": "data:text/plain," + code}}})
 			if err := db.archiveRecords(t.Context(), func(string, []byte) error { return nil }); !errors.Is(err, errArchiveSecret) {
 				t.Fatal("未拦截附件中的邀请", err)

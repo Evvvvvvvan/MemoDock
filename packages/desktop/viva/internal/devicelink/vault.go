@@ -299,6 +299,10 @@ func (h *Hub) serveVault(w http.ResponseWriter, r *http.Request, hash string) {
 	h.mu.Lock()
 	actor := h.member(hash)
 	origin := h.vault
+	// 成员可能先恢复备份直连，再发下一次心跳。中心此时不应按旧的离线请求上传到网盘。
+	if actor.ID != "" && origin != nil && r.URL.Path == "/vaultList" {
+		h.seen[actor.ID] = time.Now()
+	}
 	h.mu.Unlock()
 	if actor.ID == "" {
 		w.WriteHeader(http.StatusUnauthorized)

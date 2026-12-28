@@ -29,9 +29,6 @@ func (s *Store) checkWorkFile(name string, parts ...[]byte) error {
 		if err := secrets.check(part); err != nil {
 			return err
 		}
-		if (bytes.Contains(part, []byte("mdw")) || bytes.Contains(part, []byte("mdp1."))) && memoryRE(memoCredentialPattern).Match(part) {
-			return errArchiveSecret
-		}
 	}
 	return nil
 }

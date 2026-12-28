@@ -18,6 +18,7 @@ var memoryLabels = map[string]string{
 }
 
 const memoCredentialPattern = `\b(?:mdwo\.|mdp1\.[a-f0-9]{24}\.|mdw1\.[a-f0-9]{24}\.[a-f0-9]{24}\.)[a-f0-9]{64}\b`
+const deviceInvitePattern = `MD(?:1/[0-9.:]+/[a-zA-Z0-9_-]{64}|[234]/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]{43}/[A-Z2-7]{26})`
 
 func maskSecrets(text string) (string, int) {
 	n := 0
@@ -27,6 +28,7 @@ func maskSecrets(text string) (string, int) {
 		`(?i)(?:\b(?:bearer\s+|(?:[a-z0-9_-]*[_-])?(?:api[_-]?key|access[_-]?token|token|authorization|password|secret)["']?\s*[:=]\s*["']?(?:bearer\s+|basic\s+)?)|(?:密钥|令牌|密码|口令)\s*[:：=]\s*)[^\s"'，,;；}]+`,
 		`\b(?:sk-|ghp_|github_pat_|xox[baprs]-|AKIA)[\w-]{12,}`,
 		memoCredentialPattern,
+		deviceInvitePattern,
 	} {
 		text = memoryRE(pattern).ReplaceAllStringFunc(text, hide)
 	}

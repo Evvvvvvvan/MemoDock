@@ -61,8 +61,7 @@ func (cfg *vaultConfig) setStandby(dir string, req M) error {
 }
 
 // 本机已停用后，尽快向原目录提交空的签名名单。网盘离线时也必须允许停止本机同步。
-func (s *service) closeStandby(cfg vaultConfig) string {
-	c := s.group.cfg
+func (s *service) closeStandby(ctx context.Context, cfg vaultConfig, c *devicelink.Config) string {
 	if cfg.CloudKind == "" || cfg.Kind != "group" || c == nil {
 		return ""
 	}
@@ -77,7 +76,7 @@ func (s *service) closeStandby(cfg vaultConfig) string {
 	if err != nil {
 		return standbyStopWarning
 	}
-	ctx, cancel := context.WithTimeout(s.ctx, 4*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	base := "mdsync-" + vaultDigest(c.Pin)
 	if c.Listen == "" {
@@ -135,7 +134,7 @@ func (s *service) setStandby(req M) error {
 		}
 	}
 	if cfg.CloudKind == "" {
-		g.cloudIssue = s.closeStandby(*v.cfg)
+		g.cloudIssue = s.closeStandby(s.ctx, *v.cfg, g.cfg)
 	}
 	v.cfg = &cfg
 	v.cloudSeen, v.pendingCloud, v.viaCloud, v.pendingRoster = nil, false, false, false

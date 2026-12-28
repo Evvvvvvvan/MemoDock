@@ -192,7 +192,7 @@ var englishText = map[string]string{
 	"请检查设备传输内容和版本": "Check the transfer contents and app versions.",
 	"收件已撤回或到期，请刷新收件箱": "Transfer withdrawn or expired. Refresh the inbox.",
 	"单段归档超过512 MiB或单个附件超过200 MiB": "A chat archive exceeds 512 MiB or an attachment exceeds 200 MiB.",
-	"归档含设备配对凭据，请移除敏感内容后重试": "This archive contains pairing credentials. Remove sensitive content before trying again.",
+	"内容含设备、项目或工作台凭据，请移除敏感内容后重试": "This content contains device, project or workspace credentials. Remove them before trying again.",
 	"设备归档内容或附件不完整，请检查来源后重试": "The device archive or its files are incomplete. Check the source and try again.",
 	"请等待当前同步结束": "Wait for the current sync to finish.",
 	"升级确认中，请稍后再试": "Waiting for the update to finish. Try again shortly.",

@@ -70,6 +70,8 @@ For standalone MCP use `POST /work/mcp` with `Authorization: Bearer <member cred
 
 ## Learn a repository and run parallel tasks
 
+History entries with only a title remain searchable. Each model proposal must quote the corresponding passage. Use **Source** to check the Git revision, quotation and excerpt before deciding whether the evidence supports the claim.
+
 1. Select a trusted Git root. **Learn repository** previews 40 files per batch by default. Check the relative folder, history window, commit, sources and files. Only committed code outlines enter the index. Choose local Git history or use an authenticated GitHub CLI for up to 100 recent merged PRs, reviews and discussions, filtered by folder. The default window is 24 months. Confirm to index the material. Model findings require approval.
 2. In **Agent tasks**, choose manual mode or a configured Codex CLI, Claude Code, OpenCode or Kiro CLI. Each task uses its own local branch and worktree under `MemoDock-worktrees` next to the data folder. Use separate tabs for parallel tasks. Worktrees isolate file changes. Clients retain operating system permissions and may contact providers and use paid quotas.
 3. Enter or generate a design, review it and approve it. Preview source changes, including new files, and confirm a local commit. Review staged, special, potentially sensitive, large or unsupported changes manually in the worktree. Git commit hooks still run.

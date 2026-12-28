@@ -127,6 +127,10 @@ func (r *Memory) importContext(project, sourceID string, entries []ContextItem) 
 				continue
 			}
 			source := fmt.Sprintf("%s\n\n%s · %s · %s #%d", item.Summary, sourceID, item.Platform, item.ConversationID, item.Seq)
+			// 本机仓库学习保留实际证据，审核时不能用模型摘要充当来源。外部交换文件不携带内部原文。
+			if item.Platform == "git" && item.source != "" {
+				source = item.source
+			}
 			batch = append(batch, M{"externalId": key, "role": "assistant", "content": source, "createdAt": item.At})
 			accepted = append(accepted, item)
 		}

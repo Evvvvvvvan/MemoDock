@@ -2,6 +2,8 @@ package backend
 
 import (
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,5 +65,34 @@ func TestWorkRepositoryLearning(t *testing.T) {
 	}
 	if _, e := s.learnRepository(t.Context(), p, M{"folder": "../outside"}); e == nil {
 		t.Fatal("目录越界")
+	}
+	original := workModelClient
+	defer func() { workModelClient = original }()
+	workModelClient = &http.Client{Transport: vectorTransport(func(r *http.Request) (*http.Response, error) {
+		body, e := io.ReadAll(r.Body)
+		if e != nil || strings.Contains(string(body), "Record route choices") || !strings.Contains(string(body), "Build for commuters.") {
+			t.Fatal("提交标题进入推断材料或来源缺失", e)
+		}
+		facts := []M{
+			{"number": 1, "text": "Atlas serves commuters.", "quote": "Build for commuters."},
+			{"number": 1, "text": "There is a route recorder.", "quote": "Record route choices"},
+			{"number": 9, "text": "Missing source.", "quote": "Build for commuters."},
+		}
+		response := M{"choices": []M{{"message": M{"content": jsonText(M{"facts": facts})}}}}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(jsonText(response)))}, nil
+	})}
+	req["provider"], req["consent"] = "local", true
+	if _, e = s.learnRepository(t.Context(), p, req); e != nil {
+		t.Fatal(e)
+	}
+	panel, e := s.extractionPanel(p)
+	rows := maps(panel["review"])
+	if e != nil || len(rows) != 1 || rows[0]["summary"] != "Atlas serves commuters." {
+		t.Fatal(e, rows)
+	}
+	evidence, e := s.workSource(p, str(rows[0]["conversationId"]), integer(rows[0]["seq"]))
+	content := str(evidence["content"])
+	if e != nil || !strings.Contains(content, str(req["head"])) || !strings.Contains(content, "Build for commuters.") || strings.Contains(content, str(rows[0]["summary"])) {
+		t.Fatal("没有保留可核对的原文", evidence, e)
 	}
 }

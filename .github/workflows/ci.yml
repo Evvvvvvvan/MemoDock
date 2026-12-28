@@ -222,6 +222,7 @@ jobs:
           LC_ALL=C sort -k2 bundle/SHA256SUMS.txt intel/SHA256SUMS.txt > combined.txt
           mv combined.txt bundle/SHA256SUMS.txt
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        id: test_files
         with:
           name: windows-tests
           path: tests-bin
@@ -268,7 +269,7 @@ jobs:
       - name: Verify portable app, install, reinstall, upgrade and uninstall with data retention
         run: ./scripts/check-windows.ps1 -BuildInstaller
       - name: Exercise the packaged math renderer, navigation, drafts and Windows controls
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.test_files.outcome == 'success' }}
         run: |
           $env:MEMODOCK_TEST_ASSETS = (Resolve-Path "Preview build/MemoDock/Resources/assets").Path
           ./tests-bin/devicelink.test.exe '-test.v'
@@ -303,7 +304,7 @@ jobs:
             if (!($results -match "^--- PASS: $case ")) { throw "Missing desktop check $case" }
           }
       - name: Compare the reviewed messages with the conversation resumed in Codex
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.test_files.outcome == 'success' }}
         run: |
           $cli = Join-Path $env:RUNNER_TEMP 'codex.exe'
           curl.exe -fsSL --retry 3 https://github.com/openai/codex/releases/download/rust-v0.179.0/codex-x86_64-pc-windows-msvc.exe -o $cli

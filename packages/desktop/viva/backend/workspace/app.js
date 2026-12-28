@@ -398,11 +398,16 @@ async function traces(main) {
   async function load(offset=0){
     const v=await api('trace',{agent:agent.value,session:session.value,turn:turn.value,days:Number(days.value),offset});
     const z=v.metrics;
-    const fields=[[t('调用','Calls'),z.calls],[t('命中 / 检索','Hits / Searches'),z.hits+' / '+z.searches],
+    const fields=[[t('调用 / 失败','Calls / Errors'),z.calls+' / '+z.errors],[t('命中 / 检索','Hits / Searches'),z.hits+' / '+z.searches],
       [t('未匹配 / 弱匹配','Miss / Weak'),z.empty+' / '+z.weak],[t('平均耗时','Mean latency'),z.avgMs+' ms'],
       [t('返回Token估算','Est. returned tokens'),z.tokens],[t('候选裁剪估算','Est. tokens omitted'),z.avoided]];
     out.replaceChildren(box('div','grid',...fields.map(([k,n])=>box('article','stat',hint(k),el('strong',String(n))))),
       hint(t('按候选原文与返回片段估算裁剪量，不能据此计算实际账单。','Estimated from candidate text and excerpts returned. This is not billing data.')));
+    if (v.agents.length) out.append(details(t('按调用者统计','Activity by caller'),stack(...v.agents.map(a=>row(
+      button(a.agent,()=>{agent.value=a.agent;return load();},'ghost'),
+      hint(a.calls+t('次调用',' calls')+' · '+a.hits+t('次命中',' hits')+' · ≈ '+a.tokens+' tokens')
+    )))));
+
     if (!v.calls.length) out.append(el('p',t('当前范围没有记录。','No calls in this range.'),'empty'));
     for (const c of v.calls){
       const line=row(badge(stateLabel(c.quality||c.status)),el('strong',c.tool),hint([c.agent,c.session,c.turn].filter(Boolean).join(' / ')));
@@ -457,13 +462,24 @@ function mapView(main) {
       for (const [k,value] of Object.entries(attrs)) v.setAttribute(k,String(value));
       return v;
     }
-    const svg=shape('svg',{viewBox:'0 0 850 480',role:'group','aria-label':t('记忆关联图','Memory map')});
+    const narrow=matchMedia('(max-width:620px)').matches;
+    const width=narrow?420:850, height=nodes.length===1?126:440;
+    const svg=shape('svg',{viewBox:'0 0 '+width+' '+height,role:'group','aria-label':t('记忆关联图','Memory map')});
     const focus=stack();
-    const positions=nodes.map((n,i)=>({
-      x:425+Math.cos(i*2.39996)*315*Math.sqrt((i+1)/nodes.length),
-      y:240+Math.sin(i*2.39996)*205*Math.sqrt((i+1)/nodes.length)
-    }));
-    for(let step=0;step<100;step++){
+    const small=nodes.length<=9;
+    const centered=nodes[0].source==='question'?1:0;
+    const positions=nodes.map((n,i)=>{
+      if (i<centered || nodes.length===1) return {x:width/2,y:height/2};
+      // 节点较少时环绕问题排布，避免强关联把所有文档拉到中心。
+      const count=nodes.length-centered;
+      const angle=small?2*Math.PI*(i-centered)/count-(count===2?0:Math.PI/2):i*2.39996;
+      const radius=small?1:Math.sqrt((i+1)/nodes.length);
+      return {
+        x:width/2+Math.cos(angle)*(width/2-(narrow?70:108))*radius,
+        y:height/2+Math.sin(angle)*(height/2-58)*radius
+      };
+    });
+    for(let step=0;!small && step<100;step++){
       for (let i=0;i<nodes.length;i++){
         const p=positions[i];
         for (let j=i+1;j<nodes.length;j++){
@@ -478,34 +494,58 @@ function mapView(main) {
         a.x+=dx;a.y+=dy;b.x-=dx;b.y-=dy;
       }
       positions.forEach((p,i)=>{
-        p.x=Math.min(810,Math.max(40,p.x*.977+425*.023));
-        p.y=Math.min(451,Math.max(29,p.y*.977+240*.023));
-        if (nodes[i].source==='question') {p.x=425;p.y=240;}
+        p.x=Math.min(width-30,Math.max(30,p.x*.977+width/2*.023));
+        p.y=Math.min(height-30,Math.max(30,p.y*.977+height/2*.023));
+        if (i<centered) {p.x=width/2;p.y=height/2;}
       });
     }
+    if (!small) {
+      for (const [axis,extent,gap] of [['x',width,40],['y',height,45]]) {
+        const values=positions.map(p=>p[axis]);
+        const low=Math.min(...values),span=Math.max(...values)-low;
+        if (span>0) for (const point of positions) point[axis]=gap+(point[axis]-low)*(extent-2*gap)/span;
+      }
+    }
+    const lines=[];
     for (const e of edges) {
       const a=positions[e.a],b=positions[e.b];
-      svg.append(shape('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,'stroke-width':1+e.score*2}));
+      const line=shape('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,'stroke-width':1+e.score*2});
+      lines.push(line);
+      svg.append(line);
     }
     function inspect(i){
       svg.querySelectorAll('circle').forEach((node,n)=>node.classList.toggle('chosen',n===i));
+      lines.forEach((line,n)=>line.classList.toggle('neighbor',edges[n].a===i||edges[n].b===i));
       const v=nodes[i];
       const links=edges.filter(e=>e.a===i||e.b===i).sort((a,b)=>b.score-a.score).slice(0,6);
-      focus.replaceChildren(row(badge(sourceLabel(v.source)),v.source==='question'?null:button(t('定位来源','Source'),()=>original(v),'ghost')),
+      focus.replaceChildren(row(badge(sourceLabel(v.source)),v.name?hint(v.name):null,v.source==='question'?null:button(t('定位来源','Source'),()=>original(v),'ghost')),
         el('p',v.text,'quote result'),...links.map(link=>{
           const j=link.a===i?link.b:link.a;
           return button(link.score.toFixed(2)+' · '+nodes[j].text.slice(0,70),()=>inspect(j),'ghost');
         }));
     }
+    const captions=[];
     nodes.forEach((n,i)=>{
-      const p=positions[i],size=n.source==='question'?16:10;
+      const p=positions[i],size=n.source==='question'?17:(narrow&&small?14:10);
       const c=shape('circle',{cx:p.x,cy:p.y,r:size,'data-type':n.source,tabindex:0,role:'button','aria-label':n.text.slice(0,140)});
       const title=shape('title',{});title.textContent=n.text.slice(0,180);c.append(title);
       c.onclick=()=>inspect(i);c.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();inspect(i);}};
       svg.append(c);
-      if (i<9) {
-        const label=shape('text',{x:p.x,y:p.y-size-6,'text-anchor':'middle'});
-        label.textContent=n.text.replace(/\s+/g,' ').slice(0,11);svg.append(label);
+      if (captions.length<9) {
+        const name=Array.from((n.heading||n.text).replace(/^#+\s*/,'').split('\n')[0].trim());
+        const limit=narrow?7:11;
+        const caption=name.length<=limit?name.join(''):name.slice(0,limit-1).join('')+'…';
+        const half=Math.min(name.length,limit)*8+3;
+        const x=Math.max(half,Math.min(width-half,p.x));
+        for (const y of [p.y-size-10,p.y+size+22]) {
+          if (y<18||y>height-6||captions.some(l=>Math.abs(l.x-x)<l.half+half&&Math.abs(l.y-y)<22)) continue;
+          if (positions.some((point,j)=>i!==j&&Math.abs(point.x-x)<half+13&&Math.abs(point.y-y+5)<23)) continue;
+          captions.push({x,y,half});
+          const label=shape('text',{x,y,'text-anchor':'middle'});
+          label.textContent=caption;
+          svg.append(label);
+          break;
+        }
       }
     });
     out.replaceChildren(card(row(badge(used?t('语义相似度','Semantic'):t('关键词与同义词','Lexical')),hint(nodes.length+t('个节点 · ',' nodes · ')+edges.length+t('条关系',' links'))),svg,focus));
@@ -714,6 +754,15 @@ function routes(){
     ['members',t('成员与接入','Access & MCP'),t('按成员管理共享和项目Agent的访问权限。','Manage individual credentials for members and agents.'),members]
   ].filter(([id])=>owner() || ['ask','knowledge','files'].includes(id));
 }
+function revealTab() {
+  const nav=byId('nav');
+  const tab=nav.querySelector('[aria-current="page"]');
+  if (tab && nav.scrollWidth>nav.clientWidth) {
+    nav.scrollLeft=tab.offsetLeft-(nav.clientWidth-tab.offsetWidth)/2;
+  }
+}
+window.addEventListener('resize',revealTab);
+
 async function navigate(id) {
   const seq=++screen;
   const list=routes();
@@ -730,6 +779,7 @@ async function navigate(id) {
     b.dataset.view=name;
     nav.append(b);
   }
+  revealTab();
   const section=stack();
   page.replaceChildren(box('div','',el('h1',title),el('p',desc,'lead')),section);
   window.scrollTo(0,0);

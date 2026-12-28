@@ -174,28 +174,35 @@ function messageTerms(q: string) {
 }
 
 export function resolveDefaultDataDir(): string {
+  return dataLocation(process.env.MEMODOCK_DATA_DIR).directory;
+}
+
+function dataLocation(override?: string): { directory: string; previous?: string[] } {
   const home = os.homedir();
   const fallback = path.join(home, '.memodock');
-  const override = process.env.MEMODOCK_DATA_DIR;
   const pointer = path.join(home, '.memodock-location.json');
   let raw: string;
   try {
     raw = fs.readFileSync(pointer, 'utf8');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return override || fallback;
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      if (override && path.relative(override, fallback)) return { directory: override };
+      return { directory: fallback, previous: [] };
+    }
     throw error;
   }
   // 沿用桌面端的迁移记录，旧版Stdio配置中固定的原目录应当跟随当前资料库。
   const { directory, previous, id } = JSON.parse(raw);
-  if (!path.isAbsolute(directory) || !Array.isArray(previous) || !/^[a-f0-9]{32}$/.test(id)) {
+  if (!path.isAbsolute(directory) || !Array.isArray(previous) ||
+      !previous.every(value => typeof value === 'string' && path.isAbsolute(value)) || !/^[a-f0-9]{32}$/.test(id)) {
     throw new Error('请检查记忆坞资料目录设置');
   }
-  if (override && ![fallback, directory, ...previous].some(value => path.relative(override, value) === '')) return override;
+  if (override && ![fallback, directory, ...previous].some(value => path.relative(override, value) === '')) return { directory: override };
   const db = fs.lstatSync(path.join(directory, 'memodock.db'));
   if (!db.isFile() || !db.size || fs.readFileSync(path.join(directory, '.memodock-volume'), 'utf8') !== id) {
     throw new Error('无法核对资料目录，请连接原磁盘');
   }
-  return directory;
+  return { directory, previous };
 }
 
 function nowIso(): string {
@@ -304,10 +311,29 @@ export class MemoDockStore {
   public readonly authTokenPath: string;
   private readonly busyTimeoutMs: number;
   private db: DatabaseSync;
+  private locationLock?: DatabaseSync;
+  private previousDirs: string[] = [];
   private integrityStatus = 'ok';
   private cachedAuthToken: string | null = null;
 
   constructor(dataDir = resolveDefaultDataDir(), options?: { busyTimeoutMs?: number; readOnlySnapshot?: boolean }) {
+    // 与桌面迁移使用同一把锁，取得锁后重新解析，避免并发启动时继续向旧副本写入。
+    if (!options?.readOnlySnapshot && dataLocation(dataDir).previous !== undefined) {
+      const file = path.join(os.homedir(), '.memodock-location.lock');
+      const info = fs.lstatSync(file, { throwIfNoEntry: false });
+      if (info && (!info.isFile() || info.size)) throw new Error('请检查记忆坞资料目录锁');
+      const lock = new DatabaseSync(file);
+      try {
+        lock.exec('PRAGMA busy_timeout=0; PRAGMA trusted_schema=OFF; BEGIN; SELECT count(*) FROM sqlite_schema');
+        const location = dataLocation(dataDir);
+        dataDir = location.directory;
+        this.previousDirs = location.previous ?? [];
+        this.locationLock = lock;
+      } catch (err) {
+        lock.close();
+        throw err;
+      }
+    }
     this.dataDir = dataDir;
     this.busyTimeoutMs = Math.max(Number(options?.busyTimeoutMs ?? 8000) || 8000, 50);
     this.dbPath = path.join(dataDir, 'memodock.db');
@@ -323,12 +349,22 @@ export class MemoDockStore {
       return;
     }
 
-    fs.mkdirSync(this.dataDir, { recursive: true });
-    fs.mkdirSync(this.attachmentsDir, { recursive: true });
-    fs.mkdirSync(this.backupsDir, { recursive: true });
-
-    this.db = this.openWithSelfHeal();
-    this.initSchema(this.db);
+    let opened: DatabaseSync | undefined;
+    try {
+      fs.mkdirSync(this.dataDir, { recursive: true });
+      fs.mkdirSync(this.attachmentsDir, { recursive: true });
+      fs.mkdirSync(this.backupsDir, { recursive: true });
+      opened = this.openWithSelfHeal();
+      this.initSchema(opened);
+      this.db = opened;
+    } catch (err) {
+      try {
+        opened?.close();
+      } finally {
+        this.locationLock?.close();
+      }
+      throw err;
+    }
   }
 
   private openConfiguredDb(): DatabaseSync {
@@ -772,6 +808,7 @@ export class MemoDockStore {
 
   public close(): void {
     this.db.close();
+    this.locationLock?.close();
   }
 
   public getAuthToken(): string {
@@ -2555,6 +2592,12 @@ export class MemoDockStore {
     // 迁移与索引重建只在暂存库完成，失败时当前连接和搜索结果继续可用。
     const staged = new MemoDockStore(stagingDir);
     try {
+      // 快照中的附件使用备份时的绝对路径。只重定位托管原件，不改项目与外部来源路径。
+      for (const old of this.previousDirs) {
+        const prefix = path.join(old, 'attachments') + path.sep;
+        staged.db.prepare(`UPDATE attachments SET local_path=? || substr(local_path,length(?)+1)
+          WHERE substr(local_path,1,length(?))=?`).run(this.attachmentsDir + path.sep, prefix, prefix, prefix);
+      }
       staged.db.prepare('SELECT agent,source_path,conversation_id,archive_state,reason FROM source_inventory LIMIT 0').get();
       staged.db.prepare("SELECT conversation_id,title_tokens,body_tokens,attachment_tokens FROM search_fts WHERE search_fts MATCH 'memodock' LIMIT 0").get();
       const report = staged.diagnose();

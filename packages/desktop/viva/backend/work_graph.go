@@ -50,7 +50,8 @@ func (r *Memory) graph(ctx context.Context, p string, args M) (M, error) {
 	}
 	terms := make([]map[string]bool, len(nodes))
 	var vectors [][]float32
-	semantic := args["semantic"] == true && r.embeddingEnabled(p)
+	useModel := args["semantic"] == true && r.embeddingEnabled(p)
+	semantic := useModel
 	task, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var batch []string
@@ -77,8 +78,13 @@ func (r *Memory) graph(ctx context.Context, p string, args M) (M, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	if semantic && !r.embeddingEnabled(p) {
-		return nil, errContextStale
+	if useModel {
+		if !r.embeddingEnabled(p) {
+			return nil, errContextStale
+		}
+		if err := r.store.checkWorkSources(p, safeQuestion(q), nodes); err != nil {
+			return nil, err
+		}
 	}
 	type neighbor struct {
 		index int

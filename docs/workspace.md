@@ -14,6 +14,8 @@ For example, to move the archive from drive C to drive D on Windows, follow thes
 4. Select **Open folder** to confirm the new path. Check recent chats, original attachments, project memory, workspace documents and snapshots. Reconnect clients and confirm they see the same archive.
 5. **The original copy stays on disk.** Use **Open previous folder** and check its path and your backup before removing the old copy to free disk space. Keep `.memodock-location.json` and `.memodock-location.lock` in your home directory and `.memodock-volume` in the new folder.
 
+If this computer hosts a device group, other devices will briefly lose their connection during the move. Check the group and sync status after restarting. Keep the local archive and recovery key outside sync folders. MemoDock checks the configured device sync folder and retained archive folders. Check other cloud drive paths yourself.
+
 On Mac, choose the parent folder in the same way. Reconnect the original disk if the folder or marker is unavailable. Keep the location file intact. An existing destination, a busy archive, a missing attachment or an invalid digest prevents switching. If the last location write fails, an inactive copy may remain at the destination. Check the active path first.
 
 The default folder is `~/.memodock`. Updated desktop, CLI, Stdio and Node clients follow a move even when configured with a previous managed path. An independent `MEMODOCK_DATA_DIR` override keeps its own path and hides the change button. External import sources, projects, existing Git worktrees and the application stay in their original locations. Access grants, model caches and extraction settings are local files. Database snapshots, conversation ZIPs and device sync cover different data. Keep a separate copy of the workspace when moving to another computer.
@@ -30,6 +32,7 @@ The default folder is `~/.memodock`. Updated desktop, CLI, Stdio and Node client
 - **Knowledge** accepts PDFs with a text layer and UTF-8 TXT, Markdown, JSON, CSV, XML and HTML files up to 50 MiB each. Run OCR first for scans. Files are parsed locally. PDFs use a separate process with a timeout. Headings and paragraphs guide chunking. Citations include document names and section numbers.
 - Use **Choose archived attachments** to index selected originals. A file must have a digest and belong to this project. Unlinking or replacing the source makes stale sections unavailable. Removing a document preserves the chat attachment.
 - **Artifacts** stores original bytes, up to 5 MiB per file. Files are deduplicated by content and checked on retrieval. Only open files from sources you trust.
+- Documents and artifacts are checked for complete device invitations, local recovery keys and workspace credentials. Remove sensitive data before uploading. If access is revoked while a file is being received, the sender must get a new grant before trying again.
 - **Activity** filters the past 7, 30 or 90 days by caller, session and turn. Review delivered references, public plans, decisions and results. A match shows that material was returned. The agent may have ignored it. Token and trimming estimates cannot establish actual billing.
 
 ## Local models and extraction

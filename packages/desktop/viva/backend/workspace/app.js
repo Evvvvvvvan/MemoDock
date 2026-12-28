@@ -5,6 +5,7 @@ const page = byId('page');
 const dialog = byId('dialog');
 const notice = byId('notice');
 let token = '';
+let connection = 0;
 let info;
 let active = '';
 let screen = 0;
@@ -50,7 +51,7 @@ function button(label, fn, cls = '') {
     b.disabled = true;
     b.setAttribute('aria-busy', 'true');
     try { await fn(); }
-    catch (error) { toast(error.message, true); }
+    catch (error) { if (error.name !== 'AbortError') toast(error.message, true); }
     finally { b.disabled = false; b.removeAttribute('aria-busy'); }
   };
   return b;
@@ -87,6 +88,7 @@ function show(title, ...content) {
 dialog.addEventListener('close', () => dialog.replaceChildren());
 
 async function api(action, data = {}) {
+  const current = connection;
   const file = data instanceof File;
   const headers = { Authorization: 'Bearer ' + token };
   if (file) headers['X-File-Name'] = encodeURIComponent(data.name);
@@ -96,6 +98,8 @@ async function api(action, data = {}) {
     body: file ? data : JSON.stringify(data)
   });
   const result = await res.json();
+  // 断开后到达的旧响应不能弹出原文，也不能让下一次登录失效。
+  if (current !== connection) throw new DOMException('', 'AbortError');
   if (res.status === 401) logout();
   if (!res.ok) throw new Error(result.error || t('操作未完成', 'The action failed'));
   return result;
@@ -793,6 +797,7 @@ function login(){
   byId('exit').hidden=true;
   const secret=entry(t('访问凭据','Access credential'),'password');
   const enter=button(t('连接项目','Connect'),async()=>{
+    connection++;
     token=secret.value.trim();
     secret.value='';
     await connect();
@@ -803,6 +808,9 @@ function login(){
 }
 function logout(){
   screen++;
+  connection++;
+  notice.hidden=true;
+  notice.textContent='';
   if(dialog.open)dialog.close();
   token='';
   info=null;

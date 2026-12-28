@@ -2,11 +2,25 @@ package backend
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+type delayedWorkBody struct {
+	io.Reader
+	before func()
+}
+
+func (d *delayedWorkBody) Read(p []byte) (int, error) {
+	if d.before != nil {
+		d.before()
+		d.before = nil
+	}
+	return d.Reader.Read(p)
+}
 
 func TestWorkHTTPPermissions(t *testing.T) {
 	s := newService(t.Context(), newStoreFixture(t), "")
@@ -85,6 +99,18 @@ func TestWorkHTTPPermissions(t *testing.T) {
 	call(reader, "work/chunk", M{"id": uploaded["id"], "part": 1}, 400)
 	call(owner, "work/revoke", M{"id": grant["id"]}, 200)
 	call(reader, "work/info", M{}, 401)
+	editor := call(owner, "work/invite", M{"role": "editor", "name": "Writer"}, 200)
+	body := &delayedWorkBody{Reader: strings.NewReader("After revocation"), before: func() {
+		call(owner, "work/revoke", M{"id": editor["id"]}, 200)
+	}}
+	request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:43127/work/upload", body)
+	request.Header.Set("Authorization", "Bearer "+str(editor["token"]))
+	request.Header.Set("X-File-Name", "late.txt")
+	response := httptest.NewRecorder()
+	s.ServeHTTP(response, request)
+	if rows, e := s.documents(p, true, 0); response.Code != 401 || e != nil || len(rows) != 0 {
+		t.Fatal("撤销授权后仍接收未完成的上传", response.Code, e)
+	}
 	r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:43127/work/info", nil)
 	r.Header.Set("Origin", "https://example.invalid")
 	w := httptest.NewRecorder()

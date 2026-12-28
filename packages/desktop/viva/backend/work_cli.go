@@ -18,6 +18,11 @@ func workspaceCLI(dir, project string, args []string, out io.Writer) error {
 		return err
 	}
 	defer db.Close()
+	folders, err := loadProjectFolders(db)
+	if err != nil {
+		return err
+	}
+	project = folders.root(project)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	s := newService(ctx, db, "")

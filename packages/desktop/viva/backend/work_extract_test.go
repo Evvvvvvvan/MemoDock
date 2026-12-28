@@ -2,6 +2,7 @@ package backend
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -39,6 +40,19 @@ func TestWorkExtractionReview(t *testing.T) {
 	if result, e = s.extractOnce(t.Context(), p, false); e != nil || integer(result["processed"]) != 0 {
 		t.Fatal(result, e)
 	}
+	if e = db.Exec("UPDATE work_runs SET updated=? WHERE project=?", "2000-01-01", p); e != nil {
+		t.Fatal(e)
+	}
+	before, e := db.One("SELECT total_changes() AS n")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.extractOnce(t.Context(), p, true); e != nil {
+		t.Fatal(e)
+	}
+	if after, e := db.One("SELECT total_changes() AS n"); e != nil || after["n"] != before["n"] {
+		t.Fatal("没有待提炼消息时触发了设备增量检查", e)
+	}
 	if _, err = s.setExtraction(p, M{"enabled": false}); err != nil || s.extractionCurrent(cfg) {
 		t.Fatal(err)
 	}
@@ -52,8 +66,12 @@ func TestWorkModelProtocol(t *testing.T) {
 	old := workModelClient
 	defer func() { workModelClient = old }()
 	calls := 0
+	var during func()
 	workModelClient = &http.Client{Transport: vectorTransport(func(r *http.Request) (*http.Response, error) {
 		calls++
+		if during != nil {
+			during()
+		}
 		data, err := io.ReadAll(r.Body)
 		if err != nil || r.URL.Host != "127.0.0.1:43652" || !json.Valid(data) || strings.Contains(string(data), "password=secret") {
 			t.Fatal(err)
@@ -77,5 +95,25 @@ func TestWorkModelProtocol(t *testing.T) {
 	got, e := s.ask(t.Context(), p, M{"query": "Atlas", "provider": "local"})
 	if e != nil || calls != 2 || len(got["claims"].([]claim)) != 1 {
 		t.Fatal(got, e, calls)
+	}
+	doc, e := db.indexDocument(t.Context(), p, "plan.md", "", "", []byte("Atlas uses blue."), false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	during = func() {
+		if e := db.removeDocument(p, str(doc["id"])); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if got, e = s.ask(t.Context(), p, M{"query": "Atlas", "provider": "local", "source": "knowledge"}); !errors.Is(e, errContextStale) || got != nil {
+		t.Fatal("模型回答仍携带已删除文档", e)
+	}
+	during = func() {
+		if e := db.Exec("UPDATE conversations SET workspace_cwd=? WHERE workspace_cwd=?", t.TempDir(), p); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if got, e = s.ask(t.Context(), p, M{"query": "Atlas", "provider": "local", "source": "conversation"}); !errors.Is(e, errContextStale) || got != nil {
+		t.Fatal("模型回答仍携带已移出项目的原文", e)
 	}
 }

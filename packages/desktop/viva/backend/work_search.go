@@ -14,6 +14,7 @@ func (r *Memory) workSearch(ctx context.Context, project string, input M) (M, er
 		return nil, errors.New("请检查项目和查询条件，移除敏感信息，问题限512字")
 	}
 	limit := memoryLimit(input["limit"], 5, 1, 20)
+	semantic := r.embeddingEnabled(project)
 	var docs []memoryDoc
 	var chatStart int
 	err := r.store.View(func(tx *Store) error {
@@ -39,7 +40,7 @@ func (r *Memory) workSearch(ctx context.Context, project string, input M) (M, er
 		}
 		chatStart = len(docs)
 		if (source == "" || source == "conversation") && kind == "" {
-			chats, e := scope.chatMatches(ctx, tx, q, platform, r.embeddingEnabled(project))
+			chats, e := scope.chatMatches(ctx, tx, q, platform, semantic)
 			if e != nil {
 				return e
 			}
@@ -52,7 +53,7 @@ func (r *Memory) workSearch(ctx context.Context, project string, input M) (M, er
 	}
 	var scores []float64
 	fallback := false
-	if len(docs) > 0 && r.embeddingEnabled(project) {
+	if len(docs) > 0 && semantic {
 		// 向量服务单次最多处理160条，记忆与原文交替取样，避免大项目挤掉所有对话。
 		var inputs []string
 		var indices []int
@@ -112,7 +113,59 @@ func (r *Memory) workSearch(ctx context.Context, project string, input M) (M, er
 			}
 		}
 	}
+	if semantic || input["rerank"] == true {
+		if err := r.store.checkWorkSources(project, q, items); err != nil {
+			return nil, err
+		}
+	}
 	return M{"items": items, "quality": matchQuality(q, items), "fallback": fallback, "candidateTokens": total}, nil
+}
+
+// 等待模型或团队服务期间不持有读事务。返回前只核对本次引用，任一来源失效就丢弃整组编号和回答。
+func (s *Store) checkWorkSources(project, q string, items []M) error {
+	if len(items) == 0 {
+		return nil
+	}
+	return s.View(func(tx *Store) error {
+		scope, err := readRelayScope(tx, M{"project": project}, true)
+		if err != nil {
+			return err
+		}
+		for _, item := range items {
+			switch item["source"] {
+			case "knowledge":
+				row, err := tx.One("SELECT d.name FROM work_documents d WHERE "+localKnowledgeScope+" AND d.id=?", project, scope.ids, item["documentId"])
+				if err != nil {
+					return err
+				}
+				if row == nil || row["name"] != item["name"] {
+					return errContextStale
+				}
+			case "conversation", "memory":
+				id := str(item["conversationId"])
+				row, err := tx.One(memoryOriginal+" WHERE c.id=? AND m.seq=?", id, item["seq"])
+				if err != nil {
+					return err
+				}
+				if row == nil || scope.scope[id] == nil || scope.scope[id]["platform"] != item["platform"] {
+					return errContextStale
+				}
+				mark := scope.byStamp[memoryStamp(row)]
+				if truth(mark["retiredBy"]) {
+					return errContextStale
+				}
+				if item["source"] == "memory" {
+					text, _ := maskSecrets(str(mark["summary"]))
+					if mark["kind"] != item["kind"] || text != item["text"] {
+						return errContextStale
+					}
+				} else if row["role"] != item["role"] || truth(scope.scope[id]["imported"]) || workExcerpt(memorySafe(str(row["content"]), scope.project, nil), q) != item["text"] {
+					return errContextStale
+				}
+			}
+		}
+		return nil
+	})
 }
 
 func (scope *relayScope) chatMatches(ctx context.Context, tx *Store, q, platform string, semantic bool) ([]memoryDoc, error) {

@@ -122,8 +122,11 @@ func (s *service) ask(ctx context.Context, project string, input M) (M, error) {
 		return nil, err
 	}
 	if team := obj(input["team"]); team != nil {
-		q := str(input["query"])
+		q := safeQuestion(str(input["query"]))
 		hits, e := teamMatches(ctx, team, q)
+		if err := s.checkWorkSources(project, q, maps(result["items"])); err != nil {
+			return nil, err
+		}
 		if e != nil {
 			result["teamUnavailable"] = true
 		} else {
@@ -166,6 +169,9 @@ func (s *service) ask(ctx context.Context, project string, input M) (M, error) {
 	}
 	var response struct{ Claims []claim }
 	err = generateWork(ctx, provider, answerPrompt, M{"question": input["query"], "passages": passages}, &response)
+	if current := s.checkWorkSources(project, safeQuestion(str(input["query"])), items); current != nil {
+		return nil, current
+	}
 	if err != nil {
 		result["unavailable"] = true
 		return result, nil

@@ -113,6 +113,9 @@ func (s *Store) indexDocument(ctx context.Context, project, name, attachment, au
 	if body == "" || len(body) > knowledgeLimit {
 		return nil, errDocument
 	}
+	if err := s.checkWorkFile(name, raw, []byte(body)); err != nil {
+		return nil, err
+	}
 	var original any = raw
 	if attachment != "" {
 		original = nil
@@ -174,6 +177,9 @@ func (s *Store) removeDocument(project, id string) error {
 }
 
 // 附件引用只在原件内容和项目归属均匹配时可见，解绑或替换后不以旧索引继续提供正文。
+const localKnowledgeScope = `d.project=? AND (d.attachment='' OR EXISTS(SELECT 1 FROM attachments a
+		WHERE a.id=d.attachment AND a.sha256=d.digest AND a.local_path<>'' AND a.conversation_id IN (SELECT value FROM json_each(?))))`
+
 func (s *Store) knowledgeScope(project string, team bool) (string, []any, error) {
 	if team {
 		return "d.project=? AND d.shared=1 AND d.attachment=''", []any{project}, nil
@@ -182,8 +188,7 @@ func (s *Store) knowledgeScope(project string, team bool) (string, []any, error)
 	if e != nil {
 		return "", nil, e
 	}
-	return `d.project=? AND (d.attachment='' OR EXISTS(SELECT 1 FROM attachments a
-		WHERE a.id=d.attachment AND a.sha256=d.digest AND a.local_path<>'' AND a.conversation_id IN (SELECT value FROM json_each(?))))`, []any{project, scope.ids}, nil
+	return localKnowledgeScope, []any{project, scope.ids}, nil
 }
 
 func (s *Store) documents(project string, team bool, offset int) ([]M, error) {

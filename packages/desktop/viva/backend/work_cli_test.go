@@ -49,4 +49,35 @@ func TestWorkCommands(t *testing.T) {
 	if e := ProjectCLI(dir, "MemoDock", []string{project, "extract"}, strings.NewReader(""), &sink); e == nil || sink.Len() != 0 {
 		t.Fatal("未授权提炼")
 	}
+	t.Run("linked-folder", func(t *testing.T) {
+		db, e := OpenStore(dir)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer db.Close()
+		root, member := project, t.TempDir()
+		s := newService(t.Context(), db, "")
+		if e = s.changeFolder(root, member, "", true); e != nil {
+			t.Fatal(e)
+		}
+		project = member
+		defer func() { project = root }()
+		if !strings.Contains(run("", "ask", "Blue hiking trail"), "Atlas 指南.md") {
+			t.Fatal("关联目录的命令行无法读取主项目知识库")
+		}
+		query := `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"context_search","arguments":{"query":"Blue hiking"}}}` + "\n"
+		if !strings.Contains(run(query, "work-stdio"), "Atlas 指南.md") {
+			t.Fatal("关联目录的Agent无法读取主项目知识库")
+		}
+		folders, e := loadProjectFolders(db)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = s.changeFolder(root, member, folders.scope(root), false); e != nil {
+			t.Fatal(e)
+		}
+		if strings.Contains(run(query, "work-stdio"), "Atlas 指南.md") {
+			t.Fatal("解除关联后仍返回主项目文档")
+		}
+	})
 }

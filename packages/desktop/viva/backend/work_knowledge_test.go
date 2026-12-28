@@ -2,7 +2,10 @@ package backend
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -80,8 +83,8 @@ func TestWorkDocumentsAndAttachmentScope(t *testing.T) {
 func TestWorkVectorRankAndCancellation(t *testing.T) {
 	db := newStoreFixture(t)
 	p := t.TempDir()
-	doc, e := db.indexDocument(t.Context(), p, "long.md", "", "", []byte("# 标题\n"+strings.Repeat("东西南北", 900)), false)
-	if e != nil || integer(doc["chunks"]) < 3 {
+	doc, e := db.indexDocument(t.Context(), p, "long.md", "", "", []byte("# 标题\n"+strings.Repeat("东西南北", 3200)), false)
+	if e != nil || integer(doc["chunks"]) < 7 {
 		t.Fatal(doc, e)
 	}
 	if err := db.Exec("INSERT INTO work_vectors VALUES(?,?,?)", doc["id"], 2, vectorBlob([]float32{0, 1})); err != nil {
@@ -103,4 +106,53 @@ func TestWorkVectorRankAndCancellation(t *testing.T) {
 	if docs, e := db.documents(p, false, 0); e != nil || len(docs) != 1 {
 		t.Fatal(docs, e)
 	}
+	t.Run("resume", func(t *testing.T) {
+		old := embeddingClient
+		defer func() { embeddingClient = old }()
+		r := NewMemory(db)
+		batches := -1 // 开启检索时先调用一次单条探测。
+		embeddingClient = &http.Client{Transport: vectorTransport(func(req *http.Request) (*http.Response, error) {
+			response := func(code int, result M) (*http.Response, error) {
+				return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(jsonText(result)))}, nil
+			}
+			if req.URL.Path == "/v1/models" {
+				return response(200, M{"data": []M{{"id": "local-embed"}}})
+			}
+			var body struct{ Input []string }
+			if e := json.NewDecoder(req.Body).Decode(&body); e != nil {
+				return nil, e
+			}
+			batches++
+			switch batches {
+			case 1:
+				// 另一个客户端先完成了第一段。
+				if e := db.Exec("INSERT INTO work_vectors VALUES(?,?,?)", doc["id"], 1, vectorBlob([]float32{1, 0})); e != nil {
+					return nil, e
+				}
+			case 2:
+				return response(503, nil)
+			case 3:
+				return response(422, nil)
+			}
+			vector := make([]int, 1024)
+			vector[0] = 1
+			var data []M
+			for i := range body.Input {
+				data = append(data, M{"index": i, "embedding": vector})
+			}
+			return response(200, M{"data": data})
+		})}
+		if e := r.setEmbedding(t.Context(), p, true); e != nil {
+			t.Fatal(e)
+		}
+		if n, e := r.embedDocument(t.Context(), p, str(doc["id"])); e == nil || n != 3 {
+			t.Fatal("并发写入计数不正确或未报告模型中断", n, e)
+		}
+		if n, e := r.embedDocument(t.Context(), p, str(doc["id"])); e != nil || n != integer(doc["chunks"])-5 {
+			t.Fatal("重启或单条回退后遗漏段落", n, e)
+		}
+		if docs, e := db.documents(p, false, 0); e != nil || len(docs) != 1 || integer(docs[0]["vectors"]) != integer(doc["chunks"]) {
+			t.Fatal("向量分段数量异常", docs, e)
+		}
+	})
 }

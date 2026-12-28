@@ -36,6 +36,9 @@ func (s *Store) putArtifact(a workAccess, filename string, content []byte) (M, e
 	if !workFilename(filename) || len(content) == 0 || len(content) > artifactLimit {
 		return nil, errors.New("请提供有效文件名和5 MiB以内的非空文件")
 	}
+	if err := s.checkWorkFile(filename, content); err != nil {
+		return nil, err
+	}
 	digest := vaultDigest(content)
 	// 共享区与私有区按内容各自去重，不向成员暴露同一文件在私有区中的存在或原名。
 	id := StableID("artifact", jsonText([]any{a.Project, a.team(), digest}))

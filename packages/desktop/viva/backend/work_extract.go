@@ -255,6 +255,10 @@ func (s *service) extractOnce(ctx context.Context, project string, scheduled boo
 	if e != nil {
 		return nil, e
 	}
+	if scheduled && len(batch) == 0 {
+		// 空轮次不更新工作库，避免设备同步把空闲检查当成一次资料变更。
+		return M{"processed": 0, "proposed": 0}, nil
+	}
 	facts, modelErr := s.proposedFacts(ctx, cfg, batch)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -298,6 +302,7 @@ func (s *service) workSchedule(only string) {
 	timer := time.NewTicker(time.Minute)
 	defer timer.Stop()
 	var cleaned time.Time
+	next := map[string]time.Time{}
 	for {
 		select {
 		case <-s.ctx.Done():
@@ -325,8 +330,14 @@ func (s *service) workSchedule(only string) {
 				if e != nil || json.Unmarshal(raw, &cfg) != nil || !contextProject(cfg.Project) || only != "" && only != cfg.Project || hash(cfg.Project)+".json" != file.Name() {
 					continue
 				}
-				if _, err = s.extractOnce(s.ctx, cfg.Project, true); err != nil && s.ctx.Err() == nil {
+				if time.Now().Before(next[cfg.Revision]) {
+					continue
+				}
+				result, err := s.extractOnce(s.ctx, cfg.Project, true)
+				if err != nil && s.ctx.Err() == nil {
 					fmt.Fprintln(os.Stderr, "项目提炼未完成", err)
+				} else if result != nil && integer(result["processed"]) == 0 {
+					next[cfg.Revision] = time.Now().Add(time.Duration(cfg.Minutes) * time.Minute)
 				}
 			}
 		}

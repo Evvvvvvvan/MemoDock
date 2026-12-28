@@ -4,10 +4,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 func TestLocationMoveAndRestore(t *testing.T) {
+	t.Run("device-group", testMoveDeviceGroup)
 	home := t.TempDir()
 	testMoveAndRestore(t, home, t.TempDir())
 }
@@ -76,6 +78,9 @@ func testMoveAndRestore(t *testing.T, home, parent string) {
 		if e != nil || resolved.Directory != dst {
 			t.Fatal(override, resolved, e)
 		}
+		if _, e = resolved.Destination(old); e == nil {
+			t.Fatal("不应把新库放入待清理的历史目录")
+		}
 		resolved.Close()
 	}
 	db, err := OpenStore(dst)
@@ -134,6 +139,23 @@ func TestLocationRefusesConflictingMove(t *testing.T) {
 	}
 	if err = s.Close(); err != nil {
 		t.Fatal(err)
+	}
+	vault := t.TempDir()
+	child := filepath.Join(vault, "nested")
+	if err = os.Mkdir(child, 0700); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(v.Directory, "device-sync.json")
+	if err = os.WriteFile(config, []byte(jsonText(vaultConfig{Kind: "folder", Path: vault, Key: make([]byte, 32), ID: strings.Repeat("A", 26)})), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, parent := range []string{vault, child} {
+		if _, e := v.Destination(parent); e == nil {
+			t.Fatal("不能将未加密的资料库迁入设备同步目录")
+		}
+	}
+	if _, e := v.Destination(filepath.Dir(vault)); e != nil {
+		t.Fatal("同级目录被错误拒绝", e)
 	}
 	if _, err = v.Destination(filepath.Join(v.Directory, "attachments")); err == nil {
 		t.Fatal("递归路径")

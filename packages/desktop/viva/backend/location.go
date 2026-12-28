@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-
-	"memodock/desktop/internal/filelock"
 )
 
 // 定位文件留在用户目录，实际资料放在用户选择的磁盘。标记用于识别盘符复用或卷未挂载。
@@ -19,7 +17,7 @@ type DataLocation struct {
 	Previous  []string `json:"previous"`
 	ID        string   `json:"id"`
 	home      string
-	lock      *os.File
+	lock      *Store
 }
 
 const locationFile = ".memodock-location.json"
@@ -27,6 +25,33 @@ const volumeMarker = ".memodock-volume"
 
 var errUnavailable = errors.New("无法核对资料目录，请连接原磁盘并检查 .memodock-location.json。未创建空库。Data folder unavailable. Reconnect the drive and check .memodock-location.json.")
 var errBusyLocation = errors.New("资料库正在使用，请先退出其他MemoDock进程和MCP客户端。Close other MemoDock processes and MCP clients first.")
+
+// Go和Node均通过独立空文件上的SQLite事务互斥。读锁不会固定业务库的WAL，进程退出后系统自动释放。
+func lockLocation(home string, exclusive bool) (*Store, error) {
+	path := filepath.Join(home, ".memodock-location.lock")
+	if st, e := os.Lstat(path); e == nil {
+		if !st.Mode().IsRegular() || st.Size() != 0 {
+			return nil, errUnavailable
+		}
+	} else if !os.IsNotExist(e) {
+		return nil, e
+	}
+	lock, err := openSQLite(home, path, false)
+	if err != nil {
+		return nil, err
+	}
+	statement := "BEGIN; SELECT count(*) FROM sqlite_schema"
+	if exclusive {
+		statement = "BEGIN EXCLUSIVE"
+	}
+	if err = lock.Exec("PRAGMA busy_timeout=0; PRAGMA trusted_schema=OFF;" + statement); err != nil {
+		if sqliteCode(err) == 5 || sqliteCode(err) == 6 {
+			err = errBusyLocation
+		}
+		return nil, errors.Join(err, lock.Close())
+	}
+	return lock, nil
+}
 
 func sameDirectory(a, b string) bool {
 	if runtime.GOOS == "windows" {
@@ -44,6 +69,11 @@ func readLocation(home string) (DataLocation, error) {
 	}
 	if err != nil || json.Unmarshal(data, &v) != nil || !contextProject(v.Directory) || !memoryMatch("^[a-f0-9]{32}$", v.ID) {
 		return v, errUnavailable
+	}
+	for _, previous := range v.Previous {
+		if !contextProject(previous) {
+			return v, errUnavailable
+		}
 	}
 	return v, nil
 }
@@ -89,17 +119,11 @@ func openLocation(home, override string) (*DataLocation, error) {
 	if !v.managed(override) {
 		return &DataLocation{Directory: override}, nil
 	}
-	lock, err := filelock.Open(filepath.Join(home, ".memodock-location.lock"))
+	lock, err := lockLocation(home, false)
 	if err != nil {
 		return nil, err
 	}
-	ok, err := filelock.TryShared(lock)
-	if err == nil && !ok {
-		err = errBusyLocation
-	}
-	if err == nil {
-		v, err = readLocation(home)
-	}
+	v, err = readLocation(home)
 	if err == nil {
 		err = v.available()
 	}
@@ -137,6 +161,37 @@ func (v *DataLocation) Destination(parent string) (string, error) {
 	if !src.IsDir() {
 		return "", errors.New("原资料目录不是本机普通文件夹，请先检查链接或挂载点")
 	}
+	to := filepath.Join(base, "MemoDock")
+	// 设备同步目录只应保存加密对象，不能把本机原始库、授权和恢复码一起放进去。
+	var syncFolder os.FileInfo
+	raw, err := os.ReadFile(filepath.Join(v.Directory, "device-sync.json"))
+	if err == nil {
+		var cfg vaultConfig
+		if json.Unmarshal(raw, &cfg) != nil {
+			return "", errVaultLocation
+		}
+		if cfg.Kind == "folder" {
+			if !filepath.IsAbs(cfg.Path) {
+				return "", errVaultLocation
+			}
+			if rel, e := filepath.Rel(to, cfg.Path); e == nil && filepath.IsLocal(rel) {
+				return "", errVaultLocation
+			}
+			syncFolder, err = os.Stat(cfg.Path)
+			if err != nil && !os.IsNotExist(err) {
+				return "", err
+			}
+		}
+	} else if !os.IsNotExist(err) {
+		return "", err
+	}
+	// 用目录身份识别短路径、大小写别名以及系统目录链接。已清理的旧副本不必重新挂载。
+	var retained []os.FileInfo
+	for _, old := range v.Previous {
+		if st, e := os.Stat(old); e == nil && st.IsDir() {
+			retained = append(retained, st)
+		}
+	}
 	for p := base; ; p = filepath.Dir(p) {
 		st, e := os.Stat(p)
 		if e != nil {
@@ -145,11 +200,18 @@ func (v *DataLocation) Destination(parent string) (string, error) {
 		if !st.IsDir() || os.SameFile(src, st) {
 			return "", errors.New("目标不能位于当前资料目录内")
 		}
+		if syncFolder != nil && os.SameFile(syncFolder, st) {
+			return "", errVaultLocation
+		}
+		for _, old := range retained {
+			if os.SameFile(old, st) {
+				return "", errors.New("目标不能位于待清理的旧资料目录内")
+			}
+		}
 		if filepath.Dir(p) == p {
 			break
 		}
 	}
-	to := filepath.Join(base, "MemoDock")
 	if _, err = os.Lstat(to); err == nil {
 		return "", errors.New("目标下已有MemoDock，请选择其他文件夹，原有数据不会被覆盖")
 	}
@@ -294,18 +356,11 @@ func (v *DataLocation) Move(target string) error {
 	if err = v.Close(); err != nil {
 		return err
 	}
-	f, err := filelock.Open(filepath.Join(v.home, ".memodock-location.lock"))
+	f, err := lockLocation(v.home, true)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	ok, err := filelock.Try(f)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return errBusyLocation
-	}
 	current, err := readLocation(v.home)
 	if err != nil || current.Directory != v.Directory || current.ID != v.ID {
 		return errUnavailable

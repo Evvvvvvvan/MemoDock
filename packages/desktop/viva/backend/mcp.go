@@ -490,7 +490,13 @@ func serveStdio(dir, exe, project string, in io.Reader, out io.Writer, workspace
 			if parse != nil {
 				res = rpcError(nil, -32700, "Parse error")
 			} else if workspace {
-				res, done = s.workRPC(ctx, workAccess{Project: project, Name: caller, Role: "agent"}, req)
+				// 本机Stdio可能长期驻留，每次请求都按当前目录关联解析主项目。
+				folders, err := loadProjectFolders(store)
+				if err != nil {
+					res = rpcError(req["id"], -32603, "Project unavailable")
+				} else {
+					res, done = s.workRPC(ctx, workAccess{Project: folders.root(project), Name: caller, Role: "agent"}, req)
+				}
 			} else {
 				res, done = s.rpc(ctx, req, caller, project)
 			}

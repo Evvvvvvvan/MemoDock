@@ -39,17 +39,38 @@ func (r *Memory) embedDocument(ctx context.Context, project, id string) (int, er
 	if err := checkLocalModel(ctx); err != nil {
 		return 0, err
 	}
+	doc, err := r.store.One("SELECT attachment,digest FROM work_documents WHERE project=? AND id=?", project, id)
+	if err != nil {
+		return 0, err
+	}
+	if doc == nil {
+		return 0, errContextStale
+	}
+	checkAttachment := func(tx *Store) error {
+		if attachment := str(doc["attachment"]); attachment != "" {
+			file, e := tx.scopedAttachment(project, attachment)
+			if e != nil {
+				return e
+			}
+			if file["sha256"] != doc["digest"] || !truth(file["localPath"]) {
+				return errContextStale
+			}
+		}
+		return nil
+	}
 	total := 0
+	var after any = 0
 	for {
 		if err := ctx.Err(); err != nil {
 			return total, err
 		}
-		where, args, err := r.store.knowledgeScope(project, false)
-		if err != nil {
+		if err := checkAttachment(r.store); err != nil {
 			return total, err
 		}
-		rows, err := r.store.Query(chunkSelect+where+` AND d.id=? AND NOT EXISTS(SELECT 1 FROM work_vectors v
-			WHERE v.document=d.id AND v.part=f.part) ORDER BY f.part LIMIT 4`, append(args, id)...)
+		// FTS的part列不参与索引。沿rowid向后读，单条回退也只推进已提交的部分。
+		rows, err := r.store.Query(`SELECT f.rowid cursor,f.part,f.heading,f.body text FROM work_fts f
+			WHERE f.document=? AND f.rowid>? AND NOT EXISTS(SELECT 1 FROM work_vectors v
+			WHERE v.document=f.document AND v.part=f.part) ORDER BY f.rowid LIMIT 4`, id, after)
 		if err != nil || len(rows) == 0 {
 			return total, err
 		}
@@ -69,21 +90,28 @@ func (r *Memory) embedDocument(ctx context.Context, project, id string) (int, er
 		if e != nil {
 			return total, e
 		}
+		written := 0
 		e = r.store.Transaction(func(tx *Store) error {
 			if !r.embeddingEnabled(project) {
 				return context.Canceled
 			}
+			if err := checkAttachment(tx); err != nil {
+				return err
+			}
 			for i, v := range vectors {
-				if e := tx.Exec("INSERT OR IGNORE INTO work_vectors VALUES(?,?,?)", id, rows[i]["part"], vectorBlob(v)); e != nil {
+				n, e := tx.Changes("INSERT OR IGNORE INTO work_vectors VALUES(?,?,?)", id, rows[i]["part"], vectorBlob(v))
+				if e != nil {
 					return e
 				}
+				written += n
 			}
 			return nil
 		})
 		if e != nil {
 			return total, e
 		}
-		total += len(rows)
+		total += written
+		after = rows[len(rows)-1]["cursor"]
 	}
 }
 

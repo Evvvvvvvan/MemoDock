@@ -69,8 +69,10 @@ func (s *service) serveWork(w http.ResponseWriter, r *http.Request, project stri
 		sendJSON(w, 401, M{"error": "Workspace credentials required"})
 		return
 	}
-	s.projectMu.RLock()
-	defer s.projectMu.RUnlock()
+	if action == "login" {
+		s.projectMu.RLock()
+		defer s.projectMu.RUnlock()
+	}
 	a, ok := s.workPermission(project, parts[1], action == "login")
 	if !ok {
 		sendJSON(w, 401, M{"error": "访问凭据已失效，请重新连接"})
@@ -93,6 +95,10 @@ func (s *service) serveWork(w http.ResponseWriter, r *http.Request, project stri
 		sendJSON(w, 403, M{"error": errWorkDenied.Error()})
 		return
 	}
+	if (action == "upload" || action == "deliver") && a.Role != "editor" && a.Role != "owner" {
+		sendJSON(w, 403, M{"error": errWorkDenied.Error()})
+		return
+	}
 	limit := int64(1 << 20)
 	if action == "mcp" {
 		limit = 8 << 20
@@ -108,15 +114,18 @@ func (s *service) serveWork(w http.ResponseWriter, r *http.Request, project stri
 		sendJSON(w, 413, M{"error": "文件或请求超出限制"})
 		return
 	}
+	// 网络读取期间不占用项目目录锁。上传完成后再次检查撤销、到期与项目范围。
+	s.projectMu.RLock()
+	defer s.projectMu.RUnlock()
+	if current, valid := s.workPermission(project, parts[1], false); !valid || current != a {
+		sendJSON(w, 401, M{"error": "访问凭据已失效，请重新连接"})
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
 	var result any
 	var receipt func(bool)
 	if action == "upload" || action == "deliver" {
-		if a.Role != "editor" && a.Role != "owner" {
-			sendJSON(w, 403, M{"error": errWorkDenied.Error()})
-			return
-		}
 		name, err := url.PathUnescape(r.Header.Get("X-File-Name"))
 		if err != nil || !workFilename(name) {
 			sendJSON(w, 400, M{"error": "无效文件名"})

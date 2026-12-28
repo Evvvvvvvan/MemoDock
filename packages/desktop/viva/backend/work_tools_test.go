@@ -41,6 +41,17 @@ func TestWorkToolTraceAndDeliverables(t *testing.T) {
 		t.Fatal(rows, e)
 	}
 	upload := base64.StdEncoding.EncodeToString([]byte("private-bytes"))
+	t.Run("device-credentials", func(t *testing.T) {
+		invite := "MD3/ZW5kcG9pbnQ/" + strings.Repeat("H", 43) + "/" + strings.Repeat("F", 26)
+		for _, token := range []string{invite, "mdwo." + strings.Repeat("a", 64)} {
+			if _, err := s.putArtifact(a, "sensitive.txt", []byte(token)); err == nil {
+				t.Fatal("交付物中包含完整凭据")
+			}
+			if _, err := s.indexDocument(t.Context(), a.Project, "sensitive.txt", "", "", []byte(token), false); err == nil {
+				t.Fatal("知识库中包含完整凭据")
+			}
+		}
+	})
 	first := call(a, "artifact_put", M{"contentBase64": upload, "name": "design.txt"}, true)
 	second := call(a, "artifact_put", M{"contentBase64": upload, "name": "design2.txt"}, true)
 	if first["id"] != second["id"] {

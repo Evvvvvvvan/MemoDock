@@ -19,6 +19,23 @@ const knowledgeLimit = 50 << 20
 
 var errDocument = errors.New("请选择50 MiB内、正文非空的PDF、TXT、Markdown、CSV、JSON、XML或HTML文件")
 
+// 文档、交付物可能通过团队共享或项目Agent取回，原件和解析后的正文均不得包含本机配对凭据。
+func (s *Store) checkWorkFile(name string, parts ...[]byte) error {
+	secrets, err := s.deviceSecrets()
+	if err != nil {
+		return err
+	}
+	for _, part := range append(parts, []byte(name)) {
+		if err := secrets.check(part); err != nil {
+			return err
+		}
+		if (bytes.Contains(part, []byte("mdw")) || bytes.Contains(part, []byte("mdp1."))) && memoryRE(memoCredentialPattern).Match(part) {
+			return errArchiveSecret
+		}
+	}
+	return nil
+}
+
 func workFilename(name string) bool {
 	return name != "" && name != "." && name != ".." && !zipForbidden.MatchString(name) && memoryLen(name) <= 240 && strings.TrimSpace(name) == name
 }

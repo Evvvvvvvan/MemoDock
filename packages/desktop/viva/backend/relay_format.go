@@ -17,6 +17,8 @@ var memoryLabels = map[string]string{
 	"fact": "项目事实", "rule": "经验规则", "skill": "操作步骤", "note": "原文",
 }
 
+const memoCredentialPattern = `\b(?:mdwo\.|mdp1\.[a-f0-9]{24}\.|mdw1\.[a-f0-9]{24}\.[a-f0-9]{24}\.)[a-f0-9]{64}\b`
+
 func maskSecrets(text string) (string, int) {
 	n := 0
 	hide := func(string) string { n++; return "〔已遮盖〕" }
@@ -24,7 +26,7 @@ func maskSecrets(text string) (string, int) {
 		`(?s)-----BEGIN [^\r\n-]*PRIVATE KEY-----.*?(?:-----END [^\r\n-]*PRIVATE KEY-----|$)`,
 		`(?i)(?:\b(?:bearer\s+|(?:[a-z0-9_-]*[_-])?(?:api[_-]?key|access[_-]?token|token|authorization|password|secret)["']?\s*[:=]\s*["']?(?:bearer\s+|basic\s+)?)|(?:密钥|令牌|密码|口令)\s*[:：=]\s*)[^\s"'，,;；}]+`,
 		`\b(?:sk-|ghp_|github_pat_|xox[baprs]-|AKIA)[\w-]{12,}`,
-		`\b(?:mdwo\.|mdp1\.[a-f0-9]{24}\.|mdw1\.[a-f0-9]{24}\.[a-f0-9]{24}\.)[a-f0-9]{64}\b`,
+		memoCredentialPattern,
 	} {
 		text = memoryRE(pattern).ReplaceAllStringFunc(text, hide)
 	}

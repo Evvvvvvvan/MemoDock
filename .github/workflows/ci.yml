@@ -10,36 +10,62 @@ permissions:
 
 jobs:
   desktop:
-    runs-on: macos-26
-    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       tag: ${{ steps.release.outputs.tag }}
-      skip_publish: ${{ steps.release.outputs.skip_publish }}
+      scope: ${{ steps.release.outputs.scope }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '0' || '1' }}
+          fetch-depth: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '0' || '2' }}
+      - name: Check version, download links and release notes
+        id: release
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          tag=$(python3 -B scripts/release.py check)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          scope=full
+          # PR 对比合并结果与基线，主干按整次推送的差异决定是否跳过发包。重命名同时检查新旧路径。
+          if [[ "$GITHUB_EVENT_NAME" == pull_request || ( "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ) ]]; then
+            git diff --name-only --no-renames -z "$BASE" "$GITHUB_SHA" -- > "$RUNNER_TEMP/changed-paths"
+            scope=docs
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                README.md|README.zh-CN.md|CONTRIBUTING.md|SECURITY.md|CODE_OF_CONDUCT.md) ;;
+                .github/PULL_REQUEST_TEMPLATE.md|.github/ISSUE_TEMPLATE/*.md) ;;
+                docs/examples/*) scope=full; break ;;
+                docs/*.md|docs/images/*.png|docs/readme/*.png|docs/readme/*.gif|docs/readme/*.svg) ;;
+                docs/readme/cases/chats-en.json|docs/readme/cases/chats-zh.json) ;;
+                # 仅改工作流或同时调整文档时仍跑三端测试，不发布安装包。
+                .github/workflows/ci.yml|.github/workflows/windows-preview.yml) scope=ci ;;
+                *) scope=full; break ;;
+              esac
+            done < "$RUNNER_TEMP/changed-paths"
+          fi
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+          echo "Build scope: $scope" >> "$GITHUB_STEP_SUMMARY"
+
+  mac-arm64:
+    needs: desktop
+    if: needs.desktop.outputs.scope != 'docs'
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: packages/desktop/viva/go.mod
           cache-dependency-path: packages/desktop/viva/go.sum
-      - name: Check version, download links and release notes
-        id: release
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: |
-          tag=$(python3 -B scripts/release.py check)
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          # 仅改首页、配图、社区文档或本工作流时仍跑双端测试，按整次推送的差异决定是否跳过发包。
-          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]] &&
-             git diff --quiet "$BEFORE" "$GITHUB_SHA" -- . ':(exclude)README.md' ':(exclude)README.zh-CN.md' \
-               ':(exclude)docs/readme/' ':(exclude).github/workflows/ci.yml' \
-               ':(exclude)CONTRIBUTING.md' ':(exclude)SECURITY.md' ':(exclude)CODE_OF_CONDUCT.md'; then
-            echo "skip_publish=true" >> "$GITHUB_OUTPUT"
-          fi
       - name: Package, mount and verify the Mac disk image
-        run: /usr/bin/python3 -B packages/desktop/build-mac.py release
+        run: |
+          test "$(uname -m)" = arm64
+          test "$(go env GOARCH)" = arm64
+          /usr/bin/python3 -B packages/desktop/build-mac.py release
       - name: Launch the Mac app and verify Atlas and Stdio
         run: python3 -B scripts/check-desktop.py packages/desktop/release/viva/mac-arm64/MemoDock.app/Contents/MacOS/MemoDock --launch
       - name: Check the desktop and exercise both display languages
@@ -114,6 +140,8 @@ jobs:
           retention-days: 1
 
   mac-intel:
+    needs: desktop
+    if: needs.desktop.outputs.scope != 'docs'
     runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
@@ -166,10 +194,15 @@ jobs:
           retention-days: 7
 
   windows:
-    needs: [desktop, mac-intel]
+    needs: [desktop, mac-arm64, mac-intel]
+    # 必需检查不能因上游失败被当成正常跳过。只有纯文档允许省去原生构建。
+    if: always() && needs.desktop.result == 'success' && needs.desktop.outputs.scope != 'docs'
     runs-on: windows-2025
     timeout-minutes: 12
     steps:
+      - name: Require both native Mac checks
+        if: needs.mac-arm64.result != 'success' || needs.mac-intel.result != 'success'
+        run: throw 'Both native Mac checks must pass before testing Windows'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -189,6 +222,7 @@ jobs:
           LC_ALL=C sort -k2 bundle/SHA256SUMS.txt intel/SHA256SUMS.txt > combined.txt
           mv combined.txt bundle/SHA256SUMS.txt
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        id: test_files
         with:
           name: windows-tests
           path: tests-bin
@@ -235,7 +269,7 @@ jobs:
       - name: Verify portable app, install, reinstall, upgrade and uninstall with data retention
         run: ./scripts/check-windows.ps1 -BuildInstaller
       - name: Exercise the packaged math renderer, navigation, drafts and Windows controls
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.test_files.outcome == 'success' }}
         run: |
           $env:MEMODOCK_TEST_ASSETS = (Resolve-Path "Preview build/MemoDock/Resources/assets").Path
           ./tests-bin/devicelink.test.exe '-test.v'
@@ -270,7 +304,7 @@ jobs:
             if (!($results -match "^--- PASS: $case ")) { throw "Missing desktop check $case" }
           }
       - name: Compare the reviewed messages with the conversation resumed in Codex
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.test_files.outcome == 'success' }}
         run: |
           $cli = Join-Path $env:RUNNER_TEMP 'codex.exe'
           curl.exe -fsSL --retry 3 https://github.com/openai/codex/releases/download/rust-v0.179.0/codex-x86_64-pc-windows-msvc.exe -o $cli
@@ -346,8 +380,8 @@ jobs:
           retention-days: 7
 
   publish:
-    if: github.ref == 'refs/heads/main' && github.repository == 'Evvvvvvvan/MemoDock' && github.event.repository.id == 1501914848 && github.event_name != 'pull_request' && needs.desktop.outputs.skip_publish != 'true'
-    needs: [desktop, windows]
+    if: github.ref == 'refs/heads/main' && github.repository == 'Evvvvvvvan/MemoDock' && github.event.repository.id == 1501914848 && github.event_name != 'pull_request' && needs.desktop.outputs.scope == 'full'
+    needs: [desktop, mac-arm64, mac-intel, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

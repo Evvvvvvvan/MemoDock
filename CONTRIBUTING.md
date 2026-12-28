@@ -16,7 +16,7 @@ Use a short branch and open a draft pull request against `main`. Describe the us
 
 1. 从最新的`main`创建分支，外部贡献者先Fork。一个PR集中解决一个问题，先开草稿，说明复现步骤、验证结果和未验证平台。
 2. 用虚构资料写回归测试。桌面端会扫描本机聊天目录，手测请使用隔离账号。涉及权限、文件格式、迁移或公开接口时，先和维护者讨论。
-3. 首次贡献可能需要维护者放行CI。请在原分支补交修改，处理所有审查讨论，再申请合并。主分支要求更新到最新基线并通过`desktop`和`windows`检查。
+3. 首次贡献可能需要维护者放行CI。请在原分支补交修改，处理所有审查讨论，再申请合并。主分支要求更新到最新基线并通过`desktop`和`windows`检查。纯文档改动由`desktop`在Linux上核对版本、下载链接和更新日志，自动跳过三端构建和发布。更新日志会随程序打包，示例文件参与测试，这两类改动仍走完整流程。
 4. 应用发版由维护者协调版本号。普通贡献者无需自行打标签或上传安装包。写[更新日志](CHANGELOG.md)时，按`### English · Headline`和`### 中文 · 标题`分节，每行用`- **操作** 用户能解决的问题、入口和限制`。桌面按此格式读取纯文本，下载链接放在要点之外。
 
 ## Desktop
@@ -66,11 +66,15 @@ See the [browser setup guide](docs/guide.md#browser-extension) to load the unpac
 
 The protected `main` branch requires a pull request, resolved review conversations and passing `desktop` and `windows` checks against the latest base. Maintainers review the diff and merge through GitHub. Direct pushes, force pushes and branch deletion are blocked. Do not merge a release change while the package version still points to a different published commit.
 
+The `desktop` check validates versions, release notes and download links on Linux. It compares the entire proposed merge with its base or the entire push with the previous tip, counting both paths of a rename. Changes limited to the root READMEs, community guides, issue and PR templates, documentation Markdown or README and guide artwork and sample downloads skip all three native jobs and publication. The required `windows` check is then marked skipped.
+
+Changes to the CI workflows alone or together with documentation run the native tests without publishing. Changes to packaged files such as `CHANGELOG.md`, test inputs under `docs/examples/`, or application code require both native Macs and Windows. The `windows` check fails if either Mac job fails. Manual runs and pushes to `codex/windows-parity` keep the full platform checks.
+
 For MCP changes, compare the tools and parameter limits returned by the TypeScript server with the Go contract. For KaTeX updates, keep the locked package, offline script, license and Windows digest together. Test a fraction, a root, superscripts and malformed input with packaged assets on both platforms.
 
 ## Desktop releases
 
-Maintainers prepare the version on the release branch before merging. A push limited to the root READMEs, `docs/readme/`, this guide, the code of conduct, the security policy or `.github/workflows/ci.yml` runs the Apple silicon, Intel Mac and Windows checks and skips publication. Other changes follow the release path. The series starts at `v0.0.1`. Keep the same version while fixing issues found before publication. Downloads and update checks must work without a GitHub account.
+Maintainers prepare the version on the release branch before merging. The series starts at `v0.0.1`. Keep the same version while fixing issues found before publication. Downloads and update checks must work without a GitHub account.
 
 1. Run `python3 -B scripts/release.py bump` once. It increments the patch version in the root and desktop manifests, updates the lockfile, increments `buildNumber`, updates the download links and adds a heading to [CHANGELOG.md](CHANGELOG.md). Put direct links to both Mac app ZIPs and the standalone Windows EXE first. The desktop reads `### English · Headline` and `### 中文 · 标题`, each followed by one or more lines in the form `- **Action** What changes, where to find it and any limits.` Use plain text in these bullets. Put download and installation links under a separate heading.
 2. Run `python3 -B scripts/release.py check` and review the tag it prints. For a local Mac release build, use `python3 -B packages/desktop/build-mac.py release` in a clean checkout. The build mounts the DMG read-only, checks the Applications link, compares the executable and verifies the signature.

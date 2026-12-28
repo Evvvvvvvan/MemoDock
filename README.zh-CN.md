@@ -27,7 +27,8 @@
 </p>
 
 <p align="center">
-  <a href="https://www.memodockai.com/">官网</a> ·
+  <a href="https://memodockai.com/">官网</a> ·
+  <a href="https://memodockai.com/downloads/">全部下载</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="CHANGELOG.md">更新日志</a> ·
   <a href="#支持的平台">支持平台</a> ·
@@ -35,6 +36,8 @@
   <a href="docs/guide.zh-CN.md">指南</a> ·
   <a href="README.md">English</a>
 </p>
+
+**官网指南** · [体验示例](https://memodockai.com/guides/) · [浏览器扩展](https://memodockai.com/browser/) · [项目记忆与MCP](https://memodockai.com/project-memory/) · [设备互联](https://memodockai.com/devices/) · [价格](https://memodockai.com/pricing/) · [隐私说明](https://memodockai.com/privacy/)
 
 **功能指南** · [项目工作台与Meko对标升级](docs/workspace.zh-CN.md) · [设备互联二期与网盘备用](docs/devices.zh-CN.md#不在同一网络) · [本地数据目录迁移](docs/workspace.zh-CN.md#更改本地数据目录)
 

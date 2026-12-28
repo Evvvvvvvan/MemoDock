@@ -27,7 +27,8 @@ I built **MemoDock** to keep my chats on my computer. When I switch tools, I can
 </p>
 
 <p align="center">
-  <a href="https://www.memodockai.com/">Website (Chinese)</a> ·
+  <a href="https://memodockai.com/en/">Website</a> ·
+  <a href="https://memodockai.com/en/downloads/">All downloads</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="#supported-platforms">Platforms</a> ·
@@ -35,6 +36,8 @@ I built **MemoDock** to keep my chats on my computer. When I switch tools, I can
   <a href="docs/guide.md">Guide</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
+
+**On the web** · [Try sample chats](https://memodockai.com/en/guides/) · [Browser extension](https://memodockai.com/en/browser/) · [Project memory](https://memodockai.com/en/project-memory/) · [Sync devices](https://memodockai.com/en/devices/) · [Pricing](https://memodockai.com/en/pricing/) · [Privacy](https://memodockai.com/en/privacy/)
 
 **Feature guides** · [Meko-inspired project workspace](docs/workspace.md) · [Cross-network sync and cloud fallback](docs/devices.md#on-different-networks) · [Move your local data folder](docs/workspace.md#change-the-local-data-folder)
 

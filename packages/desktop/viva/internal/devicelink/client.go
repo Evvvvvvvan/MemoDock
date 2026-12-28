@@ -110,13 +110,17 @@ func (c *Config) Start(save func([]Member, int64) error) (*Hub, func(), error) {
 	cfg := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{{Certificate: [][]byte{c.DER}, PrivateKey: ed25519.PrivateKey(c.Key)}}}
 	server := &http.Server{Handler: h, ReadHeaderTimeout: 8 * time.Second, ReadTimeout: time.Minute, WriteTimeout: 2 * time.Minute,
 		IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192, ErrorLog: log.New(io.Discard, "", 0)}
+	stopped := make(chan struct{})
 	go func() {
+		defer close(stopped)
 		if err := server.Serve(tls.NewListener(ln, cfg)); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			h.Close()
 		}
 	}()
 	return h, func() {
 		server.Close()
+		// 立即停止时，Serve可能尚未登记监听器。等它释放端口再允许原址重启。
+		<-stopped
 		h.Close()
 	}, nil
 }

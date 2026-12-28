@@ -113,16 +113,28 @@ func checkedClaims(claims []claim, count int) []claim {
 }
 
 func (s *service) ask(ctx context.Context, project string, input M) (M, error) {
+	provider := str(input["provider"])
+	if provider == "claude" && input["consent"] != true {
+		return nil, errWorkDenied
+	}
 	result, err := s.memory.workSearch(ctx, project, input)
 	if err != nil {
 		return nil, err
+	}
+	if team := obj(input["team"]); team != nil {
+		q := str(input["query"])
+		hits, e := teamMatches(ctx, team, q)
+		if e != nil {
+			result["teamUnavailable"] = true
+		} else {
+			addTeamHits(result, hits, q)
+		}
 	}
 	items := maps(result["items"])
 	result["claims"] = []claim{}
 	if len(items) == 0 {
 		return result, nil
 	}
-	provider := str(input["provider"])
 	if provider == "" || provider == "offline" {
 		result["mode"] = "excerpt"
 		if result["quality"] != "hit" {

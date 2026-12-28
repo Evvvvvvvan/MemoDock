@@ -47,6 +47,7 @@ article {gap:10px}
 article article {padding:14px;border-radius:10px}
 .row {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .grow {flex:1 1 160px}
+.stack>label.grow,article>label.grow {flex:0 0 auto}
 .grid {display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr))}
 .stat strong {font-size:26px;font-weight:620}
 input,select,textarea,button {font:inherit;font-size:14px;max-width:100%;color:var(--text);border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:8px 11px}

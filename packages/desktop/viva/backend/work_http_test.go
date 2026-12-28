@@ -46,15 +46,30 @@ func TestWorkHTTPPermissions(t *testing.T) {
 	call(owner, "work/info", M{}, 200)
 	grant := call(owner, "work/invite", M{"role": "reader", "name": "Atlas"}, 200)
 	reader := str(grant["token"])
+	for _, token := range []string{owner, reader, oneTime} {
+		if safeQuestion("Atlas "+token) != "" {
+			t.Fatal("问题记录未过滤独立凭据")
+		}
+	}
 	agent := str(call(owner, "work/invite", M{"role": "agent", "name": "Client"}, 200)["token"])
 	call(reader, "work/trace", M{}, 403)
 	call(reader, "work/learn", M{}, 403)
 	call(reader, "work/invite", M{}, 403)
 	call(reader, "work/upload", M{}, 403)
 	call(reader, "api/stats", M{}, 401)
+	call("  "+reader, "api/stats", M{}, 401)
+	r0 := httptest.NewRequest("GET", "http://127.0.0.1:43127/work/mcp", nil)
+	w0 := httptest.NewRecorder()
+	s.ServeHTTP(w0, r0)
+	if w0.Code != 405 || w0.Header().Get("Allow") != http.MethodPost {
+		t.Fatal("独立MCP没有正确声明传输方式")
+	}
 	call(agent, "work/info", M{}, 403)
 	call(agent, "work/mcp", M{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, 200)
 	uploaded := call(owner, "work/upload", nil, 200)
+	call(owner, "work/share", M{"id": uploaded["id"], "enabled": "false"}, 403)
+	call(owner, "work/review", M{"approve": "false"}, 403)
+	call(owner, "work/model", M{"confirm": "false", "name": "embed", "start": true}, 403)
 	q := M{"query": "design"}
 	if hits := maps(call(reader, "work/ask", q, 200)["items"]); len(hits) > 0 {
 		t.Fatal("私有文档泄漏")

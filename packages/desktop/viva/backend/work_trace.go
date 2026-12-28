@@ -38,7 +38,7 @@ func (s *Store) recordCall(project, agent, tool string, args M, data any, elapse
 	detail := safeQuestion(str(args["query"]))
 	res := obj(data)
 	items := maps(res["items"])
-	if tool == "read_project_memory" {
+	if tool == "read_project_memory" || tool == "archive.read_project_memory" {
 		items = maps(res["memories"])
 	}
 	quality := str(res["quality"])
@@ -54,16 +54,29 @@ func (s *Store) recordCall(project, agent, tool string, args M, data any, elapse
 		case "turn_note":
 			detail = str(args["note"])
 			status = str(args["stage"])
-		case "read_project_memory", "search_project_evidence":
+		case "read_project_memory", "archive.read_project_memory", "search_project_evidence":
 			if detail != "" {
 				quality = "empty"
 				if len(items) > 0 {
 					quality = "hit"
 				}
 			}
+		case "get_project_context", "get_project_changes":
+			context, _ := data.(ProjectContext)
+			for _, item := range context.Items {
+				if item.Level != "personal" && item.ConversationID != "" {
+					items = append(items, M{"source": "memory", "conversationId": item.ConversationID, "seq": item.Seq})
+				}
+			}
+		case "get_project_source":
+			items = []M{res}
+		case "knowledge_chunk":
+			items = []M{{"source": "knowledge", "documentId": res["documentId"], "part": res["part"]}}
+		case "knowledge_put":
+			items = []M{{"source": "knowledge", "documentId": res["id"], "part": 1}}
 		case "artifact_put", "artifact_get":
 			items = []M{{"source": "artifact", "documentId": res["id"]}}
-		case "propose_project_memory":
+		case "propose_project_memory", "archive.propose_project_memory":
 			items = []M{{"source": "proposal", "conversationId": args["conversationId"], "seq": args["seq"]}}
 		}
 		if quality != "" {
@@ -90,7 +103,7 @@ func (s *Store) recordCall(project, agent, tool string, args M, data any, elapse
 			source := str(item["source"])
 			if source == "" {
 				source = "conversation"
-				if tool == "read_project_memory" {
+				if tool == "read_project_memory" || tool == "archive.read_project_memory" {
 					source = "memory"
 				}
 			}

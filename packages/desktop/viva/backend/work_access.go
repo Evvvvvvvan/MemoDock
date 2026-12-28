@@ -24,6 +24,7 @@ type workSessions struct {
 	sync.Mutex
 	owners  map[string]workGrant
 	running map[string]context.CancelFunc
+	models  map[string]*modelRun
 	jobs    sync.WaitGroup
 }
 

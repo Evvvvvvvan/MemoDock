@@ -57,3 +57,38 @@ func TestProjectGapLifecycle(t *testing.T) {
 		t.Fatal(rows, e)
 	}
 }
+
+func TestWorkScopedReceipts(t *testing.T) {
+	s := newService(t.Context(), newStoreFixture(t), "")
+	project := t.TempDir()
+	call := func(tool, bound string, args M) func(bool) {
+		t.Helper()
+		_, done := s.rpc(t.Context(), M{"id": 1, "jsonrpc": "2.0", "method": "tools/call", "params": M{"name": tool, "arguments": args}}, "test", bound)
+		return done
+	}
+	if call("unknown tool data", project, M{}) != nil {
+		t.Fatal("未知工具不应进入项目追踪")
+	}
+	done := call("read_project_memory", "", M{"project": project, "query": "Atlas signal"})
+	if done == nil {
+		t.Fatal("全库指定项目缺少回执")
+	}
+	done(true)
+	rows, e := s.gaps(project, "open", 0)
+	if e != nil || len(rows) != 1 || rows[0]["tool"] != "archive.read_project_memory" {
+		t.Fatal(rows, e)
+	}
+	id := str(rows[0]["id"])
+	if _, e = s.changeGap(project, id, 1, "teach", "Blue route"); e != nil {
+		t.Fatal(e)
+	}
+	if result, e := s.checkGap(t.Context(), project, id); e != nil || integer(result["count"]) != 1 {
+		t.Fatal(result, e)
+	}
+	call("get_project_context", project, M{})(true)
+	tr, e := s.trace(project, M{})
+	calls := maps(tr["calls"])
+	if e != nil || len(calls) != 2 || len(maps(calls[0]["refs"])) == 0 {
+		t.Fatal(e, tr)
+	}
+}

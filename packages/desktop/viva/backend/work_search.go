@@ -15,6 +15,7 @@ func (r *Memory) workSearch(ctx context.Context, project string, input M) (M, er
 	}
 	limit := memoryLimit(input["limit"], 5, 1, 20)
 	var docs []memoryDoc
+	var chatStart int
 	err := r.store.View(func(tx *Store) error {
 		scope, e := readRelayScope(tx, M{"project": project}, true)
 		if e != nil {
@@ -36,6 +37,7 @@ func (r *Memory) workSearch(ctx context.Context, project string, input M) (M, er
 				docs = append(docs, memoryDoc{row: item, text: str(item["text"]), confirmed: true, category: memoryLabels[str(item["kind"])] + " " + name, source: name})
 			}
 		}
+		chatStart = len(docs)
 		if (source == "" || source == "conversation") && kind == "" {
 			chats, e := scope.chatMatches(ctx, tx, q, platform, r.embeddingEnabled(project))
 			if e != nil {
@@ -51,19 +53,36 @@ func (r *Memory) workSearch(ctx context.Context, project string, input M) (M, er
 	var scores []float64
 	fallback := false
 	if len(docs) > 0 && r.embeddingEnabled(project) {
-		inputs := make([]string, min(160, len(docs)))
-		for i := range inputs {
-			inputs[i] = docs[i].text
+		// 向量服务单次最多处理160条，记忆与原文交替取样，避免大项目挤掉所有对话。
+		var inputs []string
+		var indices []int
+		for i := 0; len(inputs) < min(160, len(docs)); i++ {
+			if i < chatStart {
+				inputs = append(inputs, docs[i].text)
+				indices = append(indices, i)
+			}
+			if j := chatStart + i; j < len(docs) && len(inputs) < 160 {
+				inputs = append(inputs, docs[j].text)
+				indices = append(indices, j)
+			}
 		}
-		scores, err = r.similarities(ctx, project, q, inputs, false)
+		similar, e := r.similarities(ctx, project, q, inputs, false)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		fallback = err != nil
+		fallback = e != nil
+		if !fallback {
+			scores = make([]float64, len(docs))
+			for i, value := range similar {
+				index := indices[i]
+				scores[index] = value
+				docs[index].row["similarity"] = value
+			}
+		}
 	}
 	buckets := map[string][]M{"memory": {}, "conversation": {}, "knowledge": {}}
 	if (source == "" || source == "knowledge") && platform == "" && kind == "" {
-		matches, offline, e := r.findKnowledge(ctx, project, q, false, truth(input["rerank"]))
+		matches, offline, e := r.findKnowledge(ctx, project, q, false, input["rerank"] == true)
 		if e != nil {
 			return nil, e
 		}
@@ -184,7 +203,7 @@ func matchQuality(q string, items []M) string {
 				n++
 			}
 		}
-		if n > 0 && n*2 >= len(terms) || num(item["similarity"]) >= .65 {
+		if n > 0 && n*5 >= 3*len(terms) || num(item["similarity"]) >= .65 {
 			return "hit"
 		}
 	}

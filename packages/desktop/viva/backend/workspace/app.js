@@ -115,7 +115,7 @@ function modelConsent(mode, timed = false) {
 }
 function sourceLabel(key) {
   return ({memory:t('已确认','Confirmed'),conversation:t('对话原文','Conversation'),knowledge:t('知识库','Knowledge'),
-    question:t('当前问题','Question'),proposal:t('待审核','Pending'),artifact:t('交付物','File')})[key] || key;
+    question:t('当前问题','Question'),proposal:t('待审核','Pending'),artifact:t('交付物','File'),team:t('团队资料','Team')})[key] || key;
 }
 function stateLabel(key) {
   return ({empty:t('无匹配','No match'),weak:t('弱匹配','Weak match'),hit:t('已匹配','Match'),
@@ -125,6 +125,10 @@ function stateLabel(key) {
 }
 
 async function original(item) {
+  if (item.source === 'team') {
+    show(item.name, hint(t('团队文档 · 第','Team document · #')+item.part), el('p',item.text,'quote'));
+    return;
+  }
   const file = item.source === 'knowledge';
   const v = file ? await api('chunk', { id: item.documentId, part: item.part }) : await api('source',{ id:item.conversationId,seq:item.seq });
   show(file ? v.name : v.title, hint(file ? '#' + v.part + ' · ' + v.heading : v.platform + ' · ' + date(v.createdAt)), el('p',v.text || v.content,'quote'));
@@ -132,7 +136,7 @@ async function original(item) {
 
 function evidence(item) {
   const label = item.name || item.platform || '';
-  const id = item.source === 'knowledge' ? item.part : item.seq + 1;
+  const id = ['knowledge','team'].includes(item.source) ? item.part : item.seq + 1;
   const controls = row(badge('[' + item.number + '] ' + sourceLabel(item.source)), hint(label + ' · #' + id),
     button(t('查看原文','View source'), () => original(item),'ghost'));
   if (owner() && item.source === 'memory') {
@@ -149,6 +153,7 @@ function evidence(item) {
 
 function showAnswer(out, result) {
   out.replaceChildren();
+  if (result.teamUnavailable) out.append(el('p',t('团队服务未连接，仅显示本地资料。请检查服务地址和成员凭据。','Shared service unavailable. Showing local results. Check the URL and credential.'),'warn'));
   if (result.unavailable) out.append(hint(t('生成服务不可用，保留检索出处。','Answer service unavailable. Review the evidence below.')));
   if (result.fallback) out.append(hint(t('本机模型未完成处理，已保留可用的排序结果。','A local model was unavailable. Showing available matches.')));
   if (result.claims?.length) {
@@ -174,18 +179,27 @@ function ask(main) {
   const platform = entry(t('平台标识，可选','Platform ID, optional'));
   const kind = choice([['',t('所有类型','All types')],['decision',t('已决定','Decision')],['fact',t('事实','Fact')],['rule',t('规则','Rule')],['verified',t('已验证','Verified')]]);
   const rerank = check(t('使用本机重排服务 · 43653','Local reranking · 43653'));
+  const team = check(t('同时搜索团队共享文档','Include a team knowledge base'));
+  const address = entry('https://server.example/work/');
+  const access = entry(t('只读或编辑成员凭据','Reader or editor credential'),'password');
   const results = stack();
   const submit = button(t('查找答案','Find answer'),async()=>{
     if (!q.value.trim()) {q.focus(); return;}
     if (owner() && !modelConsent(mode.value)) return;
     const body = {query:q.value};
-    if (owner()) Object.assign(body,{source:source.value,provider:mode.value,kind:kind.value,platform:platform.value.trim(),rerank:rerank.input.checked});
+    if (owner() && team.input.checked) {
+      if (!address.value.trim() || !access.value.trim()) throw Error(t('请填写团队地址和凭据','Enter the team URL and credential'));
+      if (!confirm(t('将把这次的检索词和成员凭据发往以下地址。请核对域名。','Send this query and member credential to the following address? Check the domain.')+'\n'+address.value)) return;
+      body.team={url:address.value.trim(),credential:access.value.trim()};
+    }
+    if (owner()) Object.assign(body,{source:source.value,provider:mode.value,consent:mode.value==='claude',kind:kind.value,platform:platform.value.trim(),rerank:rerank.input.checked});
     results.replaceChildren(hint(t('正在读取项目证据…','Searching sources…')));
     try { showAnswer(results,await api('ask',body)); } catch (error) { results.replaceChildren(); throw error; }
   },'primary');
   q.onkeydown = event => { if ((event.metaKey||event.ctrlKey) && event.key==='Enter') submit.click(); };
   main.append(card(q,row(owner() ? source : badge(t('团队知识库','Shared documents')),owner()?mode:null,el('span','','grow'),submit),
-    owner()?details(t('检索选项','Filters'),row(field(t('对话和记忆','Chats and memories'),platform),field(t('记忆类型','Memory type'),kind)),rerank.node):null),
+    owner()?details(t('检索选项','Filters'),row(field(t('对话和记忆','Chats and memories'),platform),field(t('记忆类型','Memory type'),kind)),rerank.node):null,
+    owner()?details(t('连接团队知识库','Connect team knowledge'),stack(team.node,address,access,hint(t('仅用于本页检索，不保存凭据。只会向该服务发送检索词。','Only for searches on this page. Credentials are not saved. Only the query is shared.')))):null),
     hint(t('Ctrl / ⌘ + Enter · 检索命中仅表示找到相关内容，请核对出处。','Ctrl / ⌘ + Enter · A match shows relevant material. Check the source.')),results);
   q.focus();
 }
@@ -395,7 +409,7 @@ async function traces(main) {
       const refs=row();
       for (const r of c.refs){
         const label=sourceLabel(r.source)+' · '+r.item.slice(0,8);
-        if (r.source==='artifact') refs.append(hint(label));
+        if (r.source==='artifact'||r.source==='team') refs.append(hint(label));
         else refs.append(button(label,()=>original({source:r.source,documentId:r.item,conversationId:r.item,part:r.part,seq:r.part}),'ghost'));
       }
       out.append(card(line,c.detail?el('p',c.detail):null,hint([date(c.created),c.elapsed+' ms',c.hits+t('条',' results'),c.tokens+' tokens'].join(' · ')),c.refs.length?refs:null));
@@ -597,7 +611,22 @@ async function tasks(main){
         action(t('批准所填方案','Approve design'),'approve-design',t('确认采用文本框中的方案？','Use the design in the text box?'),{required:true,cls:'primary'});
       }
       if(stage==='code'){
-        pane.append(hint(t('在上面的独立目录中核对并提交代码。只有没有未提交变更的任务能送审。','Review and commit changes in the worktree above before requesting review.')));
+        pane.append(hint(t('可在此预览并提交普通源码变更，或在独立目录自行提交。工作树干净后才能送审。','Preview and commit source changes here or commit them in the worktree. Review requires a clean worktree.')));
+        actions.append(button(t('预览本地提交','Preview local commit'),async()=>{
+          const preview=await api('task-preview',{id});
+          const message=entry(t('提交说明','Commit message'),'text',task.title);
+          message.maxLength=500;
+          const save=button(t('确认本地提交','Commit locally'),async()=>{
+            if(!message.value.trim()){message.focus();return;}
+            if(!confirm(t('将所示文件暂存并提交到本地任务分支。Git会执行已配置的提交钩子。继续吗？','Stage these files and commit on the local task branch? Configured Git commit hooks will run.')+'\n'+branch+'\n'+message.value))return;
+            await api('task-action',{id,action:'commit',head:preview.head,snapshot:preview.snapshot,body:message.value.trim(),
+              confirm:true,localCommit:true,revision:task.revision});
+            dialog.close();
+            await display(id);
+          },'primary');
+          show(t('核对本地提交','Review local commit'),hint(branch+' · '+preview.head),el('pre',preview.paths.join('\n')),
+            el('pre',preview.diff),field(t('提交说明','Commit message'),message),save);
+        }));
         action(t('送审当前提交','Submit for review'),'submit',t('送审当前工作树的提交？','Submit this worktree’s current commit?'),{cls:'primary'});
       }
       if(stage==='review'||stage==='code')action(t('记录本地意见','Save comment'),'comment','',{required:true});
@@ -636,6 +665,40 @@ async function tasks(main){
   await list();
 }
 
+async function models(main) {
+  const list=stack();
+  main.append(card(heading('运行条件','Runtime'),
+    hint(t('记忆坞使用本机llama-server。可把它加入PATH，或通过MEMODOCK_LLAMA_SERVER指定可信程序的完整路径。也可以自行运行兼容服务。','MemoDock uses a local llama-server on PATH or the trusted path in MEMODOCK_LLAMA_SERVER. You can run compatible services yourself.')),
+    hint(t('仅在确认后从Hugging Face下载模型到资料目录。模型校验通过后在回环地址运行，退出服务会停止进程。各项目单独授权资料使用。','Downloads require confirmation. Verified weights stay in the data folder. Processes listen on loopback and exit with the service. Enable data access separately for each project.'))),list);
+  const phases={idle:t('未启动','Idle'),verifying:t('检查中','Checking'),downloading:t('下载中','Downloading'),starting:t('加载中','Loading'),ready:t('就绪','Ready'),stopping:t('正在停止','Stopping')};
+  const names={embed:t('语义检索','Embeddings'),chat:t('问答与提炼','Answers & extraction'),rerank:t('文档重排','Document reranking')};
+  const seq=screen;
+  async function refresh(){
+    const data=await api('models');
+    if(seq!==screen)return;
+    list.replaceChildren();
+    let busy=false;
+    for(const m of data){
+      const start=m.phase==='idle';
+      if(!start && m.phase!=='ready')busy=true;
+      const op=button(start?(m.cached?t('启动','Start'):t('下载并启动','Download & start')):t('停止','Stop'),async()=>{
+        const question=start?t('确认使用此模型？未缓存时会联网下载，可在此页停止。','Start this model? If needed, the weights will be downloaded from Hugging Face.'):t('停止记忆坞启动的模型服务？其他项目也会受影响。','Stop this model for all local projects?');
+        if(!confirm(question+'\n'+m.file+' · '+bytes(m.size)))return;
+        await api('model',{name:m.name,start,confirm:true});
+        await refresh();
+      },start?'primary':'');
+      op.disabled=(start&&!m.runtime)||m.phase==='stopping';
+      list.append(card(row(el('h3',names[m.name],'grow'),badge(phases[m.phase],m.phase==='ready'),op),
+        hint(m.file+' · '+bytes(m.size)+' · 127.0.0.1:'+m.port),
+        m.downloaded?hint(bytes(m.downloaded)+' / '+bytes(m.size)):null,
+        !m.runtime?hint(t('未发现llama-server。','llama-server not detected.')):null,
+        m.error?el('p',m.error,'warn'):null));
+    }
+    if(busy)setTimeout(()=>{if(seq===screen)refresh().catch(e=>toast(e.message,true));},2000);
+  }
+  await refresh();
+}
+
 function routes(){
   return [
     ['ask',t('问记忆坞','Ask MemoDock'),t('检索当前项目的已确认记忆、对话和文档，按出处核对答案。','Search this project and check the sources behind each answer.'),ask],
@@ -645,6 +708,7 @@ function routes(){
     ['map',t('记忆关系图','Memory map'),t('选择节点查看来源。连线表示内容相近，不代表因果关系。','Choose a node to see its sources. Edges show similarity, not causality.'),mapView],
     ['extract',t('提炼与审核','Extract & review'),t('从用户消息中提炼候选。确认后才进入项目记忆。','Extract from user messages. Proposals require approval.'),extract],
     ['trace',t('调用轨迹','Activity'),t('按会话和轮次查看最近90天的项目工具调用。返回资料不代表Agent采用。','Inspect project calls from the past 90 days. Delivery does not establish use.'),traces],
+    ['models',t('本机模型','Local models'),t('按需运行向量、问答或重排模型。基础功能仍可离线使用。','Run embedding, chat or reranking models on demand.'),models],
     ['learn',t('学习仓库','Learn repository'),t('从Git提交提取代码结构和历史讨论，未提交的改动不会进入资料。只选择可信仓库。','Read outlines and history from committed Git files in a trusted repository.'),learn],
     ['tasks',t('并行任务','Agent tasks'),t('分开设计、开发、评审和合并。每次发布和合并都需要单独确认。','Design, implement and review in separate worktrees. Pushing and merging require separate approval.'),tasks],
     ['members',t('成员与接入','Access & MCP'),t('按成员管理共享和项目Agent的访问权限。','Manage individual credentials for members and agents.'),members]
@@ -698,17 +762,19 @@ function logout(){
 async function connect(){
   if (!token) {login();return;}
   info=await api('info');
-  byId('project').textContent=info.project+' / '+stateLabel(info.role);
+  language();
   byId('exit').hidden=false;
   await navigate(active||'ask');
 }
 function language(){
   document.documentElement.lang=english?'en':'zh-CN';
+  if (info) byId('project').textContent=info.project+' / '+stateLabel(info.role);
   byId('locale').textContent=english?'中文':'English';
   byId('exit').textContent=t('断开','Disconnect');
 }
 byId('exit').onclick=logout;
 byId('locale').onclick=()=>{
+  if(dialog.open) dialog.close();
   english=!english;
   localStorage.setItem('memo-language',english?'en':'zh');
   language();

@@ -75,3 +75,47 @@ func TestWorkToolTraceAndDeliverables(t *testing.T) {
 		t.Fatal(rows, e)
 	}
 }
+
+func TestWorkUnsharedDuplicates(t *testing.T) {
+	s := newService(t.Context(), newStoreFixture(t), "")
+	owner := workAccess{Project: t.TempDir(), Role: "owner", Name: "MemoDock"}
+	editor := owner
+	editor.Role = "editor"
+	reader := editor
+	reader.Role = "reader"
+	for tool, kind := range map[string]string{"knowledge_put": "document", "artifact_put": "artifact"} {
+		upload := func(a workAccess, name string, shouldPass bool) M {
+			t.Helper()
+			args := M{"contentBase64": base64.StdEncoding.EncodeToString([]byte("Same content")), "name": name}
+			response, done := s.workRPC(t.Context(), a, M{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": M{"name": tool, "arguments": args}})
+			if done != nil {
+				done(true)
+			}
+			result := obj(response["result"])
+			if (response["error"] == nil && !truth(result["isError"])) != shouldPass {
+				t.Fatal(response)
+			}
+			if a.team() && strings.Contains(jsonText(response), "private.txt") {
+				t.Fatal("重复上传泄露私有文件名")
+			}
+			if !shouldPass {
+				return nil
+			}
+			var data M
+			if e := json.Unmarshal([]byte(str(maps(result["content"])[0]["text"])), &data); e != nil {
+				t.Fatal(e)
+			}
+			return data
+		}
+		upload(reader, "read-only.txt", false)
+		private := upload(owner, "private.txt", true)
+		shared := upload(editor, "public.txt", true)
+		if private["id"] == shared["id"] || shared["name"] != "public.txt" {
+			t.Fatal(private, shared)
+		}
+		if _, e := s.workAction(t.Context(), owner, "share", M{"type": kind, "id": shared["id"], "enabled": false}); e != nil {
+			t.Fatal(e)
+		}
+		upload(editor, "retry.txt", false)
+	}
+}

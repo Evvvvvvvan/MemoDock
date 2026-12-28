@@ -85,12 +85,23 @@ func (s *Store) indexDocument(ctx context.Context, project, name, attachment, au
 		return nil, errDocument
 	}
 	digest := vaultDigest(raw)
-	id := StableID("knowledge", jsonText([]string{project, digest, attachment, author, strings.ToLower(filepath.Ext(name))}))
+	id := StableID("knowledge", jsonText([]any{project, digest, attachment, author, strings.ToLower(filepath.Ext(name)), shared}))
 	result := M{"id": id, "name": name, "size": len(raw)}
-	if existing, e := s.One("SELECT name,chunks FROM work_documents WHERE project=? AND id=?", project, id); e != nil {
-		return nil, e
-	} else if existing != nil {
+	duplicate := func(db *Store) (bool, error) {
+		existing, e := db.One("SELECT name,chunks,shared FROM work_documents WHERE project=? AND id=?", project, id)
+		if e != nil || existing == nil {
+			return false, e
+		}
+		// 已取消共享的副本不得通过重传相同内容读回文件名或重新发布。
+		if shared && !truth(existing["shared"]) {
+			return false, errWorkDenied
+		}
 		result["duplicate"], result["name"], result["chunks"] = true, existing["name"], existing["chunks"]
+		return true, nil
+	}
+	if exists, e := duplicate(s); e != nil {
+		return nil, e
+	} else if exists {
 		return result, nil
 	}
 	task, cancel := context.WithTimeout(ctx, 3*time.Minute)
@@ -122,8 +133,8 @@ func (s *Store) indexDocument(ctx context.Context, project, name, attachment, au
 			return e
 		}
 		if n == 0 {
-			result["duplicate"] = true
-			return nil
+			_, e = duplicate(tx)
+			return e
 		}
 		parts := 0
 		err := documentChunks(body, func(heading, part string) error {

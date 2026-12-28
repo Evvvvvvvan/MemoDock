@@ -362,12 +362,22 @@ func (s *service) rpc(ctx context.Context, req M, caller, project string) (M, fu
 		if project != "" {
 			start := time.Now()
 			data, err = s.memory.projectTool(ctx, project, name, obj(params["arguments"]))
-			done = s.projectReceipt(project, caller, name, obj(params["arguments"]), data, start, err)
+			for _, tool := range projectTools() {
+				if tool["name"] == name {
+					done = s.projectReceipt(project, caller, name, obj(params["arguments"]), data, start, err)
+					break
+				}
+			}
 		} else {
 			var args M
 			args, err = toolArgs(name, obj(params["arguments"]))
 			if err == nil {
+				start := time.Now()
 				data, err = s.tool(ctx, name, caller, args, &done)
+				// 全库仅在工具明确指定项目时归集，保留普通召回原有的送达回执。
+				if p := str(args["project"]); contextProject(p) && (name == "read_project_memory" || name == "propose_project_memory") {
+					done = s.projectReceipt(p, caller, "archive."+name, args, data, start, err)
+				}
 			}
 		}
 		result = M{}
@@ -442,6 +452,10 @@ func Stdio(dir, exe string, in io.Reader, out io.Writer) error {
 }
 
 func runStdio(dir, exe, project string, in io.Reader, out io.Writer) error {
+	return serveStdio(dir, exe, project, in, out, false)
+}
+
+func serveStdio(dir, exe, project string, in io.Reader, out io.Writer, workspace bool) error {
 	store, err := OpenStore(dir)
 	if err != nil {
 		return err
@@ -454,7 +468,11 @@ func runStdio(dir, exe, project string, in io.Reader, out io.Writer) error {
 		caller = "stdio"
 	}
 	scanner := bufio.NewScanner(in)
-	scanner.Buffer(make([]byte, 64<<10), 200<<20)
+	limit := 200 << 20
+	if workspace {
+		limit = 8 << 20
+	}
+	scanner.Buffer(make([]byte, 64<<10), limit)
 	encoder := json.NewEncoder(out)
 	encoder.SetEscapeHTML(false)
 	var writes sync.Mutex
@@ -471,6 +489,8 @@ func runStdio(dir, exe, project string, in io.Reader, out io.Writer) error {
 			var done func(bool)
 			if parse != nil {
 				res = rpcError(nil, -32700, "Parse error")
+			} else if workspace {
+				res, done = s.workRPC(ctx, workAccess{Project: project, Name: caller, Role: "agent"}, req)
 			} else {
 				res, done = s.rpc(ctx, req, caller, project)
 			}

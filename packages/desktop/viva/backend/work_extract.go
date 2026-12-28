@@ -59,7 +59,7 @@ func (s *Store) setExtraction(project string, input M) (extractionOptions, error
 		return cfg, errContextProject
 	}
 	file := s.extractionPath(project)
-	if !truth(input["enabled"]) {
+	if input["enabled"] != true {
 		if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
 			return cfg, err
 		}
@@ -68,7 +68,7 @@ func (s *Store) setExtraction(project string, input M) (extractionOptions, error
 	provider, profile := str(input["provider"]), str(input["profile"])
 	instructions := strings.TrimSpace(str(input["instructions"]))
 	if provider != "local" && provider != "claude" && provider != "rules" || profile != "coding" && profile != "general" ||
-		memoryLen(instructions) > 800 || blockedText(instructions) || (provider != "rules" && !truth(input["consent"])) {
+		memoryLen(instructions) > 800 || blockedText(instructions) || (provider != "rules" && input["consent"] != true) {
 		return cfg, errors.New("请核对提炼模式和指令，并确认模型使用范围")
 	}
 	folders, err := loadProjectFolders(s)
@@ -79,8 +79,13 @@ func (s *Store) setExtraction(project string, input M) (extractionOptions, error
 		return cfg, errFolderConflict
 	}
 	cfg = extractionOptions{Project: project, Scope: folders.scope(project), Provider: provider, Profile: profile, Instructions: instructions, Minutes: memoryLimit(input["minutes"], 5, 1, 1440), Since: now(), Revision: recallRandom(12)}
-	if truth(input["history"]) {
+	if input["history"] == true {
 		cfg.Since = ""
+	} else if prior, e := s.extractionSettings(project); e != nil {
+		return cfg, e
+	} else if prior.Scope == cfg.Scope && prior.Provider == cfg.Provider && prior.Since != "" {
+		// 调整同一来源的执行间隔时，不丢失上一批尚未处理的消息。
+		cfg.Since = prior.Since
 	}
 	if err = os.MkdirAll(filepath.Dir(file), 0700); err != nil {
 		return cfg, err

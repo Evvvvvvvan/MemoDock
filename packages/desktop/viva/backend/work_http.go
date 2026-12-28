@@ -37,6 +37,11 @@ func (s *service) serveWork(w http.ResponseWriter, r *http.Request, project stri
 		return
 	}
 	action := strings.TrimPrefix(r.URL.Path, "/work/")
+	if action == "mcp" && r.Method != http.MethodPost {
+		h.Set("Allow", http.MethodPost)
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
 	if r.Method == "GET" {
 		switch action {
 		case "":
@@ -71,6 +76,10 @@ func (s *service) serveWork(w http.ResponseWriter, r *http.Request, project stri
 		sendJSON(w, 401, M{"error": "访问凭据已失效，请重新连接"})
 		return
 	}
+	if r.Header.Get("X-MemoDock-Shared") != "" && !a.team() {
+		sendJSON(w, 403, M{"error": errWorkDenied.Error()})
+		return
+	}
 	if action == "login" {
 		token, e := s.owner(a.Project, 8*time.Hour)
 		if e != nil {
@@ -102,6 +111,7 @@ func (s *service) serveWork(w http.ResponseWriter, r *http.Request, project stri
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
 	var result any
+	var receipt func(bool)
 	if action == "upload" || action == "deliver" {
 		if a.Role != "editor" && a.Role != "owner" {
 			sendJSON(w, 403, M{"error": errWorkDenied.Error()})
@@ -136,20 +146,31 @@ func (s *service) serveWork(w http.ResponseWriter, r *http.Request, project stri
 			}
 			return
 		}
+		start := time.Now()
 		result, e = s.workAction(ctx, a, action, args)
-	}
-	if e != nil {
-		if errors.Is(e, errWorkDenied) {
-			sendJSON(w, 403, M{"error": errWorkDenied.Error()})
-			return
+		if action == "ask" {
+			if a.team() {
+				args["source"] = "shared"
+			} else if args["team"] != nil {
+				args["source"] = "federated"
+			}
+			receipt = s.projectReceipt(a.Project, a.Name, "context_search", args, result, start, e)
 		}
-		if a.team() {
+	}
+	status := http.StatusOK
+	if e != nil {
+		status = http.StatusBadRequest
+		if errors.Is(e, errWorkDenied) {
+			status, e = http.StatusForbidden, errWorkDenied
+		} else if a.team() {
 			e = errors.New("操作未完成，请检查文件、项目和共享权限")
 		}
-		sendJSON(w, 400, M{"error": e.Error()})
-		return
+		result = M{"error": e.Error()}
 	}
-	sendJSON(w, 200, result)
+	delivered := sendJSON(w, status, result)
+	if receipt != nil {
+		receipt(delivered)
+	}
 }
 
 func (s *service) workAction(ctx context.Context, a workAccess, action string, input M) (any, error) {
@@ -175,13 +196,25 @@ func (s *service) workAction(ctx context.Context, a workAccess, action string, i
 		if a.team() {
 			return s.workTool(ctx, a, "context_search", input)
 		}
-		start := time.Now()
-		data, e := s.ask(ctx, project, input)
-		s.projectReceipt(project, "MemoDock", "context_search", input, data, start, e)(ctx.Err() == nil)
-		return data, e
+		return s.ask(ctx, project, input)
 	}
 	if a.Role != "owner" {
 		return nil, errWorkDenied
+	}
+	// 共享、审核和模型授权必须是明确的布尔值，不能把字符串或缺失值当成用户选择。
+	switch action {
+	case "share", "enable-embedding", "extract-config":
+		if _, ok := input["enabled"].(bool); !ok {
+			return nil, errWorkDenied
+		}
+	case "review":
+		if _, ok := input["approve"].(bool); !ok {
+			return nil, errWorkDenied
+		}
+	case "model":
+		if _, ok := input["start"].(bool); !ok {
+			return nil, errWorkDenied
+		}
 	}
 	switch action {
 	case "gaps":
@@ -204,7 +237,7 @@ func (s *service) workAction(ctx context.Context, a workAccess, action string, i
 		n, e := s.memory.embedDocument(ctx, project, id)
 		return M{"count": n}, e
 	case "enable-embedding":
-		enabled := truth(input["enabled"])
+		enabled := input["enabled"] == true
 		return M{"enabled": enabled}, s.memory.setEmbedding(ctx, project, enabled)
 	case "source":
 		return s.workSource(project, id, integer(input["seq"]))
@@ -216,7 +249,7 @@ func (s *service) workAction(ctx context.Context, a workAccess, action string, i
 		return s.extractionPanel(project)
 	case "review":
 		e := s.Transaction(func(tx *Store) error {
-			_, err := writeRelay(tx, M{"type": "review", "ids": []string{id}, "project": project, "approve": truth(input["approve"])})
+			_, err := writeRelay(tx, M{"type": "review", "ids": []string{id}, "project": project, "approve": input["approve"] == true})
 			return err
 		})
 		return M{"reviewed": e == nil}, e
@@ -233,7 +266,7 @@ func (s *service) workAction(ctx context.Context, a workAccess, action string, i
 		if input["type"] == "artifact" {
 			stmt = "UPDATE work_artifacts SET shared=? WHERE project=? AND id=?"
 		}
-		n, e := s.Changes(stmt, truth(input["enabled"]), project, id)
+		n, e := s.Changes(stmt, input["enabled"] == true, project, id)
 		if e == nil && n != 1 {
 			e = errContextStale
 		}
@@ -242,6 +275,13 @@ func (s *service) workAction(ctx context.Context, a workAccess, action string, i
 		return s.promote(ctx, project, input)
 	case "tasks":
 		return s.Query("SELECT id,title,agent,stage,updated FROM work_tasks WHERE project=? ORDER BY updated DESC LIMIT 50 OFFSET ?", project, max(0, offset))
+	case "models":
+		return s.modelStatus(), nil
+	case "model":
+		if input["confirm"] != true {
+			return nil, errWorkDenied
+		}
+		return M{"requested": true}, s.modelAction(str(input["name"]), input["start"] == true)
 	case "task-create":
 		return s.createTask(ctx, project, input)
 	case "task":
@@ -250,6 +290,12 @@ func (s *service) workAction(ctx context.Context, a workAccess, action string, i
 		return s.advanceTask(ctx, project, input)
 	case "task-diff":
 		return s.taskDiff(ctx, project, id)
+	case "task-preview":
+		task, e := s.task(project, id)
+		if e != nil {
+			return nil, e
+		}
+		return s.commitPreview(ctx, project, task)
 	case "task-stop":
 		return M{"stopping": true}, s.cancelTask(project, id)
 	}

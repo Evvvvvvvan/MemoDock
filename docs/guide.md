@@ -366,6 +366,8 @@ These options affect only the draft. If you switch back to **Import chat**, the 
 
 ## Project handoff
 
+Select a project and open **Workspace** for [questions, documents, extraction, sharing and parallel tasks](workspace.md).
+
 1. Choose the full project path at the top of **Project handoff**. Local chats with a working directory are grouped automatically. Link chats and documents without one manually. Unlinking keeps the originals.
 2. Under **Prepare handoff**, click **Recent Q&amp;A** or choose **Add to handoff** in the reader. For grouped messages, hover over a message or focus it with the keyboard to reveal **Add to handoff** and **Copy**. Mark decisions, verified results, open checks and next steps. Explicitly replace an old decision to retire it. The history view keeps its source.
 3. Set the goal and review the handoff. By default the project draft hides paths, links, filenames and separately stored reasoning. Check the final text for private details. If a reference becomes invalid while you’re working in the same project, your edits stay visible for review. Select a valid source, check the draft and choose **Resume editing**.
@@ -391,6 +393,8 @@ After [connecting a trusted MCP client](mcp.md), ask it to use `read_project_mem
 **On an archive connection**, the project path filters this lookup. Other MCP tools can still search the entire archive. Browsers must pair with the desktop service. Turn on **Strict pairing** under **Settings &amp; data → Pairing &amp; security** to require a token from other local HTTP clients too. Downloading a missing remote image contacts its host.
 
 ## Backup and restore
+
+To move data to another local drive, see [Change the local data folder](workspace.md#change-the-local-data-folder). The original copy stays on disk.
 
 Before an upgrade, open **Settings &amp; data → Data &amp; backup**. Choose **New snapshot** and **Export full ZIP**. Hover over **Restore…** next to the new snapshot to see the path to its `.db` file. Keep separate copies of both files outside the app folder. The ZIP includes only the attachment files MemoDock actually saved. A filename in a chat can't recover a missing original.
 

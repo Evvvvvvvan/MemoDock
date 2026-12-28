@@ -21,6 +21,10 @@ var errRepository = errors.New("请选择可信Git仓库的根目录，并确认
 
 // 仅读取指定项目的版本库，不继承启动器的Git仓库设置。不把命令行输出或凭据写入日志。
 func repositoryCommand(ctx context.Context, dir, program string, stdin string, limit int, args ...string) (string, error) {
+	return repositoryCommandWithIndex(ctx, dir, program, stdin, limit, "", args...)
+}
+
+func repositoryCommandWithIndex(ctx context.Context, dir, program, stdin string, limit int, index string, args ...string) (string, error) {
 	if program == "git" {
 		flags := []string{"--no-pager", "-c", "core.fsmonitor=false"}
 		if len(args) == 0 || args[0] != "push" && args[0] != "commit" {
@@ -39,6 +43,9 @@ func repositoryCommand(ctx context.Context, dir, program string, stdin string, l
 		}
 	}
 	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GH_PROMPT_DISABLED=1", "GH_HOST=github.com", "GIT_NO_LAZY_FETCH=1")
+	if index != "" {
+		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+index)
+	}
 	out, e := cmd.StdoutPipe()
 	if e != nil {
 		return "", e
@@ -254,7 +261,7 @@ func (s *service) learnRepository(ctx context.Context, p string, input M) (M, er
 	end := min(len(files), offset+memoryLimit(input["limit"], 40, 1, 100))
 	slug := repoSlug(ctx, p)
 	result := M{"head": head, "repository": slug, "files": files[offset:end], "total": len(files), "next": end}
-	if !truth(input["confirm"]) {
+	if input["confirm"] != true {
 		return result, nil
 	}
 	if head != input["head"] {
@@ -304,7 +311,7 @@ func (s *service) learnRepository(ctx context.Context, p string, input M) (M, er
 	}
 	var candidates []ContextItem
 	if provider := str(input["provider"]); provider == "local" || provider == "claude" {
-		if !truth(input["consent"]) || len(materials) == 0 {
+		if input["consent"] != true || len(materials) == 0 {
 			return nil, errWorkDenied
 		}
 		var response struct{ Facts []workFact }

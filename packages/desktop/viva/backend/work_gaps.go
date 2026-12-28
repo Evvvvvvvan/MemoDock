@@ -143,7 +143,12 @@ func (s *service) checkGap(ctx context.Context, project, id string) (M, error) {
 		}
 		return M{"count": len(maps(result["items"])), "results": result}, e
 	}
-	result, err := s.memory.projectTool(ctx, project, tool, M{"query": q})
+	var result any
+	if tool == "archive.read_project_memory" {
+		result, err = s.memory.ReadProjectMemory(ctx, M{"project": project, "query": q})
+	} else {
+		result, err = s.memory.projectTool(ctx, project, tool, M{"query": q})
+	}
 	if err != nil {
 		return nil, err
 	}

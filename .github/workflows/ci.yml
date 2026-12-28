@@ -279,7 +279,7 @@ jobs:
           ./tests-bin/update.test.exe '-test.v' '-test.run' '^(TestFeed.*|TestUpgrade.*)$'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $cases = @(
-            'TestWorkspaceNavigation', 'TestContextEvidenceReturn', 'TestContextEditorEvidenceReturn', 'TestReaderNavigationLabels', 'TestDevicePage', 'TestNativeAdminViews', 'TestRelayNavigationAndCancel', 'TestRelayProjectSwitchIgnoresEarlierResults',
+            'TestWorkspaceControls', 'TestWorkspaceNavigation', 'TestContextEvidenceReturn', 'TestContextEditorEvidenceReturn', 'TestReaderNavigationLabels', 'TestDevicePage', 'TestNativeAdminViews', 'TestRelayNavigationAndCancel', 'TestRelayProjectSwitchIgnoresEarlierResults',
             'TestDevicePanel', 'TestSidebarDisclosure', 'TestProjectContextPanel', 'TestEditedDraftPrivacy', 'TestBlankMessageActions', 'TestUpdateOfferRefresh',
             'TestReaderReloadErrors', 'TestRelayDraftRecovery', 'TestRelayDetachDuringSync',
             'TestUpdateSettings', 'TestUpdateRestartGuard', 'TestReleaseHistory', 'TestReleaseStartup', 'TestReleaseDisplay',
@@ -319,10 +319,13 @@ jobs:
           Set-Location packages/desktop/viva/backend
           $cases = @(
             'TestLocationFailedCopyPreservesSource', 'TestLocationMoveAndRestore', 'TestLocationRefusesConflictingMove',
-            'TestProjectGapLifecycle', 'TestWorkDocumentsAndAttachmentScope', 'TestWorkExtractionReview',
-            'TestWorkGraphAndSearchMap', 'TestWorkHTTPPermissions', 'TestWorkModelProtocol',
-            'TestWorkPDFText', 'TestWorkRepositoryLearning', 'TestWorkSearchAndCitations',
-            'TestWorkTaskGates', 'TestWorkToolTraceAndDeliverables', 'TestWorkVectorRankAndCancellation',
+            'TestProjectGapLifecycle', 'TestWindowsDataDriveMove', 'TestWorkCommands',
+            'TestWorkDocumentsAndAttachmentScope', 'TestWorkExtractionReview', 'TestWorkGraphAndSearchMap',
+            'TestWorkHTTPPermissions', 'TestWorkLocalCommit', 'TestWorkModelIntegrity',
+            'TestWorkModelProtocol', 'TestWorkPDFText', 'TestWorkRemoteKnowledge',
+            'TestWorkRepositoryLearning', 'TestWorkScopedReceipts', 'TestWorkSearchAndCitations',
+            'TestWorkTaskGates', 'TestWorkToolTraceAndDeliverables', 'TestWorkUnsharedDuplicates',
+            'TestWorkVectorRankAndCancellation',
             'TestStoreColdWALStartupAndExternalRead', 'TestWindowsCodexIndexRecovery', 'TestWindowsSnapshotWAL',
             'TestWindowsColdArchiveSnapshot', 'TestWindowsSnapshotDiskFull',
             'TestDeviceVaultSync', 'TestDeviceVaultRecovery', 'TestDeviceSchedule', 'TestDeviceRestore', 'TestDeviceUpgrade', 'TestDevicePortableBackup',

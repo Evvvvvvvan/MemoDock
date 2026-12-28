@@ -6,6 +6,9 @@ import (
 )
 
 func TestWorkSearchAndCitations(t *testing.T) {
+	if matchQuality("Atlas campsite", []M{{"text": "Atlas release"}}) != "weak" {
+		t.Fatal("仅命中项目名不能当作有效答复")
+	}
 	db := newStoreFixture(t)
 	s := newService(t.Context(), db, "")
 	p := t.TempDir()
@@ -38,7 +41,10 @@ func TestWorkSearchAndCitations(t *testing.T) {
 	if e != nil || len(maps(filtered["items"])) != 2 {
 		t.Fatal(filtered, e)
 	}
-	none, e := s.ask(t.Context(), p, M{"query": "IrrelevantZXY", "provider": "claude"})
+	if _, e := s.ask(t.Context(), p, M{"query": "Atlas", "provider": "claude", "consent": "false"}); e != errWorkDenied {
+		t.Fatal("未确认就允许外部模型", e)
+	}
+	none, e := s.ask(t.Context(), p, M{"query": "IrrelevantZXY", "provider": "claude", "consent": true})
 	if e != nil || none["quality"] != "empty" || len(none["claims"].([]claim)) != 0 {
 		t.Fatal(none, e)
 	}

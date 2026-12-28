@@ -130,9 +130,12 @@ func (v *DataLocation) Destination(parent string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	src, err := os.Stat(v.Directory)
+	src, err := os.Lstat(v.Directory)
 	if err != nil {
 		return "", err
+	}
+	if !src.IsDir() {
+		return "", errors.New("原资料目录不是本机普通文件夹，请先检查链接或挂载点")
 	}
 	for p := base; ; p = filepath.Dir(p) {
 		st, e := os.Stat(p)
@@ -164,6 +167,12 @@ func walkData(dir string, visit func(string, fs.FileInfo) error) error {
 		rel, e := filepath.Rel(dir, path)
 		if e != nil {
 			return e
+		}
+		if rel == "." && !info.IsDir() {
+			return errUnavailable
+		}
+		if strings.HasPrefix(rel, ".workspace-owner-") && info.Mode().IsRegular() {
+			return nil
 		}
 		switch rel {
 		case ".", "runtime.json", "sync.lock", "desktop.lock", "update.lock", "memodock.db-shm", "memodock.db-wal", "memodock.db-journal", volumeMarker:
@@ -308,7 +317,11 @@ func (v *DataLocation) Move(target string) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(stage)
+	defer func() {
+		if stage != "" {
+			os.RemoveAll(stage)
+		}
+	}()
 	marker, err := os.OpenFile(filepath.Join(stage, volumeMarker), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
@@ -337,6 +350,7 @@ func (v *DataLocation) Move(target string) error {
 	if err = os.Rename(stage, target); err != nil {
 		return err
 	}
+	stage = ""
 	if err = next.available(); err != nil {
 		return err
 	}

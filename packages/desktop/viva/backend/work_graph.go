@@ -50,7 +50,7 @@ func (r *Memory) graph(ctx context.Context, p string, args M) (M, error) {
 	}
 	terms := make([]map[string]bool, len(nodes))
 	var vectors [][]float32
-	semantic := truth(args["semantic"]) && r.embeddingEnabled(p)
+	semantic := args["semantic"] == true && r.embeddingEnabled(p)
 	task, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var batch []string

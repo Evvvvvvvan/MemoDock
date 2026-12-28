@@ -35,7 +35,7 @@ var gitOID = memoryRE("^[0-9a-f]{40}([0-9a-f]{24})?$")
 
 func (s *service) createTask(ctx context.Context, p string, input M) (M, error) {
 	title, agent := strings.TrimSpace(str(input["title"])), str(input["agent"])
-	if !truth(input["confirm"]) || len(title) < 2 || memoryLen(title) > 180 || strings.ContainsAny(title, "\r\n\x00") {
+	if input["confirm"] != true || len(title) < 2 || memoryLen(title) > 180 || strings.ContainsAny(title, "\r\n\x00") {
 		return nil, errTask
 	}
 	if _, n := maskSecrets(title); n != 0 {
@@ -213,7 +213,7 @@ func (s *service) advanceTask(ctx context.Context, p string, input M) (M, error)
 	if e != nil {
 		return nil, e
 	}
-	if integer(t["revision"]) != integer(input["revision"]) || !truth(input["confirm"]) {
+	if integer(t["revision"]) != integer(input["revision"]) || input["confirm"] != true {
 		return nil, errTask
 	}
 	stage := str(t["stage"])
@@ -226,7 +226,7 @@ func (s *service) advanceTask(ctx context.Context, p string, input M) (M, error)
 	}
 	switch action {
 	case "run":
-		if stage != "design" && stage != "code" && stage != "review" || t["agent"] == "manual" || !truth(input["consent"]) {
+		if stage != "design" && stage != "code" && stage != "review" || t["agent"] == "manual" || input["consent"] != true {
 			return nil, errTask
 		}
 		if _, e = verifyTree(ctx, p, t); e != nil {
@@ -242,6 +242,12 @@ func (s *service) advanceTask(ctx context.Context, p string, input M) (M, error)
 			return nil, errTask
 		}
 		t["stage"], t["design"] = "code", detail
+	case "commit":
+		head, e := s.commitTask(ctx, p, t, input, detail)
+		if e != nil {
+			return nil, e
+		}
+		detail = head + "\n" + detail
 	case "submit":
 		if stage != "code" {
 			return nil, errTask
@@ -277,7 +283,7 @@ func (s *service) advanceTask(ctx context.Context, p string, input M) (M, error)
 			t["stage"] = "approved"
 			detail = head
 		case "create-pr":
-			if stage != "approved" || !truth(input["publish"]) || detail == "" {
+			if stage != "approved" || input["publish"] != true || detail == "" {
 				return nil, errTask
 			}
 			number, e := openTaskPR(ctx, p, t, detail)
@@ -286,7 +292,7 @@ func (s *service) advanceTask(ctx context.Context, p string, input M) (M, error)
 			}
 			t["stage"], t["pr"] = "pr", number
 		case "merge":
-			if stage != "pr" || !truth(input["publish"]) || integer(t["pr"]) <= 0 || integer(input["pr"]) != integer(t["pr"]) {
+			if stage != "pr" || input["publish"] != true || integer(t["pr"]) <= 0 || integer(input["pr"]) != integer(t["pr"]) {
 				return nil, errTask
 			}
 			if e = mergeTaskPR(ctx, p, t); e != nil {

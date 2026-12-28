@@ -33,6 +33,7 @@ type syncRun struct {
 }
 type service struct {
 	*Store
+	work       workSessions
 	group      deviceGroup
 	vault      vaultState
 	deviceMu   sync.Mutex
@@ -248,6 +249,7 @@ func Run(ctx context.Context, dir, exe string, limit int, requests <-chan []byte
 	startDevices := func() {
 		s.loadGroup()
 		s.loadVault()
+		work.Go(func() { s.workSchedule("") })
 		work.Go(s.deviceSchedule)
 		work.Go(s.vaultSchedule)
 	}
@@ -269,6 +271,7 @@ func Run(ctx context.Context, dir, exe string, limit int, requests <-chan []byte
 		}
 		s.handlers.Lock()
 		s.handlers.Unlock()
+		s.work.jobs.Wait()
 		work.Wait()
 		s.memory.Reset()
 	}()
@@ -388,6 +391,8 @@ func (s *service) invoke(ctx context.Context, method string, args []any, preview
 		return s.deviceAction(ctx, obj(arg))
 	case "contextPanel":
 		return s.contextPanel(ctx, obj(arg))
+	case "projectWorkspace":
+		return s.workURL(str(arg))
 	case "relayNative":
 		return s.memory.Native(obj(arg))
 	case "relay":

@@ -163,7 +163,8 @@ def copy_licenses(work, licenses):
         shutil.copyfile(ROOT.parents[1] / name, licenses / f"MemoDock-{name}")
     shutil.copyfile(ROOT / "assets/math/LICENSE", licenses / "KaTeX-LICENSE")
     for module, name in (("github.com/vivaui/viva", "Viva"), ("github.com/ebitengine/purego", "purego"),
-                         ("golang.org/x/sys", "x-sys")):
+                         ("golang.org/x/sys", "x-sys"), ("github.com/ledongthuc/pdf", "pdf"),
+                         ("golang.org/x/net", "x-net"), ("golang.org/x/text", "x-text")):
         directory = Path(subprocess.check_output(["go", "list", "-m", "-f", "{{.Dir}}", module],
                                                  cwd=VIVA, text=True).strip())
         for notice in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):

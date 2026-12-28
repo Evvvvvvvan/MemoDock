@@ -174,7 +174,28 @@ function messageTerms(q: string) {
 }
 
 export function resolveDefaultDataDir(): string {
-  return process.env.MEMODOCK_DATA_DIR || path.join(os.homedir(), '.memodock');
+  const home = os.homedir();
+  const fallback = path.join(home, '.memodock');
+  const override = process.env.MEMODOCK_DATA_DIR;
+  const pointer = path.join(home, '.memodock-location.json');
+  let raw: string;
+  try {
+    raw = fs.readFileSync(pointer, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return override || fallback;
+    throw error;
+  }
+  // 沿用桌面端的迁移记录，旧版Stdio配置中固定的原目录应当跟随当前资料库。
+  const { directory, previous, id } = JSON.parse(raw);
+  if (!path.isAbsolute(directory) || !Array.isArray(previous) || !/^[a-f0-9]{32}$/.test(id)) {
+    throw new Error('请检查记忆坞资料目录设置');
+  }
+  if (override && ![fallback, directory, ...previous].some(value => path.relative(override, value) === '')) return override;
+  const db = fs.lstatSync(path.join(directory, 'memodock.db'));
+  if (!db.isFile() || !db.size || fs.readFileSync(path.join(directory, '.memodock-volume'), 'utf8') !== id) {
+    throw new Error('无法核对资料目录，请连接原磁盘');
+  }
+  return directory;
 }
 
 function nowIso(): string {

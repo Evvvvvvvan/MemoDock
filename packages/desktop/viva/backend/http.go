@@ -250,6 +250,20 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		failHTTP(w, inputError{403, "Forbidden host"})
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, "/work/") {
+		s.serveWork(w, r, "")
+		return
+	}
+	for _, key := range []string{"Authorization", "X-MemoDock-Token"} {
+		for _, header := range r.Header.Values(key) {
+			for _, field := range strings.Fields(header) {
+				if strings.HasPrefix(field, "mdw1.") || strings.HasPrefix(field, "mdwo.") {
+					failHTTP(w, inputError{401, "Workspace credential only"})
+					return
+				}
+			}
+		}
+	}
 	origin := r.Header.Get("Origin")
 	if len(r.Header.Values("Origin")) > 1 || !originOK(origin) {
 		failHTTP(w, inputError{403, "Forbidden origin"})

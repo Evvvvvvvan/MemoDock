@@ -175,10 +175,58 @@ func (m *model) settingsPage() {
 func (m *model) dataDirectoryLine() {
 	adminLine(func() {
 		adminCaption(tr("本地数据目录"), m.service.DataDir)
+		if m.location.CanMove() && ui.Button(tr("更改目录…")).Small().Height(28).Outline().Disabled(m.updateBusy() || m.adminState.settings.upgrade.cancel != nil).Clicked() {
+			m.pickFolder(tr("选择目标磁盘或上级目录"), m.prepareMove)
+		}
 		if ui.Button(tr("打开目录")).Small().Height(28).Outline().Clicked() {
 			m.openAfterLayout(m.service.DataDir, false, tr("无法打开数据目录"))
 		}
 	})
+	if m.location != nil && len(m.location.Previous) > 0 {
+		adminLine(func() {
+			adminCaption(tr("上次迁移的原目录"), m.location.Previous[0])
+			if ui.Button(tr("打开旧目录")).Small().Height(28).Outline().Clicked() {
+				m.openAfterLayout(m.location.Previous[0], false, tr("无法打开数据目录"))
+			}
+		})
+		adminHint(tr("迁移会保留旧副本。请先核对当前库的对话、附件和快照，再自行清理旧副本以释放空间。"))
+	} else if m.location != nil && !m.location.CanMove() {
+		adminHint(tr("当前由环境变量指定资料目录。请先退出并取消该设置。"))
+	}
+}
+
+func (m *model) prepareMove(parent string) {
+	if m.updateBusy() {
+		return
+	}
+	m.adminState.busy = tr("正在检查资料目录")
+	go func() {
+		target, err := m.location.Destination(parent)
+		var size int64
+		if err == nil {
+			size, err = m.location.Size()
+		}
+		m.post(func() {
+			m.adminState.busy = ""
+			if err != nil {
+				m.fail(err)
+				return
+			}
+			details := fmt.Sprintf(tr("即将退出并复制约%s至新建目录，核对后重新启动。请先关闭MCP客户端。原库保留，请勿选择共享或网盘目录。"), adminBytes(size))
+			edits := m.updateEdits()
+			if edits != "" {
+				details += "\n" + tr("重启后未保存的编辑会丢失。请确认已另存，或取消并复制手写内容。")
+			}
+			m.confirm(tr("迁移本地资料并重启？"), details+"\n\n"+m.service.DataDir+"\n→ "+target, func() {
+				if m.updateBusy() || m.adminState.settings.upgrade.cancel != nil || m.updateEdits() != edits || m.pane != "settings" || m.adminState.settings.tab != "数据与备份" {
+					m.notice(tr("操作进行中，请稍后重试"))
+					return
+				}
+				m.moveTo = target
+				m.application.Quit()
+			})
+		})
+	}()
 }
 
 func (m *model) browserPairing() {

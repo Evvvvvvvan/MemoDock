@@ -47,6 +47,25 @@ jobs:
           fi
           echo "scope=$scope" >> "$GITHUB_OUTPUT"
           echo "Build scope: $scope" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.release.outputs.scope != 'docs'
+        with:
+          go-version-file: packages/desktop/viva/go.mod
+          cache-dependency-path: packages/desktop/viva/go.sum
+      - name: Verify the standalone Linux workspace and project tools
+        if: steps.release.outputs.scope != 'docs'
+        working-directory: packages/desktop/viva
+        run: |
+          go mod verify
+          go build -o "$RUNNER_TEMP/memodock-web" ./cmd/memodock-web
+          go test -count=1 -run '^(TestWork.*|TestLocation.*|TestProjectGapLifecycle|TestProjectCLI|TestSingleOwnerAndReadablePID)$' ./backend ./internal/filelock
+          export MEMODOCK_DATA_DIR="$RUNNER_TEMP/workspace-db"
+          mkdir "$RUNNER_TEMP/atlas"
+          echo 'Atlas uses blue routes.' > "$RUNNER_TEMP/atlas/map.md"
+          HOME="$RUNNER_TEMP/absent-home" MEMODOCK_DATA_DIR= "$RUNNER_TEMP/memodock-web" --help | grep -q work-stdio
+          test ! -e "$RUNNER_TEMP/absent-home"
+          "$RUNNER_TEMP/memodock-web" --project "$RUNNER_TEMP/atlas" upload "$RUNNER_TEMP/atlas/map.md"
+          "$RUNNER_TEMP/memodock-web" --project "$RUNNER_TEMP/atlas" ask 'blue routes' | grep -q '"refs"'
 
   mac-arm64:
     needs: desktop
@@ -279,6 +298,7 @@ jobs:
           ./tests-bin/update.test.exe '-test.v' '-test.run' '^(TestFeed.*|TestUpgrade.*)$'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $cases = @(
+            'TestWorkspaceControls',
             'TestWorkspaceNavigation', 'TestContextEvidenceReturn', 'TestContextEditorEvidenceReturn', 'TestReaderNavigationLabels', 'TestDevicePage', 'TestOneClickDeviceSync', 'TestNativeAdminViews', 'TestRelayNavigationAndCancel', 'TestRelayProjectSwitchIgnoresEarlierResults',
             'TestDevicePanel', 'TestSidebarDisclosure', 'TestProjectContextPanel', 'TestEditedDraftPrivacy', 'TestBlankMessageActions', 'TestUpdateOfferRefresh',
             'TestReaderReloadErrors', 'TestRelayDraftRecovery', 'TestRelayDetachDuringSync',
@@ -318,6 +338,14 @@ jobs:
           $test = Resolve-Path ./tests-bin/backend.test.exe
           Set-Location packages/desktop/viva/backend
           $cases = @(
+            'TestLocationFailedCopyPreservesSource', 'TestLocationMoveAndRestore', 'TestLocationRefusesConflictingMove',
+            'TestProjectGapLifecycle', 'TestWindowsDataDriveMove', 'TestWorkCommands',
+            'TestWorkDocumentsAndAttachmentScope', 'TestWorkExtractionReview', 'TestWorkGraphAndSearchMap',
+            'TestWorkHTTPPermissions', 'TestWorkLocalCommit', 'TestWorkModelIntegrity',
+            'TestWorkModelProtocol', 'TestWorkPDFText', 'TestWorkRemoteKnowledge',
+            'TestWorkRepositoryLearning', 'TestWorkScopedReceipts', 'TestWorkSearchAndCitations',
+            'TestWorkTaskGates', 'TestWorkToolTraceAndDeliverables', 'TestWorkUnsharedDuplicates',
+            'TestWorkVectorRankAndCancellation',
             'TestStoreColdWALStartupAndExternalRead', 'TestWindowsCodexIndexRecovery', 'TestWindowsSnapshotWAL',
             'TestWindowsColdArchiveSnapshot', 'TestWindowsSnapshotDiskFull',
             'TestDeviceVaultSync', 'TestDeviceVaultRecovery', 'TestDeviceSchedule', 'TestDeviceRestore', 'TestDeviceUpgrade', 'TestDevicePortableBackup',

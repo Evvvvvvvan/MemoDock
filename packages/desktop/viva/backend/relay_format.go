@@ -24,6 +24,7 @@ func maskSecrets(text string) (string, int) {
 		`(?s)-----BEGIN [^\r\n-]*PRIVATE KEY-----.*?(?:-----END [^\r\n-]*PRIVATE KEY-----|$)`,
 		`(?i)(?:\b(?:bearer\s+|(?:[a-z0-9_-]*[_-])?(?:api[_-]?key|access[_-]?token|token|authorization|password|secret)["']?\s*[:=]\s*["']?(?:bearer\s+|basic\s+)?)|(?:密钥|令牌|密码|口令)\s*[:：=]\s*)[^\s"'，,;；}]+`,
 		`\b(?:sk-|ghp_|github_pat_|xox[baprs]-|AKIA)[\w-]{12,}`,
+		`\b(?:mdwo\.|mdp1\.[a-f0-9]{24}\.|mdw1\.[a-f0-9]{24}\.[a-f0-9]{24}\.)[a-f0-9]{64}\b`,
 	} {
 		text = memoryRE(pattern).ReplaceAllStringFunc(text, hide)
 	}

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
-import os from 'node:os';
+import { resolveDefaultDataDir } from '../packages/core/dist/db.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -104,7 +104,7 @@ function main() {
   }
 
   const entryPath = path.resolve(opts.entry || path.join(REPO_ROOT, 'packages', 'mcp', 'dist', 'index.js'));
-  const dataDir = path.resolve(opts.dataDir || process.env.MEMODOCK_DATA_DIR || path.join(os.homedir(), '.memodock'));
+  const dataDir = path.resolve(opts.dataDir || resolveDefaultDataDir());
 
   const cliTransport =
     opts.transport || (opts.target === 'deepseek_harness' ? 'http' : 'stdio');

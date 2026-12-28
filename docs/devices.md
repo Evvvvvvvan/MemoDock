@@ -2,7 +2,7 @@
 
 [User guide](guide.md) · [简体中文](devices.zh-CN.md)
 
-**Use a build with remote invites and cloud fallback on both computers.** Version 0.0.27 supports one-click setup on the same local network. Choose **Devices** at the bottom of the sidebar to open **Device group**. The sidebar shortcut is also available in 0.0.26. On 0.0.25, open **Project handoff → Devices**. An empty archive can receive data. Cross-device features are off by default. MemoDock operates no hub, relay or backup service.
+**Update both computers to 0.0.28 or later for remote invites and cloud fallback.** Version 0.0.27 supports one-click setup on the same local network. Choose **Devices** at the bottom of the sidebar to open **Device group**. The sidebar shortcut is also available in 0.0.26. On 0.0.25, open **Project handoff → Devices**. An empty archive can receive data. Cross-device features are off by default. MemoDock operates no hub, relay or backup service.
 
 ## Start syncing with an invite
 

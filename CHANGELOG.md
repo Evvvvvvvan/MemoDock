@@ -1,3 +1,71 @@
+## MemoDock 0.0.28
+
+**[Mac (Apple silicon) ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.28/MemoDock-0.0.28-macos-arm64.zip) · [Mac (Intel) ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.28/MemoDock-0.0.28-macos-x64.zip) · [Windows EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.28/MemoDock-0.0.28-windows-x64.exe)** · [Mac (Apple silicon) DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.28/MemoDock-0.0.28-macos-arm64.dmg) · [Mac (Intel) DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.28/MemoDock-0.0.28-macos-x64.dmg) · [Windows installer / 安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.28/MemoDock-0.0.28-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.28/MemoDock-0.0.28-windows-x64.zip) · [Chrome / Edge 1.2.9](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.28/MemoDock-0.0.28-browser-extension.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.28/SHA256SUMS.txt)
+
+### 中文 · Meko对标升级、设备互联二期与本地数据目录迁移
+
+#### ✨ 新增功能
+
+- **Meko对标升级** 在「项目接力」选中项目，点「项目工作台」。把记忆、对话和文档放在一起提问，点引用回到原文。团队共享使用自托管服务。
+- **设备互联二期** 两台电脑都升级后，在「设备互联」邀请页点「允许跨网直连」，仅本次运行有效。直连受网络和路由器限制，连不上时可用自己的网盘。同步会共享整个对话归档，请只邀请自己的设备。
+- **本地数据目录迁移** 在「数据与设置 → 数据与备份」点「更改目录…」，选择本机磁盘上的上级目录，例如从C盘迁到D盘。请先备份，避开网盘同步目录。重启后核对对话、附件和同步设置。原库会保留，确认无误后再自行清理以释放空间。
+
+#### 项目工作台
+
+- **记忆缺口** 把没搜到、匹配弱的问题按项目和提问工具归集。补入已核实的事实，再点「重新检索」验证。
+- **统一检索与引用** 一次搜索已确认记忆、对话与文档。按编号查看引用和原文，不开模型也能查证据。
+- **文档、附件与混合检索** 解析文字版PDF、TXT、Markdown、JSON、CSV、XML、HTML及所选归档附件。可在关键词检索上启用本机向量和重排。扫描件需先做OCR。
+- **提炼与人工审核** 按项目选择规则、本机模型或已配置的Claude Code。可定时处理或回看历史，核对用户原文后再批准候选。
+- **Agent逐轮追踪** 按调用者、会话和轮次查看检索引用、公开计划、决定与结果。可回看7天、30天或90天，Token用量为估算。
+- **文件交付** 按原始字节存取文件，同内容去重，下载时校验。私有与团队区域分开，单份交付物限5 MiB。
+- **仓库学习** 预览已提交代码的结构和Git历史，按需读取已合并PR、评审及讨论。入库前核对版本和出处。
+- **记忆关系图** 查看问题、记忆、对话与文档段落之间的相似关系，点节点回到原文。
+- **团队共享与联合检索** 为只读成员、编辑成员和项目Agent单独授权或撤权。仅共享选定资料，可按次查询自托管团队知识库。
+- **Web、CLI与Linux** 可在浏览器、命令行或Linux独立服务使用。Linux提供Web与CLI，远程访问要求TLS和明确的主机名。
+- **并行开发与审批** 每项任务使用独立Git工作树。分开确认方案、本地提交、评审、建PR和合并，结束时可把总结存入知识库。
+- **独立MCP与旧接口兼容** 独立工作台MCP按权限提供14个项目Agent工具、8个编辑工具或5个只读工具。原有6个项目工具和10个全库工具保持原权限。
+
+#### 🎨 体验优化
+
+- **用原邀请通过网盘加入** 保持邀请页打开，两端分别授权同一专用同步文件夹或HTTPS WebDAV目录，在另一台电脑点「通过网盘加入」。邀请须在有效期内。恢复后优先直连。两端各自每5分钟检查一次，资料可能要到下一轮才能收到。
+
+#### 🐛 问题修复
+
+- **减少多余上传** 设备恢复直连时立即更新在线状态并撤回本机的备用请求，避免中心继续按旧请求上传。
+- **保护访问凭据** 设备归档会拦截包含完整项目或工作台凭据的记录。工作台显示的项目内容会遮盖完整设备邀请。
+
+### English · Meko-inspired workspace, cross-network sync and local data migration
+
+#### ✨ New Features
+
+- **Project workspace inspired by Meko** Select a project in Project handoff and open Workspace. Ask questions across memories, chats and documents. Follow citations to the original text. Teams can share selected knowledge through a self-hosted service.
+- **Device sync, phase two** Update both computers. Choose Allow internet access on the Devices invite page for this session. Direct access depends on your network and router. Use your own cloud drive if needed. Only invite your own computers because sync shares your entire chat archive.
+- **Move your local data folder** Back up your archive. Under Settings & data → Data & backup, choose Change folder… and select a local parent folder, for example on drive D instead of C. Avoid cloud sync folders. Check chats, attachments and sync settings after restart. Remove the old copy yourself only after verifying the new one.
+
+#### Project workspace
+
+- **Track memory gaps** Group empty and weak results by project and tool. Add a verified fact and run the search again.
+- **Ask with sources** Search confirmed memories, conversations and documents together. Open numbered sources and read excerpts without a model.
+- **Index documents and attachments** Add text PDFs, TXT, Markdown, JSON, CSV, XML, HTML and selected archived attachments. Combine keywords with optional local embeddings and reranking. Scans need OCR first.
+- **Review extracted memories** Choose rules, a local model or your configured Claude Code. Review the original user messages before approving scheduled or historical proposals.
+- **Inspect tool calls by turn** Review sources, public plans, decisions and results by agent, session or turn over 7, 30 or 90 days. Token figures are estimates.
+- **Exchange artifacts** Store and retrieve original files with integrity checks and separate deduplication for personal and shared files. Each artifact is limited to 5 MiB.
+- **Learn from a repository** Preview committed code outlines and Git history. Optionally include merged pull requests, reviews and discussions. Verify sources before importing.
+- **Explore the memory map** See related questions, memories, conversations and document sections. Select a node to open its source.
+- **Share selected knowledge** Grant and revoke reader, editor or project-agent access. Include a self-hosted team knowledge base in an individual search.
+- **Use the web and command line** Open the browser workspace or use the project CLI. Linux supports the standalone web service and CLI. Remote access requires TLS and an explicit host.
+- **Run parallel development tasks** Use a separate Git worktree per task. Review the plan, commit, changes, pull request and merge separately. Save a summary to the knowledge base.
+- **Connect agents through MCP** The workspace offers 14 project-agent tools, 8 editor tools or 5 reader tools. The existing 6 project tools and 10 archive tools retain their permissions.
+
+#### 🎨 Improvements
+
+- **Join via cloud drive** Keep the invite open and authorize the same dedicated sync folder or HTTPS WebDAV directory on each computer. Use the unexpired invite and select Join via cloud drive. Direct access takes priority when available again. Each device checks every five minutes. New items may take another cycle to arrive.
+
+#### 🐛 Bug Fixes
+
+- **Stop unnecessary uploads** When direct sync resumes, the host sees the member online immediately and the member withdraws its previous fallback request.
+- **Protect credentials** Device backups reject records containing complete project or workspace credentials. The workspace masks full device invitations in project excerpts.
+
 ## MemoDock 0.0.27
 
 **[Mac (Apple silicon) ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-macos-arm64.zip) · [Mac (Intel) ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-macos-x64.zip) · [Windows EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-windows-x64.exe)** · [Mac (Apple silicon) DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-macos-arm64.dmg) · [Mac (Intel) DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-macos-x64.dmg) · [Windows installer / 安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-windows-x64.zip) · [Chrome / Edge 1.2.9](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/MemoDock-0.0.27-browser-extension.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.27/SHA256SUMS.txt)

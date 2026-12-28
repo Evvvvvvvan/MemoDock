@@ -318,6 +318,8 @@ jobs:
           $test = Resolve-Path ./tests-bin/backend.test.exe
           Set-Location packages/desktop/viva/backend
           $cases = @(
+            'TestStoreColdWALStartupAndExternalRead', 'TestWindowsCodexIndexRecovery', 'TestWindowsSnapshotWAL',
+            'TestWindowsColdArchiveSnapshot', 'TestWindowsSnapshotDiskFull',
             'TestDeviceVaultSync', 'TestDeviceVaultRecovery', 'TestDeviceSchedule', 'TestDeviceRestore', 'TestDeviceUpgrade', 'TestDevicePortableBackup',
             'TestDeviceArchive', 'TestDeviceGroupStorage', 'TestDeviceIndependentIndexes', 'TestDeviceFusion', 'TestDevicePartial', 'TestDeviceSyncControls', 'TestDeviceResumeUpload', 'TestDeviceBundle',
             'TestProjectContext', 'TestProjectPreferences', 'TestProjectExchange', 'TestProjectCLI', 'TestProjectPermission',

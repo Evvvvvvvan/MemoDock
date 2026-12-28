@@ -8,7 +8,7 @@
 | Try sample data | [Search five everyday chats](#try-five-everyday-chats) or [move an Antigravity conversation into Codex](#try-atlas). |
 | Continue an existing conversation | Choose [a full import or a draft](#continue-one-conversation) in the reader. |
 | Pick up a project spread across several chats | [Group messages by folder and save decisions with sources](#project-handoff). |
-| Use multiple computers | [Start syncing on the same local network or set up remote access and cloud backups](devices.md). |
+| Use multiple computers | [Invite devices, connect across networks and set up cloud fallback](devices.md). |
 | Move my archive to another computer | Check [what the two backup formats include](#backup-and-restore). |
 
 Use **Quick actions** at the top of the sidebar to find a chat or command. Below it are **All chats**, **Starred**, **Attachments** and **Project handoff**. **Import &amp; sync**, **Devices** and **Settings &amp; data** stay at the bottom as you scroll through sources.
@@ -404,7 +404,7 @@ Before an upgrade, open **Settings &amp; data → Data &amp; backup**. Choose **
 | Full conversation ZIP | Conversations and archived attachment files. Project links, progress and confirmed memory are excluded. | Open **Import &amp; sync → Files** and select the ZIP. |
 | Markdown | A readable copy of a conversation. | Open in a text editor. |
 
-**Both computers on the same local network?** Update both to 0.0.27. On the computer you keep online, choose **Devices → Device group → Start syncing**, then **Copy sync invite**. Send the invite privately to your other computer and keep the management page open. On the other computer, open **Devices → I have an invite**, paste it and choose **Join &amp; sync**. The invite works once within five minutes. Both computers will sync their entire archives in both directions.
+**Sync across computers.** Use a build with remote invites on both computers. On the computer you keep online, choose **Devices → Device group → Start syncing**, then **Copy sync invite**. Send the invite privately to your other computer and keep the management page open. On the other computer, open **Devices → I have an invite**, paste it and choose **Join &amp; sync**. The invite works once within five minutes. Both computers will sync their entire archives in both directions. Existing private networks are tried automatically. You can also allow internet access on the host or use the same private cloud folder on both devices if direct access fails.
 
 For [automatic sync and backup](devices.md), choose **Open Devices** under **Settings &amp; data → Data &amp; backup**. This opens **Devices → Sync &amp; backup**. With group sync enabled, choose **Copy code**, confirm and save the recovery code in a password manager. You can also check progress here or set up a synced folder or WebDAV separately.
 

@@ -5,8 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"net"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -25,6 +23,13 @@ type deviceGroup struct {
 	stop           func()
 	problem        error
 	storageProblem error
+	network        groupNetwork
+	cloudCancel    context.CancelFunc
+	cloudIssue     string
+	savedRoutes    []string
+	saveIssue      string
+	joinMu         sync.Mutex
+	cancelJoin     context.CancelFunc
 }
 
 var errGroup = errors.New("请先建立或加入设备组")
@@ -61,9 +66,17 @@ func (s *service) startGroup(c *devicelink.Config) error {
 		if c.StorageLimit > 0 {
 			g.storageProblem = hub.ConfigureVault(s.groupVault(c.ID), c.StorageLimit)
 		}
-		g.hub, g.stop = hub, stop
+		g.hub = hub
+		g.stop = func() {
+			g.network.reset()
+			g.stopCloudPairing()
+			stop()
+		}
 	}
 	g.cfg = c
+	g.savedRoutes = append([]string{c.Endpoint}, c.Extra...)
+	g.saveIssue = ""
+	s.refreshRoutes()
 	return nil
 }
 
@@ -81,7 +94,7 @@ func (s *service) loadGroup() {
 		return
 	}
 	g.cfg = &c
-	g.problem = s.startGroup(&c)
+	g.problem = s.restartGroup(&c)
 }
 
 func (s *service) deviceSchedule() {
@@ -99,11 +112,14 @@ func (s *service) deviceSchedule() {
 		g := &s.group
 		g.mu.Lock()
 		s.retryGroupListener()
+		s.refreshRoutes()
 		c := g.cfg
 		g.mu.Unlock()
 		if c != nil && c.Listen == "" {
 			// 离线后下一次心跳自动重连，界面刷新时显示实际连接结果。
-			c.List(s.ctx)
+			if _, err := c.List(s.ctx); err == nil {
+				s.saveMemberRoutes(c)
+			}
 		}
 		select {
 		case <-s.ctx.Done():
@@ -117,47 +133,8 @@ func (s *service) deviceSchedule() {
 func (s *service) retryGroupListener() {
 	g := &s.group
 	if g.problem != nil && g.cfg != nil && g.cfg.Listen != "" && g.hub == nil && g.stop == nil && s.ctx.Err() == nil {
-		g.problem = s.startGroup(g.cfg)
+		g.problem = s.restartGroup(g.cfg)
 	}
-}
-
-func localGroupAddress() string {
-	interfaces, err := net.Interfaces()
-	if err != nil {
-		return ""
-	}
-	var fallback string
-	for _, iface := range interfaces {
-		const active = net.FlagUp | net.FlagRunning | net.FlagBroadcast
-		if iface.Flags&active != active || iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 || len(iface.HardwareAddr) == 0 {
-			continue
-		}
-		name := strings.ToLower(iface.Name)
-		if slices.ContainsFunc([]string{"bridge", "virtual", "vethernet", "vmnet", "vbox", "vmware", "docker", "vpn", "tailscale", "zerotier"}, func(part string) bool {
-			return strings.Contains(name, part)
-		}) {
-			continue
-		}
-		addresses, err := iface.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, item := range addresses {
-			block, err := netip.ParsePrefix(item.String())
-			if err != nil || !block.Addr().Is4() || !block.Addr().IsPrivate() {
-				continue
-			}
-			// 优先选择常见有线和无线网卡，允许用户重命名的网卡作为备选。
-			if strings.HasPrefix(name, "en") || strings.HasPrefix(name, "eth") || strings.HasPrefix(name, "wi-fi") ||
-				strings.HasPrefix(name, "wlan") || strings.HasPrefix(name, "以太网") {
-				return block.Addr().String()
-			}
-			if fallback == "" {
-				fallback = block.Addr().String()
-			}
-		}
-	}
-	return fallback
 }
 
 func groupDeviceName() string {
@@ -196,19 +173,42 @@ func (s *service) setupGroup(ctx context.Context, req M, limit int64, address fu
 	}
 	var c *devicelink.Config
 	var key []byte
+	syncConfig := &vaultConfig{Kind: "group"}
 	var err error
 	switch {
 	case automatic && host:
 		ip := address()
+		public := req["internet"] == true
+		if public && ip == "" {
+			if ips := groupAddresses(true); len(ips) > 0 {
+				ip = ips[0]
+			}
+		}
 		if ip == "" {
 			return "", errors.New("未找到可用的局域网地址，请连接 Wi-Fi 或有线网络后重试")
 		}
-		c, err = devicelink.CreateAuto(name, ip)
+		if public {
+			c, err = devicelink.CreatePublicAuto(name, ip)
+			g.network.public = err == nil
+		} else {
+			c, err = devicelink.CreateAuto(name, ip)
+		}
 		limit = devicelink.DefaultVaultLimit
 		key = make([]byte, 32)
 		rand.Read(key)
 	case automatic:
-		c, key, err = devicelink.JoinSync(ctx, name, str(req["invite"]))
+		code := str(req["invite"])
+		c, key, err = devicelink.JoinSync(ctx, name, code)
+		if devicelink.IsUnreachable(err) && truth(req["cloudKind"]) {
+			if err = syncConfig.setStandby(s.Dir, req); err != nil {
+				return "", err
+			}
+			store, e := syncConfig.pairStore(s.Dir)
+			if e != nil {
+				return "", e
+			}
+			c, key, err = cloudJoin(ctx, store, name, code)
+		}
 	case host:
 		c, err = devicelink.Create(name, str(req["listen"]), str(req["endpoint"]))
 	default:
@@ -219,6 +219,7 @@ func (s *service) setupGroup(ctx context.Context, req M, limit int64, address fu
 	}
 	c.StorageLimit = limit
 	if err = s.startGroup(c); err != nil {
+		g.network.reset()
 		return "", err
 	}
 	var invite string
@@ -233,7 +234,8 @@ func (s *service) setupGroup(ctx context.Context, req M, limit int64, address fu
 		err = save(s.groupPath(), []byte(jsonText(c)))
 	}
 	if err == nil && automatic {
-		if err = s.saveVault(&vaultConfig{Kind: "group", Key: key}, save); err != nil {
+		syncConfig.Key = key
+		if err = s.saveVault(syncConfig, save); err != nil {
 			err = errors.Join(err, os.Remove(s.groupPath()))
 		}
 	}
@@ -259,9 +261,17 @@ func (s *service) groupSyncState(result M) {
 	result["otherSync"] = !enabled && (v.cfg != nil || v.problem != "")
 	result["syncLast"], result["syncProblem"] = "", ""
 	if enabled {
+		result["cloudKind"] = v.cfg.CloudKind
+		result["viaCloud"] = v.viaCloud
 		result["syncLast"] = v.success
-		if v.problem != "" {
+		if v.problem == errStandbyWaiting.Error() && result["unreachable"] == true {
+			result["problem"] = nil
+			result["syncProblem"] = v.problem
+		} else if v.problem != "" {
 			result["syncProblem"] = "上次同步未完成，请在自动同步与备份中检查"
+		} else if v.viaCloud && result["unreachable"] == true {
+			result["problem"] = nil
+			result["storageEnabled"] = true
 		} else if result["storageEnabled"] == false {
 			result["syncProblem"] = "中心未开启备份托管，请在中心的管理设备页开启"
 		} else if result["problem"] != nil {
@@ -278,10 +288,63 @@ func (s *service) syncInvitation() (string, error) {
 		return "", errors.New("请先开启设备组双向同步")
 	}
 	// 单条归档缺附件等错误仍在同步状态中提示，不阻断已启用托管的中心邀请其他设备。
-	return s.group.cfg.SyncInvitation(s.group.hub, v.cfg.Key)
+	g := &s.group
+	invite, err := g.cfg.SyncInvitation(g.hub, v.cfg.Key)
+	if err == nil {
+		g.stopCloudPairing()
+		if v.cfg.CloudKind != "" {
+			s.waitCloudInvite(invite, *v.cfg)
+		}
+	}
+	return invite, err
 }
 
 func (s *service) groupAction(ctx context.Context, req M) (M, error) {
+	switch req["type"] {
+	case "host":
+		if req["automatic"] == true && req["internet"] == true {
+			result, err := s.manageGroup(ctx, req, localGroupAddress)
+			if err != nil {
+				return nil, err
+			}
+			if result["publicRoute"] == true {
+				return result, nil
+			}
+			return s.changeInternet(ctx, true)
+		}
+	case "internet":
+		return s.changeInternet(ctx, req["enabled"] == true)
+	case "standby":
+		if err := s.setStandby(req); err != nil {
+			return nil, err
+		}
+		return s.groupAction(ctx, M{"type": "group"})
+	case "cancelJoin":
+		g := &s.group
+		g.joinMu.Lock()
+		defer g.joinMu.Unlock()
+		if g.cancelJoin != nil {
+			g.cancelJoin()
+		}
+		return M{}, nil
+	case "join":
+		g := &s.group
+		g.joinMu.Lock()
+		if g.cancelJoin != nil {
+			g.joinMu.Unlock()
+			return nil, errors.New("正在连接设备，请稍候")
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		g.cancelJoin = cancel
+		g.joinMu.Unlock()
+		defer func() {
+			cancel()
+			g.joinMu.Lock()
+			g.cancelJoin = nil
+			g.joinMu.Unlock()
+		}()
+	}
 	return s.manageGroup(ctx, req, localGroupAddress)
 }
 
@@ -302,6 +365,15 @@ func (s *service) manageGroup(ctx context.Context, req M, address func() string)
 	case "host", "join":
 		invite, err := s.setupGroup(ctx, req, limit, address)
 		if err != nil {
+			if action == "join" && req["automatic"] == true && devicelink.IsUnreachable(err) {
+				if req["autoName"] == true {
+					return M{"needsCloud": true}, nil
+				}
+				return nil, errDirectUnavailable
+			}
+			if errors.Is(err, context.Canceled) {
+				return nil, errors.New("已取消配对")
+			}
 			return nil, err
 		}
 		if invite != "" {
@@ -340,6 +412,11 @@ func (s *service) manageGroup(ctx context.Context, req M, address func() string)
 				return nil, err
 			}
 			g.storageProblem = nil
+			if limit == 0 {
+				g.stopInternet()
+				g.stopCloudPairing()
+			}
+			s.refreshCloudRoster()
 		case "invite":
 			if req["automatic"] == true {
 				invite, err := s.syncInvitation()
@@ -348,14 +425,19 @@ func (s *service) manageGroup(ctx context.Context, req M, address func() string)
 				}
 				result["invite"] = invite
 			} else {
+				g.stopCloudPairing()
 				result["invite"] = g.cfg.Invitation(g.hub)
 			}
 		case "uninvite":
 			result["revoked"] = g.hub.RevokeInvite(str(req["invite"]))
+			if result["revoked"] == true {
+				g.stopCloudPairing()
+			}
 		case "revoke":
 			if err := g.hub.Revoke(str(req["id"])); err != nil {
 				return nil, err
 			}
+			s.refreshCloudRoster()
 		}
 	case "discard":
 		if g.cfg == nil {
@@ -375,8 +457,17 @@ func (s *service) manageGroup(ctx context.Context, req M, address func() string)
 		return result, g.problem
 	}
 	result["role"] = "member"
+	result["cloudIssue"] = g.saveIssue
+	if g.cloudIssue != "" {
+		result["cloudIssue"] = g.cloudIssue
+	}
 	if c.Listen != "" {
 		result["role"] = "host"
+		result["auto"] = canSelectRoutes(c)
+		result["internet"] = g.network.public
+		routes := c.Routes()
+		result["routes"] = len(routes)
+		result["publicRoute"] = slices.ContainsFunc(routes, publicGroupEndpoint)
 		if g.hub != nil {
 			result["storageBytes"], result["storageLimit"] = g.hub.VaultUsage()
 			if until := g.hub.InvitationExpiry(); !until.IsZero() {
@@ -392,10 +483,13 @@ func (s *service) manageGroup(ctx context.Context, req M, address func() string)
 		result["problem"] = g.problem.Error()
 	} else if roster, err := c.List(ctx); err != nil {
 		result["problem"] = err.Error()
+		result["unreachable"] = devicelink.IsUnreachable(err)
 	} else {
 		result["peers"], result["inbox"] = roster.Peers, roster.Inbox
 		result["storageEnabled"] = roster.StorageEnabled
 	}
+	result["endpoint"] = c.ActiveEndpoint()
+	result["connection"] = groupConnection(c.ActiveEndpoint())
 	s.groupSyncState(result)
 	return result, nil
 }

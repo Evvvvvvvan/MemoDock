@@ -1,8 +1,11 @@
 package main
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -40,13 +43,16 @@ func startDeviceScreen(t *testing.T, send bool) deviceScreen {
 
 // 每个窗口独立启动原生服务和临时归档；邀请仅在回环上生效，剪贴板由离屏驱动隔离。
 func newDeviceScreen(t *testing.T, titles ...string) deviceScreen {
+	return newDeviceScreenAt(t, t.TempDir(), titles...)
+}
+
+func newDeviceScreenAt(t *testing.T, dir string, titles ...string) deviceScreen {
 	check := func(err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	dir := t.TempDir()
 	s, err := backend.OpenStore(dir)
 	check(err)
 	_, err = s.SaveConfig(backend.M{"autoSyncAgents": false, "requirePairingToken": true})
@@ -262,7 +268,8 @@ func TestOneClickDeviceSync(t *testing.T) {
 	for _, english := range []bool{false, true} {
 		useEnglish.Store(english)
 		host := newDeviceScreen(t, "Atlas")
-		guest := newDeviceScreen(t)
+		guestDir := t.TempDir()
+		guest := newDeviceScreenAt(t, guestDir)
 		for _, s := range []deviceScreen{host, guest} {
 			s.openView("device", "")
 			s.wait()
@@ -322,8 +329,32 @@ func TestOneClickDeviceSync(t *testing.T) {
 			t.Fatal("配对尚未完成时不能退出加入页")
 		}
 		guest.device.busy = ""
+		// 用未监听的回环端口触发真实连接失败，备用网盘应在用户选择并授权后才启用。
+		fields := strings.Split(invite, "/")
+		fields[1] = base64.RawURLEncoding.EncodeToString([]byte(deviceLoopback(t)))
+		guest.driver.SetClipboard(strings.Join(fields, "/"))
+		guest.click(tr("粘贴"))
+		guest.run("加入并同步")
+		gd := guest.device
+		if !gd.group.showCloud || gd.group.Role != "" || gd.group.SyncEnabled || gd.group.CloudKind != "" || gd.errorText == "" {
+			t.Fatal("直连失败后未提示网盘授权，或未经授权已加入设备组")
+		}
+		for _, file := range []string{"device-group.json", "device-sync.json"} {
+			if _, err := os.Stat(filepath.Join(guestDir, file)); !os.IsNotExist(err) {
+				t.Fatal("用户授权前不应写入配对或同步配置", file, err)
+			}
+		}
+		guest.run("WebDAV")
+		v := &gd.group.standby
+		if v.kind != "webdav" {
+			t.Fatal("未切换到备用网盘授权表单")
+		}
+		v.path, v.user, v.password = "https://example.invalid/dav", "atlas", "sample"
 		guest.driver.SetClipboard(invite)
 		guest.click(tr("粘贴"))
+		if gd.code != invite || gd.group.showCloud || gd.errorText != "" || v.path != "" || v.user != "" || v.password != "" {
+			t.Fatal("更换邀请后仍沿用旧网盘授权表单或连接错误")
+		}
 		guest.run("加入并同步")
 		if guest.device.code != "" || guest.device.group.Role != "member" || guest.device.group.Name == "" || !guest.device.group.SyncEnabled {
 			t.Fatal("加入后未自动启用同步或仍显示邀请")
@@ -351,6 +382,57 @@ func TestOneClickDeviceSync(t *testing.T) {
 		if g.Invite != "" {
 			t.Fatal("未撤销后续同步邀请")
 		}
+		checkDeviceInternetStop(t, waitForLibrary)
+	}
+}
+
+func checkDeviceInternetStop(t *testing.T, waitForLibrary func(deviceScreen)) {
+	t.Helper()
+	// 载入仅监听回环的自动中心，切换公网授权不会触发真实网卡绑定或网关映射。
+	dir := t.TempDir()
+	addr := deviceLoopback(t)
+	cfg, err := devicelink.Create("Atlas", addr, addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Auto, cfg.StorageLimit = true, devicelink.DefaultVaultLimit
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "device-group.json"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := newDeviceScreenAt(t, dir)
+	s.openView("device", "")
+	s.wait()
+	s.run("自动同步与备份")
+	s.run("设备组中心")
+	s.run("生成恢复码")
+	s.click(tr("我已妥善保存这份恢复码"))
+	s.run("保存并开始同步")
+	s.run("我的设备组")
+	waitForLibrary(s)
+	s.groupRequest("internet", "on")
+	s.wait()
+	s.click(tr("复制同步邀请"))
+	g := &s.device.group
+	if !g.Internet || g.Invite == "" || g.Invite != s.driver.Clipboard() {
+		t.Fatal("开启跨网后未获得同步邀请")
+	}
+	s.run("停止公网访问")
+	s.run("刷新")
+	if g.Internet || g.Invite != "" || g.Expires != "" || s.driver.Clipboard() != "" || !g.SyncEnabled {
+		t.Fatal("停止公网访问后仍有公开授权或邀请，或误停组内同步")
+	}
+	s.groupRequest("internet", "on")
+	s.wait()
+	s.run("管理同步")
+	s.vaultRequest("vaultStop")
+	s.wait()
+	s.run("我的设备组")
+	if g.Internet || g.SyncEnabled || g.Expires != "" || g.Role != "host" {
+		t.Fatal("停止组内同步后应保留本机设备组，并关闭公网访问和同步邀请")
 	}
 }
 

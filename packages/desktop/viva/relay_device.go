@@ -59,6 +59,7 @@ func (m *model) clearDeviceSecrets(d *devicePanel) {
 		d.group.poll = nil
 	}
 	d.code, d.Invite, d.group.Invite = "", "", ""
+	d.group.showCloud, d.group.standby = false, deviceVault{}
 	d.vault.key, d.vault.password, d.vault.saved = "", "", false
 	m.clearSecret(&d.clear)
 }
@@ -90,6 +91,9 @@ func (m *model) closeDevice() {
 	r.device = nil
 	if r.panel == "device" {
 		r.panel, r.errorText = "", ""
+	}
+	if d.busy == "join" {
+		m.cancelGroupJoin()
 	}
 	m.revokeGroupInvite(d.group.Invite)
 	m.clearDeviceSecrets(d)

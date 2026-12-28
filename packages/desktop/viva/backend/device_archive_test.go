@@ -399,7 +399,7 @@ func TestDeviceArchive(t *testing.T) {
 			}
 		}
 		invite := "MD2/ZW5kcG9pbnQ/" + strings.Repeat("H", 43) + "/" + strings.Repeat("F", 26)
-		for _, code := range []string{invite, "MD3" + invite[3:]} {
+		for _, code := range []string{invite, "MD3" + invite[3:], "MD4" + invite[3:]} {
 			projectDialog(t, db, folder, "private", M{"role": "user", "attachments": []M{{"filename": "memo.txt", "dataUrl": "data:text/plain," + code}}})
 			if err := db.archiveRecords(t.Context(), func(string, []byte) error { return nil }); !errors.Is(err, errArchiveSecret) {
 				t.Fatal("未拦截附件中的邀请", err)

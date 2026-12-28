@@ -17,6 +17,9 @@ type groupInfo struct {
 	Revoked                                                    bool
 	SyncEnabled, SyncRunning, OtherSync                        bool
 	SyncLast, SyncProblem                                      string
+	Auto, Internet, PublicRoute, ViaCloud, NeedsCloud          bool
+	CloudKind, CloudIssue, Connection                          string
+	Routes                                                     int
 	devicelink.Roster
 }
 
@@ -27,6 +30,8 @@ type deviceGroup struct {
 	hostStorage, advanced                        bool
 	poll                                         func()
 	capacity                                     int64
+	standby                                      deviceVault
+	showCloud, allowInternet                     bool
 }
 
 func (m *model) revokeGroupInvite(invite string) {
@@ -62,8 +67,14 @@ func (m *model) groupRequest(action, id string) {
 		args["automatic"] = true
 	}
 	switch action {
+	case "internet":
+		args["enabled"] = id == "on"
+	case "standby":
+		args["cloudKind"] = ""
+		args["invite"] = g.Invite
 	case "host":
 		if args["automatic"] == true {
+			args["internet"] = g.allowInternet
 			break
 		}
 		args["name"], args["listen"], args["endpoint"] = strings.TrimSpace(g.name), strings.TrimSpace(g.listen), strings.TrimSpace(g.endpoint)
@@ -81,12 +92,23 @@ func (m *model) groupRequest(action, id string) {
 	case "discard", "revoke":
 		args["id"] = id
 	}
+	if id == "cloud" && (action == "standby" || action == "join") {
+		args["cloudKind"], args["path"] = g.standby.kind, g.standby.path
+		args["user"], args["password"] = g.standby.user, g.standby.password
+		args["automatic"] = true
+	}
 	var info groupInfo
 	m.deviceSettings(args, &info, func() {
+		if info.NeedsCloud {
+			g.showCloud = true
+			m.setDeviceError(tr("暂时无法直连。可在两台电脑上选择同一网盘目录，用这份邀请继续。"))
+			return
+		}
 		if g.ID != info.ID {
 			g.tab, g.setup, g.advanced = "管理设备", "", false
 			d.resetSelection()
 			g.hostStorage, g.capacity = false, devicelink.DefaultVaultLimit
+			g.allowInternet = false
 		}
 		if info.StorageLimit > 0 && (action != "group" || g.ID != info.ID || g.capacity == 0 || g.capacity == g.StorageLimit) {
 			g.capacity = info.StorageLimit
@@ -100,6 +122,13 @@ func (m *model) groupRequest(action, id string) {
 			m.clearDeviceSecrets(d)
 		}
 		g.groupInfo = info
+		if action == "standby" || action == "join" {
+			g.showCloud = false
+			g.standby = deviceVault{}
+		}
+		if action == "internet" && info.Invite != "" {
+			m.notice(tr("邀请已更新，请将新邀请发给另一台电脑。"))
+		}
 		if action == "uninvite" {
 			if info.Revoked {
 				m.notice(tr("设备组邀请已撤销"))
@@ -223,6 +252,8 @@ func (m *model) deviceGroupView(d *devicePanel) {
 	default:
 		if g.SyncEnabled {
 			m.groupSyncStatus(d)
+			m.connectionOptions(d)
+			m.groupListHeader(g)
 			m.groupPeers(d, false)
 			if !g.advanced || g.Role != "host" {
 				return
@@ -287,7 +318,7 @@ func (m *model) groupPeers(d *devicePanel, sending bool) {
 			}
 			adminStatus(status, p.Online)
 			if !sending && g.Role == "host" && ui.Button(tr("移除设备")).Small().Ghost().Disabled(d.busy != "").Clicked() {
-				m.confirmGroup("revoke", p.ID, tr("移除设备"), label+"\n"+tr("该设备需要重新配对才能访问设备组。已接收的内容无法收回。"))
+				m.confirmGroup("revoke", p.ID, tr("移除设备"), label+"\n"+tr("该设备需要重新配对才能访问设备组。已接收的内容无法收回。")+safetyCloudNote(g))
 			}
 		})
 	}
@@ -337,6 +368,11 @@ func (m *model) groupSyncStatus(d *devicePanel) {
 	}
 	ui.Row().FillWidth().Pad(14).Gap(12).Items(ui.Center).Background(ui.PageTheme().Muted).Radius(9).Children(func() {
 		title := tr("已开启双向同步")
+		if g.ViaCloud {
+			title = tr("正在使用网盘同步")
+		} else if g.Role == "member" && g.Connection != "" {
+			title = tr(g.Connection)
+		}
 		if g.Problem != "" || g.SyncProblem != "" || !g.StorageEnabled {
 			title = tr("同步需要处理")
 		}
@@ -357,6 +393,9 @@ func (m *model) groupSyncStatus(d *devicePanel) {
 			})
 		}
 	}
+}
+
+func (m *model) groupListHeader(g *deviceGroup) {
 	divider()
 	relayLine(28, func() {
 		ui.Text(tr("组内设备")).Bold().FontSize(14).Grow(1)
@@ -375,7 +414,7 @@ func (m *model) groupSyncStatus(d *devicePanel) {
 func (m *model) groupInviteLine(d *devicePanel) {
 	g := &d.group
 	label := tr("复制邀请")
-	if strings.HasPrefix(g.Invite, "MD3/") {
+	if strings.HasPrefix(g.Invite, "MD3/") || strings.HasPrefix(g.Invite, "MD4/") {
 		label = tr("复制同步邀请")
 		ui.Text(tr("下一步，在另一台电脑加入")).Bold().FontSize(15)
 		relayHint(tr("私下发送这份邀请，在另一台电脑打开「设备互联 → 我有邀请」，粘贴后点「加入并同步」。"))
@@ -394,7 +433,7 @@ func (m *model) quickGroupSetup(d *devicePanel) {
 	g := &d.group
 	busy := d.busy != ""
 	ui.Text(tr("在多台电脑上同步")).Bold().FontSize(19)
-	relayHint(tr("将电脑连到同一个网络。先在常用电脑上开启，再邀请其他电脑。"))
+	relayHint(tr("先在常用电脑开启，再用邀请加入。优先直连，连不上时可用自己的网盘。"))
 	ui.Column().FillWidth().Pad(18).Gap(10).Background(ui.PageTheme().Muted).Radius(10).Children(func() {
 		adminLine(func() {
 			adminCaption(tr("这是第一台电脑"), tr("本机保存加密备份，默认最多8 GiB。同步时请保持记忆坞运行。"))
@@ -406,6 +445,7 @@ func (m *model) quickGroupSetup(d *devicePanel) {
 				m.groupRequest("host", "automatic")
 			}
 		})
+		ui.Checkbox(&g.allowInternet, tr("跨网时允许临时公网访问（自动尝试端口映射）")).Disabled(busy || g.OtherSync)
 		relayHint(tr("加入的电脑会双向同步全部对话、思考、附件、记忆和项目路径。删除不会同步。"))
 	})
 	ui.Row().FillWidth().Pad(18).Gap(12).Items(ui.Center).Border(1, ui.PageTheme().Border).Radius(10).Children(func() {
@@ -420,7 +460,7 @@ func (m *model) quickGroupSetup(d *devicePanel) {
 	}
 	divider()
 	adminLine(func() {
-		adminCaption(tr("其他连接方式"), tr("跨网络或只收发指定对话，可手动建组。也可以用自己的网盘同步。"))
+		adminCaption(tr("其他连接方式"), tr("手动建组、只收发指定对话，或单独使用网盘。"))
 		if ui.Button(tr("高级设置")).Small().Outline().Disabled(busy).Clicked() {
 			g.setup = "建立中心"
 			m.setDeviceError("")
@@ -435,7 +475,12 @@ func (m *model) joinByInvite(d *devicePanel) {
 	busy := d.busy != ""
 	adminGroup(tr("在这台电脑上加入"), func() {
 		relayHint(tr("在第一台电脑上点「复制同步邀请」，通过私密渠道发给自己，再粘贴到这里。"))
+		previous := d.code
 		m.inviteField(d, tr("设备组邀请"))
+		if d.code != previous {
+			d.group.showCloud, d.group.standby = false, deviceVault{}
+			m.setDeviceError("")
+		}
 		code := strings.TrimSpace(d.code)
 		switch {
 		case strings.HasPrefix(code, "MD2/"):
@@ -458,14 +503,25 @@ func (m *model) joinByInvite(d *devicePanel) {
 			} else {
 				if endpoint != "" {
 					ui.Wrap(fmt.Sprintf(tr("将连接到 %s"), endpoint)).FillWidth().Bold().FontSize(14)
+					if strings.Contains(endpoint, ", ") {
+						relayHint(tr("将自动尝试邀请中的多个地址，核对中心身份后才发送配对请求。"))
+					}
 					if !private {
 						relayHint(tr("邀请使用域名或公网地址。请先与自己的中心电脑核对地址。"))
 					}
 				}
 				relayHint(tr("仅接受自己电脑的邀请。加入后，组内同步设备可读取本机全部对话、思考、附件、记忆和项目路径。"))
 			}
-			if ui.Button(tr("加入并同步")).Primary().Disabled(busy || d.group.OtherSync || endpoint == "").Clicked() {
+			if d.busy == "join" {
+				relayHint(tr("正在连接，使用网盘时请保留两端的邀请页。"))
+				if ui.Button(tr("取消配对")).Small().Outline().Clicked() {
+					m.cancelGroupJoin()
+				}
+			} else if !d.group.showCloud && ui.Button(tr("加入并同步")).Primary().Disabled(busy || d.group.OtherSync || endpoint == "").Clicked() {
 				m.groupRequest("join", "automatic")
+			}
+			if !d.group.OtherSync && endpoint != "" && d.group.showCloud && d.busy != "join" {
+				m.standbyOptions(d, true)
 			}
 		}
 	})
@@ -480,6 +536,7 @@ func (m *model) deviceGroupSetup(d *devicePanel) {
 	}
 	if ui.Button(tr("返回快速连接")).Small().Ghost().Disabled(busy).Clicked() {
 		g.setup, d.code = "", ""
+		g.showCloud, g.standby = false, deviceVault{}
 		m.setDeviceError("")
 		return
 	}

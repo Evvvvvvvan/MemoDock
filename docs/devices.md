@@ -2,20 +2,29 @@
 
 [User guide](guide.md) · [简体中文](devices.zh-CN.md)
 
-**One-click sync requires 0.0.27 on both computers.** Choose **Devices** at the bottom of the sidebar to open **Device group**. The sidebar shortcut is also available in 0.0.26. On 0.0.25, open **Project handoff → Devices**. An empty archive can receive data. Cross-device features are off by default. MemoDock operates no hub, relay or backup service.
+**Use a build with remote invites and cloud fallback on both computers.** Version 0.0.27 supports one-click setup on the same local network. Choose **Devices** at the bottom of the sidebar to open **Device group**. The sidebar shortcut is also available in 0.0.26. On 0.0.25, open **Project handoff → Devices**. An empty archive can receive data. Cross-device features are off by default. MemoDock operates no hub, relay or backup service.
 
-## Start syncing on the same local network
+## Start syncing with an invite
 
 Both computers sync their **entire archives** in both directions, including chats, reasoning, attachments, memories and project paths. Deletions stay local. To send just a few chats, [share selected chats](#share-selected-chats).
 
-1. **On the computer you keep online**, choose **Devices → Device group → Start syncing**. MemoDock generates a device name and selects a private IPv4 address and an available port. This computer becomes the hub and hosts encrypted backups with an initial limit of 8 GiB. Two-way sync starts immediately and MemoDock creates an invite.
+1. **On the computer you keep online**, choose **Devices → Device group → Start syncing**. MemoDock generates a device name and selects available private addresses and a free port. This computer becomes the hub and hosts encrypted backups with an initial limit of 8 GiB. Two-way sync starts immediately and MemoDock creates an invite.
 2. **Send the invite privately to your other computer.** Choose **Copy sync invite** and keep the management page open. The invite works for one device within five minutes. Leaving the page or creating a new invite revokes the unused one.
 3. **On the other computer**, open **Devices → I have an invite** and paste it. If you trust the hub, choose **Join &amp; sync**. The app handles the recovery code for you. If the invite expires or you want to add another computer, choose **Add sync device** on the hub and repeat steps 2 and 3 with the new invite.
 4. **Check the result and save your recovery code.** Open **Devices → Sync &amp; backup** to check progress and the last successful sync. Once the current run ends, choose **Copy code**, confirm and save the recovery code in a password manager. Open a familiar chat and check its attachments on the other computer.
 
-**Keep sync invites private.** A sync invite (`MD3`) contains no recovery code. The first device to redeem it receives the key over an encrypted connection and can read the entire synced archive. A regular invite (`MD2`) grants group membership only. Updating the app leaves existing members’ permissions unchanged. A local transfer invite (`MD1`) covers a single transfer.
+**Keep sync invites private.** A sync invite (`MD3` for one address or `MD4` for multiple addresses) contains no recovery code. The first device to redeem it receives the key over an encrypted connection and can read the entire synced archive. A regular invite (`MD2`) grants group membership only. Updating the app leaves existing members’ permissions unchanged. A local transfer invite (`MD1`) covers a single transfer.
 
-Keep the hub online with MemoDock running. Each computer syncs immediately after setup, at startup and every five minutes. If you cannot connect, check that the computers can reach each other on the local network and that the firewall allows connections to the hub from that trusted network. MemoDock does not change firewall settings or set up port forwarding. For different networks, use a synced folder, WebDAV or a manually configured hub.
+Keep MemoDock running on the hub. Sync starts on setup, at startup and every five minutes. Review the addresses and verify who sent the invite before joining.
+
+### On different networks
+
+1. If both computers already share a private network, use the steps above. Your network provider may use its own relay. While connected, members learn new addresses from the authenticated hub.
+2. To allow incoming internet connections, select **Allow internet access this session** before starting sync, or **Allow internet access** on the invite page of an automatic hub and copy the new invite. This enables eligible public addresses and asks a compatible PCP gateway for a renewable five-minute TCP mapping. MemoDock leaves firewalls unchanged. **Stop internet access** or quit to stop renewals and request release. An address alone does not guarantee reachability.
+3. **If direct access fails**, keep both invite pages open. Select **Use my cloud drive** on the hub. Choose a dedicated private sync folder or an HTTPS WebDAV directory and select **Enable fallback**. On the other computer, select the same location and choose **Join via cloud drive**. Use the same unexpired invite. Authorize each computer separately. WebDAV needs listing, read, write and temporary file deletion permissions. Use an app password.
+4. Already paired devices can enable fallback under **Advanced** on the hub and **Manage** on the member. While direct connections work, the hub only publishes encrypted routing and membership information. If unreachable, authorized devices can sync encrypted backups via the cloud drive. They prefer direct access again when available. Allow time for the first transfer. Manual transfers and inboxes still require a live connection. Expiry, revocation or failed identity checks do not authorize cloud access.
+
+The provider can see file sizes and timestamps. When removing a device, also revoke its access to the cloud folder. An old recovery code can still decrypt earlier backups. If all host addresses change without a shared channel, a new invite may be needed. Existing standalone cloud settings are preserved.
 
 **Already syncing elsewhere?** Check the current destination under **Devices → Sync &amp; backup**. One-click setup leaves existing settings in place. To switch destinations, save the original recovery code and stop sync on this computer first.
 
@@ -25,7 +34,7 @@ Keep the hub online with MemoDock running. Each computer syncs immediately after
 | --- | --- |
 | Sync home and work computers through cloud storage | Choose **Sync &amp; backup**, the same destination and recovery code, and two-way sync on each computer. |
 | Back up to your own storage | Use backup only on the source and pull only on the destination. |
-| Connect computers on different networks | Set up a hub under **Device group → Advanced** using a VPN or public address. Invite each member, then enable full sync separately. |
+| Connect computers on different networks | Use the same invite and enable your own cloud fallback if needed. Manual setup remains available under **Advanced**. |
 | Share a few chats or project memories | Choose **Local network → Send** or **Device group → Send to devices**. Preview and merge on the receiving computer. |
 
 ## Continuous sync

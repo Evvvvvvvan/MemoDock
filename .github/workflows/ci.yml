@@ -349,7 +349,7 @@ jobs:
             'TestStoreColdWALStartupAndExternalRead', 'TestWindowsCodexIndexRecovery', 'TestWindowsSnapshotWAL',
             'TestWindowsColdArchiveSnapshot', 'TestWindowsSnapshotDiskFull',
             'TestDeviceVaultSync', 'TestDeviceVaultRecovery', 'TestDeviceSchedule', 'TestDeviceRestore', 'TestDeviceUpgrade', 'TestDevicePortableBackup',
-            'TestDeviceArchive', 'TestDeviceGroupStorage', 'TestDeviceIndependentIndexes', 'TestDeviceFusion', 'TestDevicePartial', 'TestDeviceSyncControls', 'TestDeviceResumeUpload', 'TestDeviceBundle',
+            'TestDeviceArchive', 'TestDeviceGroupStorage', 'TestDeviceRoutePersistence', 'TestDeviceStandby', 'TestDeviceStandbyRefresh', 'TestStandbyConcurrentRequests', 'TestDeviceCloudPair', 'TestDeviceIndependentIndexes', 'TestDeviceFusion', 'TestDevicePartial', 'TestDeviceSyncControls', 'TestDeviceResumeUpload', 'TestDeviceBundle',
             'TestProjectContext', 'TestProjectPreferences', 'TestProjectExchange', 'TestProjectCLI', 'TestProjectPermission',
             'TestProjectProgress', 'TestProjectExtraction',
             'TestNativeMCPClients', 'TestNativeStdio', 'TestNativeSecurityAndPairing',

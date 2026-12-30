@@ -14,6 +14,9 @@ const targetFileName = "memodock.target"
 func desktopTarget(launcher string) (string, error) {
 	adjacent := filepath.Join(filepath.Dir(filepath.Dir(launcher)), "MemoDock.exe")
 	if info, err := os.Lstat(adjacent); err == nil && info.Mode().IsRegular() {
+		if self, err := os.Lstat(launcher); err == nil && os.SameFile(self, info) {
+			return "", errors.New("self target")
+		}
 		return adjacent, nil
 	}
 	targetFile := filepath.Join(filepath.Dir(launcher), targetFileName)
@@ -25,8 +28,9 @@ func desktopTarget(launcher string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	target := strings.TrimSpace(strings.TrimPrefix(string(raw), "\ufeff"))
-	if !filepath.IsAbs(target) || filepath.Clean(target) != target || !strings.EqualFold(filepath.Ext(target), ".exe") {
+	line, _, _ := strings.Cut(string(raw), "\n")
+	target := strings.TrimSpace(strings.TrimPrefix(line, "\ufeff"))
+	if !filepath.IsAbs(target) || len(filepath.VolumeName(target)) != 2 || strings.Contains(target[2:], ":") || filepath.Clean(target) != target || !strings.EqualFold(filepath.Ext(target), ".exe") {
 		return "", errors.New("invalid target")
 	}
 	if strings.EqualFold(filepath.Clean(launcher), target) {

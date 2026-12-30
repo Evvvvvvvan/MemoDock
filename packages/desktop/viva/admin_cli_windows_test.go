@@ -64,6 +64,17 @@ func TestWindowsCLIPathLookupAndStandaloneOwnership(t *testing.T) {
 		t.Fatalf("expected empty match, got %q", got)
 	}
 
+	info, err := os.Stat(cmdB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if windowsCLIPathState(info, cmdB, true, dirA+";"+dirB, ".CMD;.EXE") != cliPathConflict ||
+		windowsCLIPathState(info, cmdA, true, dirB, ".EXE") != cliPathRestart ||
+		windowsCLIPathState(info, cmdB, true, dirB, ".EXE") != cliPathReady ||
+		windowsCLIPathState(info, cmdB, true, root, ".EXE") != cliPathMissing {
+		t.Fatal("应按新终端的命令顺序区分冲突、重启和缺失")
+	}
+
 	// Standalone ownership: pre-existing unrelated memodock.exe must not be overwritten or deleted.
 	standaloneA := filepath.Join(root, "Downloads", "MemoDock-0.0.30-windows-x64.exe")
 	standaloneB := filepath.Join(root, "Downloads", "MemoDock-0.0.31-windows-x64.exe")
@@ -91,7 +102,20 @@ func TestWindowsCLIPathLookupAndStandaloneOwnership(t *testing.T) {
 	}
 
 	// With a matching target file, helper is ready and cleanup removes only our files.
-	if err := writeFileAtomic(cliTargetPath(helper), []byte(standaloneA), 0600); err != nil {
+	launcher := []byte("managed launcher")
+	if err := writeFileAtomic(cliTargetPath(helper), cliTargetRecord(standaloneA, launcher), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if cliHelperReady(standaloneA, helper) {
+		t.Fatal("仅残留目标记录不能认领其他命令")
+	}
+	if err := cleanupStandaloneLauncher(standaloneA); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(helper); err != nil || string(b) != "unrelated" {
+		t.Fatal("关闭CLI应保留已被替换的命令", err)
+	}
+	if err := os.WriteFile(helper, launcher, 0755); err != nil {
 		t.Fatal(err)
 	}
 	if !cliHelperReady(standaloneA, helper) || cliHelperReady(standaloneB, helper) {

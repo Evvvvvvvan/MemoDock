@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"memodock/desktop/backend"
 	"memodock/desktop/internal/bundle"
 	"os"
@@ -30,7 +32,7 @@ func cliHelper(executable string) string {
 		return filepath.Join(filepath.Dir(executable), "bin", "memodock.exe")
 	}
 	base, err := os.UserCacheDir()
-	if err != nil || strings.TrimSpace(base) == "" {
+	if err != nil || !filepath.IsAbs(base) || len(filepath.VolumeName(base)) != 2 {
 		return ""
 	}
 	return filepath.Join(base, "MemoDock", "bin", "memodock.exe")
@@ -38,6 +40,11 @@ func cliHelper(executable string) string {
 
 func cliTargetPath(helper string) string {
 	return filepath.Join(filepath.Dir(helper), cliTargetFileName)
+}
+
+// 目标记录只认领写入时的启动器。软件升级可替换旧启动器，用户后放的同名程序必须保留。
+func cliTargetRecord(executable string, launcher []byte) []byte {
+	return fmt.Appendf(nil, "%s\n%x", filepath.Clean(executable), sha256.Sum256(launcher))
 }
 
 func readCLITarget(helper string) (string, error) {
@@ -53,7 +60,23 @@ func readCLITarget(helper string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(strings.TrimPrefix(string(raw), "\ufeff")), nil
+	target, digest, ok := strings.Cut(string(raw), "\n")
+	if !ok || len(digest) != sha256.Size*2 || !filepath.IsAbs(target) || len(filepath.VolumeName(target)) != 2 ||
+		filepath.Clean(target) != target || !strings.EqualFold(filepath.Ext(target), ".exe") || sameCLIApp(target, helper) {
+		return "", errors.New("invalid target")
+	}
+	info, err = os.Lstat(helper)
+	if os.IsNotExist(err) {
+		return target, nil
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 16<<20 {
+		return "", errors.New("invalid launcher")
+	}
+	launcher, err := os.ReadFile(helper)
+	if err != nil || !bytes.Equal(raw, cliTargetRecord(target, launcher)) {
+		return "", errors.New(tr("已有同名命令，请先手动检查并保留原文件。"))
+	}
+	return target, nil
 }
 
 func cliHelperReady(executable, helper string) bool {
@@ -67,6 +90,9 @@ func cliHelperReady(executable, helper string) bool {
 	if isStandardWindowsApp(executable) {
 		return true
 	}
+	if cliPreflightHint(executable) != "" {
+		return false
+	}
 	target, err := readCLITarget(helper)
 	return err == nil && sameCLIApp(target, executable)
 }
@@ -75,6 +101,15 @@ func cliPreflightHint(executable string) string {
 	helper := cliHelper(executable)
 	if helper == "" {
 		return tr("无法定位桌面程序")
+	}
+	if !isStandardWindowsApp(executable) {
+		base := filepath.Dir(filepath.Dir(helper))
+		if info, err := os.Lstat(base); err == nil && !info.IsDir() {
+			return tr("已有同名命令，请先手动检查并保留原文件。")
+		}
+		if _, err := os.Lstat(filepath.Join(base, "MemoDock.exe")); !os.IsNotExist(err) {
+			return tr("已有同名命令，请先手动检查并保留原文件。")
+		}
 	}
 	if strings.ContainsAny(filepath.Dir(helper), ";%") {
 		return tr("安装路径含有PATH不支持的字符。")
@@ -200,24 +235,28 @@ func findCommandInPath(pathList, pathext, name string) string {
 
 func checkCLIPath(info os.FileInfo) cliPathState {
 	processFound, err := exec.LookPath("memodock")
-	if err == nil {
-		if target, e := os.Stat(processFound); e == nil && os.SameFile(info, target) {
-			return cliPathReady
-		}
-	}
-	if live := readWindowsLivePath(); live != "" {
-		if found := findCommandInPath(live, os.Getenv("PATHEXT"), "memodock"); found != "" {
-			if target, e := os.Stat(found); e == nil && os.SameFile(info, target) {
+	return windowsCLIPathState(info, processFound, err == nil, readWindowsLivePath(), os.Getenv("PATHEXT"))
+}
+
+func windowsCLIPathState(info os.FileInfo, processFound string, foundInProcess bool, live, ext string) cliPathState {
+	current, err := os.Stat(processFound)
+	ready := foundInProcess && err == nil && os.SameFile(info, current)
+	if live != "" {
+		if found := findCommandInPath(live, ext, "memodock"); found != "" {
+			if target, e := os.Stat(found); e != nil || !os.SameFile(info, target) {
+				return cliPathConflict
+			}
+			if !ready {
 				return cliPathRestart
 			}
-			return cliPathConflict
+		} else if ready {
+			return cliPathMissing
 		}
-		if err == nil {
-			return cliPathConflict
-		}
-		return cliPathMissing
 	}
-	if err == nil {
+	if ready {
+		return cliPathReady
+	}
+	if foundInProcess {
 		return cliPathConflict
 	}
 	return cliPathMissing
@@ -276,6 +315,9 @@ func cleanupStandaloneLauncher(executable string) error {
 	if path == "" {
 		return nil
 	}
+	if info, err := os.Lstat(filepath.Dir(path)); err != nil || !info.IsDir() || cliPreflightHint(executable) != "" {
+		return nil
+	}
 	target, err := readCLITarget(path)
 	if err != nil || !sameCLIApp(target, executable) {
 		return nil
@@ -293,6 +335,9 @@ func cleanupStandaloneLauncher(executable string) error {
 // 旧版升级只会替换桌面程序，启动器丢失时从内嵌资源恢复，不覆盖同名文件。
 // 单文件版免改名，在用户缓存目录写入启动器和目标路径记录。
 func ensureCLILauncher(executable string) error {
+	if problem := cliPreflightHint(executable); problem != "" {
+		return errors.New(problem)
+	}
 	if !bundle.Embedded {
 		return errors.New(tr("未找到可用的CLI，请修复入口。"))
 	}
@@ -346,8 +391,7 @@ func ensureCLILauncher(executable string) error {
 		}
 	}
 	if !isStandardWindowsApp(executable) {
-		cleanExe := filepath.Clean(executable)
-		if err = writeFileAtomic(cliTargetPath(path), []byte(cleanExe), 0600); err != nil {
+		if err = writeFileAtomic(cliTargetPath(path), cliTargetRecord(executable, raw), 0600); err != nil {
 			if createdLauncher {
 				return errors.Join(err, os.Remove(path))
 			}

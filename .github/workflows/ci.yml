@@ -291,6 +291,8 @@ jobs:
         if: ${{ !cancelled() && steps.test_files.outcome == 'success' }}
         run: |
           $env:MEMODOCK_TEST_ASSETS = (Resolve-Path "Preview build/MemoDock/Resources/assets").Path
+          ./tests-bin/launcher.test.exe '-test.v'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tests-bin/devicelink.test.exe '-test.v'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tests-bin/filelock.test.exe '-test.v'
@@ -298,7 +300,7 @@ jobs:
           ./tests-bin/update.test.exe '-test.v' '-test.run' '^(TestFeed.*|TestUpgrade.*)$'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $cases = @(
-            'TestWindowsCLIPathChange', 'TestWindowsCLILauncher', 'TestConversationBrand',
+            'TestWindowsCLIPathChange', 'TestWindowsCLIPathLookupAndStandaloneOwnership', 'TestWindowsCLILauncher', 'TestCLIInstructionUIState', 'TestConversationBrand',
             'TestWindowsClaudeResumeEnvironment',
             'TestWorkspaceControls',
             'TestWorkspaceNavigation', 'TestContextEvidenceReturn', 'TestContextEditorEvidenceReturn', 'TestReaderNavigationLabels', 'TestDevicePage', 'TestOneClickDeviceSync', 'TestNativeAdminViews', 'TestRelayNavigationAndCancel', 'TestRelayProjectSwitchIgnoresEarlierResults',
@@ -341,6 +343,8 @@ jobs:
           Set-Location packages/desktop/viva/backend
           $cases = @(
             'TestProjectEvidenceAfterRedaction', 'TestAgentCLIAccess', 'TestAgentCLI', 'TestAgentCLIVisibleResults',
+            'TestMergeCLIInstruction', 'TestCLIInstructionApplyAndBackup', 'TestCLIInstructionExactRoundTrip',
+            'TestCLIInstructionBackupConflict', 'TestCLIInstructionStalePreview',
             'TestAgentCLIMove', 'TestCollectRootsForExtraSources', 'TestValidateExtraSourceDirs',
             'TestExtraSourceDirsSaveMergeAndClear', 'TestAntigravityExtraSourceAndMedia',
             'TestClaudeDuplicateGroupingUsesParsedSessionID', 'TestClaudeDuplicatePromotionAndParseFailure',

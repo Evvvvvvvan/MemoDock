@@ -286,7 +286,7 @@ func traeFiles(root string) ([]string, error) {
 
 func (c *collectChat) trae(raw []byte) error {
 	if strings.EqualFold(filepath.Ext(c.path), ".md") {
-		return c.traeMarkdown(raw)
+		return c.chatMarkdown(raw)
 	}
 	c.lines(raw, func(row M, i int) {
 		role := str(row["role"])
@@ -308,18 +308,31 @@ func (c *collectChat) trae(raw []byte) error {
 	return nil
 }
 
-var traeRole = regexp.MustCompile(`(?i)^\s*(?:#{1,6}\s+|\*\*|\[)?(user|you|human|用户|我|提问|assistant|ai|trae(?: cn| ai)?|builder|solo|智能助手|助手|回答)(?:\*\*|\])?\s*(?:[:：]\s*(?:\*\*\s*)?(.*))?$`)
+const chatRolePattern = `(?i)^\s*(?:#{1,6}\s+|\*\*|\[)?(user|you|human|用户|我|提问|assistant|ai|%s|智能助手|助手|回答)(?:\*\*|\])?\s*(?:[:：]\s*(?:\*\*\s*)?(.*))?$`
+
+var traeRole = regexp.MustCompile(fmt.Sprintf(chatRolePattern, "trae(?: cn| ai)?|builder|solo"))
+var doubaoRole = regexp.MustCompile(fmt.Sprintf(chatRolePattern, "豆包|doubao|豆包说"))
 
 // Markdown代码块中的角色示例属于正文，不能在这里拆成新消息。
-func (c *collectChat) traeMarkdown(raw []byte) error {
+func (c *collectChat) chatMarkdown(raw []byte) error {
 	if !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
+		if c.agent == "doubao" {
+			return errors.New("文档包含二进制内容，请选择 UTF-8 文本")
+		}
 		return errors.New("请使用 UTF-8 格式的 Trae CN 导出文件")
 	}
 	text := strings.TrimSpace(strings.ReplaceAll(strings.TrimPrefix(string(raw), "\ufeff"), "\r\n", "\n"))
 	if text == "" {
+		if c.agent == "doubao" {
+			return errors.New("没有可读的问答正文")
+		}
 		return errors.New("Trae CN 导出文件为空")
 	}
-	c.id = "trae-md-" + hash(text)
+	prefix, roles := "trae-md-", traeRole
+	if c.agent == "doubao" {
+		prefix, roles = "doubao-desktop-", doubaoRole
+	}
+	c.id = prefix + hash(text)
 	var body []string
 	role, fence := "", ""
 	flush := func() {
@@ -340,7 +353,13 @@ func (c *collectChat) traeMarkdown(raw []byte) error {
 		if strings.HasPrefix(marker, "```") || strings.HasPrefix(marker, "~~~") {
 			fence = marker[:len(marker)-len(strings.TrimLeft(marker, string(marker[0])))]
 		}
-		if match := traeRole.FindStringSubmatch(line); match != nil {
+		if match := roles.FindStringSubmatch(line); match != nil {
+			// 复制的内容可能从半轮开始，首个角色标签之前的原文也要保留。
+			if c.agent == "doubao" && role == "" {
+				if intro := strings.TrimSpace(strings.Join(body, "\n")); intro != "" && intro != "# "+c.title {
+					role = "assistant"
+				}
+			}
 			flush()
 			role = "assistant"
 			switch strings.ToLower(match[1]) {

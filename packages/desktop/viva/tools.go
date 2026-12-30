@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -206,6 +207,24 @@ func (m *model) importPage() {
 					m.pickAgentFile("trae_cn")
 				}
 			})
+			adminLine(func() {
+				m.icon("doubao", 20)
+				adminCaption(tr("豆包桌面端"), tr("用「我：」「豆包：」标明角色。未标注的整段文字保留为一条助手消息。"))
+				if ui.Button(tr("选择TXT或MD…")).Small().Outline().Disabled(m.importing).Clicked() {
+					m.pickAgentFile("doubao")
+				}
+				if ui.Button(tr("从剪贴板预览")).Small().Outline().Disabled(m.importing).Clicked() {
+					text, err := app.ClipboardText()
+					if err != nil || strings.TrimSpace(text) == "" {
+						m.notice(tr("剪贴板中没有可读的文字"))
+					} else if len(text) > 2<<20 {
+						m.notice(fmt.Sprintf(tr("文件超过 %d MiB，请拆分后导入"), 2))
+					} else {
+						m.importing, m.filename, m.imported = true, tr("豆包桌面端"), nil
+						m.previewImport("doubaoPreview", m.filename, []byte(text))
+					}
+				}
+			})
 			ui.Column().FillWidth().Gap(9).Children(func() {
 				ui.Text(tr("支持的来源")).FontSize(14).Bold()
 				ui.Column().FillWidth().PadX(15).Border(1, t.Border).Radius(10).Children(func() {
@@ -305,6 +324,10 @@ func (m *model) importFromFile(path, agent string) {
 			return
 		}
 		ext := strings.ToLower(filepath.Ext(name))
+		if agent == "doubao" && ext != ".txt" && ext != ".md" {
+			fail(errors.New(tr("请选择 .md 或 .txt 文档")))
+			return
+		}
 		if (agent == "pi" || agent == "omp") && ext != ".jsonl" || agent == "trae_cn" && ext != ".md" {
 			fail(errors.New(tr("Pi 和 oh-my-pi 请选择 JSONL 文件，Trae CN 请选择 Markdown 文件")))
 			return
@@ -319,6 +342,8 @@ func (m *model) importFromFile(path, agent string) {
 				}
 			} else if agent == "trae_cn" {
 				method, limit = "traePreview", 32<<20
+			} else if agent == "doubao" {
+				method = "doubaoPreview"
 			}
 			data, err := io.ReadAll(io.LimitReader(f, limit+1))
 			if err != nil {
@@ -329,23 +354,7 @@ func (m *model) importFromFile(path, agent string) {
 				fail(fmt.Errorf(tr("文件超过 %d MiB，请拆分后导入"), limit>>20))
 				return
 			}
-			m.post(func() {
-				m.backend(method, []any{name, data}, nil, func(raw json.RawMessage, err error) {
-					m.importing = false
-					if err == nil {
-						err = json.Unmarshal(raw, &m.doc)
-					}
-					if err != nil {
-						m.fail(err)
-						return
-					}
-					if m.doc.Existing != "" {
-						m.imported = &importSummary{DetectedFormat: tr("本地文档"), Skipped: 1, existingID: m.doc.Existing}
-						m.notice(tr("已收录相同正文，保留原有文档「") + m.doc.Title + "」")
-						m.doc = documentPreview{}
-					}
-				})
-			})
+			m.post(func() { m.previewImport(method, name, data) })
 		case ".json":
 			if info.Size() > 200<<20 {
 				fail(errors.New(tr("单独的JSON超过200 MiB，请改选原始ZIP或拆分文件。")))
@@ -356,6 +365,24 @@ func (m *model) importFromFile(path, agent string) {
 			fail(errors.New(tr("请选择ZIP、JSON、Pi或oh-my-pi的JSONL、MD或TXT文件")))
 		}
 	}()
+}
+
+func (m *model) previewImport(method, name string, data []byte) {
+	m.backend(method, []any{name, data}, nil, func(raw json.RawMessage, err error) {
+		m.importing = false
+		if err == nil {
+			err = json.Unmarshal(raw, &m.doc)
+		}
+		if err != nil {
+			m.fail(err)
+			return
+		}
+		if m.doc.Existing != "" {
+			m.imported = &importSummary{DetectedFormat: tr("本地文档"), Skipped: 1, existingID: m.doc.Existing}
+			m.notice(tr("已收录相同正文，保留原有文档「") + m.doc.Title + "」")
+			m.doc = documentPreview{}
+		}
+	})
 }
 
 func (m *model) upload(file archiveFile) {

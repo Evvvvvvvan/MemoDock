@@ -251,3 +251,57 @@ func TestInvalidConfigStopsCollection(t *testing.T) {
 		t.Fatal("配置原件未保留")
 	}
 }
+
+func TestDoubaoDesktopImport(t *testing.T) {
+	s := &service{Store: newStoreFixture(t)}
+	preview := func(name, text string) (M, error) {
+		raw, err := s.invoke(t.Context(), "doubaoPreview", []any{name, base64.StdEncoding.EncodeToString([]byte(text))}, nil)
+		return obj(raw), err
+	}
+	for _, bad := range []string{"", "  ", "\x00", "\xff", strings.Repeat("x", (2<<20)+1)} {
+		if _, err := preview("sample.txt", bad); err == nil {
+			t.Fatal("无效输入不能生成导入预览")
+		}
+	}
+	plain, err := preview("Doubao", "没有角色标签的文字")
+	if err != nil || !strings.Contains(str(plain["text"]), "没有角色标签的文字") {
+		t.Fatal("应保留未标注的原文", err)
+	}
+	text := "# 整理书架\n我：书架怎么分类？\n豆包：先按主题\n~~~\n我：示例\n~~~\n**You:** More?\nDoubao: Add labels."
+	first, err := preview("books.md", "\ufeff"+strings.ReplaceAll(text, "\n", "\r\n"))
+	if err != nil || first["format"] != "Doubao · 4" {
+		t.Fatal("角色或代码块识别错误", first, err)
+	}
+	id := str(first["conversationId"])
+	if row, err := s.Conversation(id); err != nil || row != nil {
+		t.Fatal("预览不能提前入库", err)
+	}
+	for _, name := range []string{"books.txt", "Doubao"} {
+		doc, err := preview(name, text)
+		if err != nil || id == "" || doc["conversationId"] != id {
+			t.Fatal("文件和剪贴板的相同原文应使用相同编号", err)
+		}
+		summary, err := s.Import("document.json", "memodock", []byte(jsonText(doc["archive"])))
+		if err != nil || len(texts(summary["errors"])) != 0 {
+			t.Fatal(summary, err)
+		}
+	}
+	hits, err := s.queryConversations(M{"platform": "doubao", "q": "先按主题"}, true)
+	if err != nil || len(maps(hits["items"])) != 1 || maps(hits["items"])[0]["id"] != id {
+		t.Fatal("应只找到同一段豆包对话", hits, err)
+	}
+	conv, err := s.Conversation(id)
+	rows := maps(conv["messages"])
+	if err != nil || len(rows) != 4 || conv["title"] != "整理书架" || rows[0]["role"] != "user" ||
+		rows[1]["role"] != "assistant" || !strings.Contains(str(rows[1]["content"]), "我：示例") {
+		t.Fatal("导入后原文顺序或内容不符", rows, err)
+	}
+	draft, err := s.continueReader(pick(conv, "id", "syncedAt"))
+	if err != nil || !strings.Contains(str(draft["prompt"]), "Add labels.") {
+		t.Fatal("不能复用原话生成续聊稿", err)
+	}
+	board, err := NewMemory(s.Store).Relay(t.Context(), M{"type": "attach", "project": t.TempDir(), "conversationId": id}, nil)
+	if err != nil || len(maps(board["entries"])) != 4 {
+		t.Fatal("项目接力不能关联问答", err)
+	}
+}

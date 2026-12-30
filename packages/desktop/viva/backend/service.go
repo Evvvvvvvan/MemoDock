@@ -375,7 +375,7 @@ func (s *service) invoke(ctx context.Context, method string, args []any, preview
 			return s.traePermission(enabled)
 		}
 		return traeHookConfig(s.exe, enabled)
-	case "traePreview", "piPreview", "ompPreview":
+	case "traePreview", "piPreview", "ompPreview", "doubaoPreview":
 		if len(args) != 2 {
 			return nil, errors.New("缺少文档")
 		}

@@ -287,6 +287,8 @@ func (c *collectChat) parse(data []byte) error {
 		return c.pi(data)
 	case "trae_cn":
 		return c.trae(data)
+	case "doubao":
+		return c.chatMarkdown(data)
 	case "claude_code", "workbuddy":
 		c.claude(data)
 	case "qwen_work":

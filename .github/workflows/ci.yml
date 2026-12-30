@@ -377,7 +377,7 @@ jobs:
             'TestDraftMasksBeforeClipping', 'TestDraftLanguagePreservesConversation', 'TestProjectHandoffLanguage',
             'TestNativeImport', 'TestNativeImportStores', 'TestWorkBuddyAccountSelection', 'TestNativeImportClientHistory', 'TestNativeImportTransaction', 'TestClaudeDesktopImport',
             'TestNativeAntigravity', 'TestWebHandoff',
-            'TestPiNativeSession', 'TestPiHistory', 'TestOmpNativeSession', 'TestTraeCapture', 'TestTraePackagedHook', 'TestTraeHistory',
+            'TestPiNativeSession', 'TestPiHistory', 'TestOmpNativeSession', 'TestTraeCapture', 'TestTraePackagedHook', 'TestTraeHistory', 'TestDoubaoDesktopImport',
             'TestWorkBuddyTitleRecovery', 'TestWorkBuddyQueryTitle', 'TestZCodeSplitHistory', 'TestGeminiWebTitles',
             'TestChatGPTShards', 'TestChatGPTLocalLargeZIP', 'TestImportZipRoundTrip', 'TestImportActiveBranchAndGemini',
             'TestSourceArchive', 'TestSourceArchiveDatabase', 'TestSourceRescan', 'TestCollectMediaCodexSubagent',

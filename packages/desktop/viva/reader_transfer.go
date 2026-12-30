@@ -247,10 +247,13 @@ func (d *continueDraft) instructions() string {
 		return tr("原会话库不可用，请重新选择会话库或连接原目录后重新检查。")
 	}
 	if issue := d.info.Issues[d.target]; issue != "" {
+		if d.target == "deepseek_harness" {
+			return tr(issue) + tr(" 保存ZIP只会导出文件，目标会话库就绪后才会显示导入按钮。")
+		}
 		return tr(issue)
 	}
 	if d.target == "trae_cn" {
-		return tr("复制已核对的问答并打开 Trae CN，粘贴后再发送。不会写入受保护的历史库。")
+		return tr("先在Trae CN切换到目标账号，再复制问答并粘贴到新对话。不会迁移原账号的历史或自动发送。")
 	}
 	if d.target == "grok_bot" {
 		return tr("将正文交给 Grok Bot 默认机器人的空输入框，最多 1,000 字符。需要已登录并设置默认机器人。仅填草稿，不发送或创建历史。")
@@ -423,6 +426,9 @@ func (m *model) transferActions(d *continueDraft) {
 	ui.Spacer()
 	recheck := d.targetUnavailable() || d.problem != "" && len(d.info.TargetRoots[d.target]) > 0 && d.sessionPath == ""
 	if recheck || d.target == "codex" && !d.info.Codex || d.target != "codex" && d.info.Targets != nil && !d.info.Targets[d.target] {
+		if ui.Button(tr("使用续聊稿")).Small().Ghost().Clicked() {
+			d.tab = "续聊稿"
+		}
 		if ui.Button(tr("重新检查")).Small().Outline().Clicked() {
 			m.checkTransfer(d)
 		}

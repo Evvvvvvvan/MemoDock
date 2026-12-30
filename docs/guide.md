@@ -325,6 +325,10 @@ To continue a chat, choose **Import chat → Local agents → oh-my-pi**. Confir
 
 **Other local tools**
 
+**Only Save ZIP or Check again?** Read the status on the destination card. For an unavailable store, create a local chat in the target app. If the project is missing, create that chat inside the selected project. Click **Check again**. The import button appears when MemoDock finds a compatible store. DeepSeek Harness’s **Save ZIP** exports a file. You can also choose **Use a draft** and copy the text.
+
+**Switching accounts in the same app?** Choose a supported destination, project and chat store. For Trae CN, switch to the target account first. Review the text, click **Copy & open Trae CN** and paste into a new chat. This is a draft. Your original account keeps its history. [Archive Trae CN chats](#trae-cn)
+
 Back up the target app’s data before using a new format. MemoDock backups cover its own archive. A local import adds history in the other app. Check the project, account and store version if a destination is unavailable.
 
 | Destination | Compatible local store |

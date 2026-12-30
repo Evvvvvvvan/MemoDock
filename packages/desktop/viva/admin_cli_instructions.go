@@ -37,14 +37,14 @@ func (u *cliInstructionUI) anyInstalled() bool {
 
 func (m *model) applyCLIInstruction(target backend.CLIInstructionTarget, install bool) {
 	u := &m.adminState.settings.cliInstructions
-	preview, err := backend.ApplyCLIInstruction(target.ID, install, true)
+	preview, err := backend.ApplyCLIInstruction(target.ID, install, nil)
 	if err != nil {
 		m.notice(tr(err.Error()))
 		return
 	}
-	if !install && !preview.Changed {
+	if preview.Path != target.Path || !preview.Changed {
 		u.refresh()
-		m.notice(tr("没有可移除的声明块"))
+		m.notice(tr("指令文件已变化，请重新预览"))
 		return
 	}
 	title := fmt.Sprintf(tr("注入 %s 全局指令？"), target.Name)
@@ -53,8 +53,16 @@ func (m *model) applyCLIInstruction(target backend.CLIInstructionTarget, install
 		title = fmt.Sprintf(tr("移除 %s 中的 MemoDock 声明？"), target.Name)
 		details = preview.Path + "\n" + tr("仅移除受标记块隔离的 MemoDock CLI 声明，保留其余自定义内容并先备份。")
 	}
+	details += "\n\n" + backend.CLIInstructionBlock()
 	m.confirm(title, details, func() {
-		result, err := backend.ApplyCLIInstruction(target.ID, install, false)
+		if install {
+			status := checkCLI(m.service.DataDir)
+			if !status.canSuggest {
+				m.notice(status.hint)
+				return
+			}
+		}
+		result, err := backend.ApplyCLIInstruction(target.ID, install, &preview)
 		u.refresh()
 		if err != nil {
 			m.notice(tr(err.Error()))

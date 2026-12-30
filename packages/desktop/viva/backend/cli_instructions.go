@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 const (
@@ -16,6 +17,7 @@ const (
 )
 
 var cliInstructionMu sync.Mutex
+var errInstructionChanged = errors.New("指令文件已变化，请重新预览")
 
 // CLIInstructionBlock 返回写入全局指令文件的精简 MemoDock CLI 声明块。
 func CLIInstructionBlock() string {
@@ -49,6 +51,7 @@ type CLIInstructionChange struct {
 	DryRun     bool   `json:"dryRun"`
 	Changed    bool   `json:"changed"`
 	Installed  bool   `json:"installed"`
+	revision   string
 }
 
 type cliInstructionSpec struct {
@@ -61,7 +64,7 @@ func resolveCustomDir(env string) (string, bool) {
 	if dir == "" {
 		return "", false
 	}
-	if !filepath.IsAbs(dir) || !localTransferDirectory(dir) {
+	if !filepath.IsAbs(dir) || !sourceFolder(dir) || !localTransferDirectory(dir) {
 		return "", true
 	}
 	return filepath.Clean(dir), true
@@ -74,15 +77,7 @@ func resolveInstructionDir(home, env, fallback string) (string, bool) {
 		}
 	}
 	dir := filepath.Join(home, filepath.FromSlash(fallback))
-	return dir, isRealDir(dir)
-}
-
-func isRealDir(path string) bool {
-	if path == "" {
-		return false
-	}
-	info, err := os.Lstat(path)
-	return err == nil && info.IsDir()
+	return dir, sourceFolder(dir)
 }
 
 var cliInstructionSpecs = []cliInstructionSpec{
@@ -112,7 +107,10 @@ var cliInstructionSpecs = []cliInstructionSpec{
 					return "", false
 				}
 				dir := filepath.Join(base, "opencode")
-				return dir, isRealDir(dir)
+				return dir, sourceFolder(dir)
+			}
+			if !sourceFolder(filepath.Join(home, ".config")) {
+				return "", false
 			}
 			return resolveInstructionDir(home, "", ".config/opencode")
 		},
@@ -122,49 +120,48 @@ var cliInstructionSpecs = []cliInstructionSpec{
 // MergeCLIInstruction 在指定正文里插入、更新或移除受标记块隔离的 MemoDock CLI 声明。
 // 返回更新后的文本、原先是否已存在声明块以及校验错误。
 func MergeCLIInstruction(raw string, install bool) (string, bool, error) {
-	normalized := strings.ReplaceAll(raw, "\r\n", "\n")
-	lines := strings.Split(normalized, "\n")
-	if raw == "" {
-		lines = nil
+	if !utf8.ValidString(raw) || strings.ContainsRune(raw, 0) {
+		return "", false, errors.New("目标指令文件不是有效的UTF-8文本，已中止写入")
 	}
-	var kept []string
-	inside, found := false, false
-	for _, line := range lines {
-		trim := strings.TrimSpace(line)
-		if trim == cliInstructionStart {
-			if inside || found {
-				return "", false, errors.New("MemoDock CLI 声明块标记异常，已中止写入")
-			}
-			inside = true
-			found = true
-			continue
-		}
-		if trim == cliInstructionEnd {
-			if !inside {
-				return "", false, errors.New("MemoDock CLI 声明块标记异常，已中止写入")
-			}
-			inside = false
-			continue
-		}
-		if inside {
-			continue
-		}
-		kept = append(kept, line)
+	eol := "\n"
+	if strings.Contains(raw, "\r\n") {
+		eol = "\r\n"
 	}
-	if inside {
+	block := strings.ReplaceAll(CLIInstructionBlock(), "\n", eol)
+	start, end := strings.Index(raw, cliInstructionStart), strings.Index(raw, cliInstructionEnd)
+	if start < 0 && end < 0 {
+		if !install {
+			return raw, false, nil
+		}
+		// 只加一个分隔换行，移除时逐字节还原原文，包括文件末尾的空白。
+		if raw != "" {
+			raw += eol
+		}
+		next := raw + block + eol
+		if len(next) > cliInstructionMaxSize {
+			return "", false, errors.New("目标指令文件过大，已中止写入")
+		}
+		return next, false, nil
+	}
+	if end < 0 {
 		return "", false, errors.New("MemoDock CLI 声明块缺少结束标记，已中止写入")
 	}
-	content := strings.TrimRight(strings.Join(kept, "\n"), "\r\n \t")
-	if content != "" {
-		content += "\n"
+	if start < 0 || end < start || strings.Count(raw, cliInstructionStart) != 1 || strings.Count(raw, cliInstructionEnd) != 1 {
+		return "", false, errors.New("MemoDock CLI 声明块标记异常，已中止写入")
+	}
+	end += len(cliInstructionEnd)
+	before, after := raw[:start], raw[end:]
+	if (before != "" && !strings.HasSuffix(before, "\n")) || (after != "" && !strings.HasPrefix(after, "\n") && !strings.HasPrefix(after, "\r\n")) ||
+		strings.ReplaceAll(raw[start:end], "\r\n", "\n") != CLIInstructionBlock() {
+		return "", false, errors.New("MemoDock CLI 声明块已被编辑，请手动核对")
 	}
 	if install {
-		if content != "" {
-			content += "\n"
-		}
-		content += CLIInstructionBlock() + "\n"
+		return raw, true, nil
 	}
-	return content, found, nil
+	if after == "" || after == "\n" || after == "\r\n" {
+		return strings.TrimSuffix(before, eol), true, nil
+	}
+	return before + strings.TrimPrefix(strings.TrimPrefix(after, "\r"), "\n"), true, nil
 }
 
 func readInstructionFile(path string) (string, bool, error) {
@@ -181,9 +178,12 @@ func readInstructionFile(path string) (string, bool, error) {
 	if info.Size() > cliInstructionMaxSize {
 		return "", true, errors.New("目标指令文件过大，已中止写入")
 	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return "", true, err
+	if info.Size() == 0 {
+		return "", true, nil
+	}
+	raw := readLocalMedia(filepath.Dir(path), path, cliInstructionMaxSize)
+	if raw == nil {
+		return "", true, errInstructionChanged
 	}
 	return string(raw), true, nil
 }
@@ -204,7 +204,10 @@ func CLIInstructionTargets() ([]CLIInstructionTarget, error) {
 		raw, exists, readErr := readInstructionFile(path)
 		installed := false
 		if readErr == nil && exists {
-			_, installed, _ = MergeCLIInstruction(raw, false)
+			_, installed, readErr = MergeCLIInstruction(raw, false)
+		}
+		if readErr != nil {
+			installed = strings.Contains(raw, cliInstructionStart)
 		}
 		targets = append(targets, CLIInstructionTarget{
 			ID:         spec.id,
@@ -218,8 +221,8 @@ func CLIInstructionTargets() ([]CLIInstructionTarget, error) {
 	return targets, nil
 }
 
-// ApplyCLIInstruction 对单个受支持客户端执行声明块注入或移除（支持 dryRun 预览）。
-func ApplyCLIInstruction(targetID string, install, dryRun bool) (CLIInstructionChange, error) {
+// ApplyCLIInstruction 预览单个客户端的声明变更，提交时须传回同一份预览。
+func ApplyCLIInstruction(targetID string, install bool, preview *CLIInstructionChange) (CLIInstructionChange, error) {
 	cliInstructionMu.Lock()
 	defer cliInstructionMu.Unlock()
 	id := strings.ToLower(strings.TrimSpace(targetID))
@@ -250,36 +253,50 @@ func ApplyCLIInstruction(targetID string, install, dryRun bool) (CLIInstructionC
 	if err != nil {
 		return CLIInstructionChange{}, err
 	}
-	changed := (install && (!exists || strings.ReplaceAll(raw, "\r\n", "\n") != next)) || (!install && hadBlock)
 	out := CLIInstructionChange{
 		Target:    spec.id,
 		Name:      spec.name,
 		Path:      path,
-		DryRun:    dryRun,
-		Changed:   changed,
+		DryRun:    preview == nil,
+		Changed:   raw != next,
 		Installed: install,
+		revision:  hash(fmt.Sprintf("%t:%s", exists, raw)),
 	}
-	if dryRun || !changed {
+	if preview == nil {
+		return out, nil
+	}
+	// 确认框打开期间可能切换客户端目录或编辑规则，不能把之前的授权套到新文件上。
+	if !preview.DryRun || preview.Target != out.Target || preview.Path != path || preview.revision != out.revision || preview.Installed != install {
+		return CLIInstructionChange{}, errInstructionChanged
+	}
+	if !out.Changed {
 		return out, nil
 	}
 	if exists {
 		backup := path + ".bak"
-		if err := writeAtomic(backup, []byte(raw)); err != nil {
+		if err = publishSession(backup, []byte(raw)); errors.Is(err, os.ErrExist) {
+			backup = path + ".memodock-" + importUUID() + ".bak"
+			err = publishSession(backup, []byte(raw))
+		}
+		if err != nil {
 			return CLIInstructionChange{}, err
 		}
 		out.BackupPath = backup
-	}
-	if !install && next == "" {
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			return CLIInstructionChange{}, err
+		if current, present, err := readInstructionFile(path); err != nil || !present || current != raw {
+			return out, errInstructionChanged
 		}
-		return out, nil
+		if !install && hadBlock && next == "" {
+			return out, os.Remove(path)
+		}
+		err = writeAtomic(path, []byte(next))
+	} else {
+		err = publishSession(path, []byte(next))
 	}
-	if err := writeAtomic(path, []byte(next)); err != nil {
-		return CLIInstructionChange{}, err
+	if err != nil {
+		return out, err
 	}
-	written, err := os.ReadFile(path)
-	if err != nil || string(written) != next {
+	written, present, err := readInstructionFile(path)
+	if err != nil || !present || written != next {
 		return CLIInstructionChange{}, errors.New("客户端全局指令写入校验失败")
 	}
 	return out, nil

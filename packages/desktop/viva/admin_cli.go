@@ -11,7 +11,7 @@ import (
 )
 
 type cliStatus struct {
-	enabled             bool
+	enabled, canSuggest bool
 	path, hint, command string
 }
 
@@ -73,7 +73,9 @@ func checkCLI(dir string) cliStatus {
 	}
 	switch checkCLIPath(info) {
 	case cliPathReady:
+		status.canSuggest = true
 	case cliPathRestart:
+		status.canSuggest = true
 		status.hint = tr(cliPathRestartHint)
 	case cliPathConflict:
 		status.hint = tr("检测到其他同名命令。请核对PATH或复制完整命令。")
@@ -236,6 +238,6 @@ func (m *model) cliSettings() {
 				}
 			})
 		}
-		m.cliInstructionsSettings(status.enabled)
+		m.cliInstructionsSettings(status.canSuggest)
 	})
 }

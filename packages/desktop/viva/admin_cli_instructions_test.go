@@ -24,14 +24,22 @@ func TestCLIInstructionUIState(t *testing.T) {
 	if !uiState.loaded || uiState.err != "" || len(uiState.targets) != 1 || uiState.targets[0].ID != "codex" || uiState.anyInstalled() {
 		t.Fatalf("unexpected initial state: %+v", uiState)
 	}
-	if _, err := backend.ApplyCLIInstruction("codex", true, false); err != nil {
+	preview, err := backend.ApplyCLIInstruction("codex", true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backend.ApplyCLIInstruction("codex", true, &preview); err != nil {
 		t.Fatal(err)
 	}
 	uiState.refresh()
 	if !uiState.anyInstalled() || !uiState.targets[0].Installed {
 		t.Fatalf("expected installed state after apply: %+v", uiState)
 	}
-	if _, err := backend.ApplyCLIInstruction("codex", false, false); err != nil {
+	preview, err = backend.ApplyCLIInstruction("codex", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backend.ApplyCLIInstruction("codex", false, &preview); err != nil {
 		t.Fatal(err)
 	}
 	uiState.refresh()

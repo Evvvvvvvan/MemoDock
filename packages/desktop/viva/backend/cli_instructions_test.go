@@ -65,7 +65,7 @@ func TestCLIInstructionApplyAndBackup(t *testing.T) {
 	if err != nil || len(targets) != 0 {
 		t.Fatalf("expected empty targets, got %v err=%v", targets, err)
 	}
-	if _, err := ApplyCLIInstruction("codex", true, false); err == nil {
+	if _, err := applyTestInstruction(t, "codex", true); err == nil {
 		t.Fatal("should refuse to create missing client config dir")
 	}
 
@@ -89,7 +89,7 @@ func TestCLIInstructionApplyAndBackup(t *testing.T) {
 	}
 
 	// Dry-run preview must not modify disk.
-	preview, err := ApplyCLIInstruction("claude_code", true, true)
+	preview, err := ApplyCLIInstruction("claude_code", true, nil)
 	if err != nil || !preview.DryRun || !preview.Changed || preview.Path != claudeFile {
 		t.Fatalf("preview failed: %+v err=%v", preview, err)
 	}
@@ -98,7 +98,7 @@ func TestCLIInstructionApplyAndBackup(t *testing.T) {
 	}
 
 	// Apply to existing CLAUDE.md creates backup and preserves user content.
-	applied, err := ApplyCLIInstruction("claude_code", true, false)
+	applied, err := ApplyCLIInstruction("claude_code", true, &preview)
 	if err != nil || applied.DryRun || !applied.Changed || applied.BackupPath != claudeFile+".bak" {
 		t.Fatalf("apply claude failed: %+v err=%v", applied, err)
 	}
@@ -110,7 +110,7 @@ func TestCLIInstructionApplyAndBackup(t *testing.T) {
 	}
 
 	// Remove restores original user content exactly.
-	removed, err := ApplyCLIInstruction("claude_code", false, false)
+	removed, err := applyTestInstruction(t, "claude_code", false)
 	if err != nil || !removed.Changed {
 		t.Fatalf("remove claude failed: %+v err=%v", removed, err)
 	}
@@ -120,14 +120,14 @@ func TestCLIInstructionApplyAndBackup(t *testing.T) {
 
 	// Apply to fresh Codex AGENTS.md creates file, and removal deletes the empty file.
 	codexFile := filepath.Join(codexDir, "AGENTS.md")
-	appliedCodex, err := ApplyCLIInstruction("codex", true, false)
+	appliedCodex, err := applyTestInstruction(t, "codex", true)
 	if err != nil || !appliedCodex.Changed || appliedCodex.BackupPath != "" {
 		t.Fatalf("apply codex failed: %+v err=%v", appliedCodex, err)
 	}
 	if _, err := os.Stat(codexFile); err != nil {
 		t.Fatalf("codex AGENTS.md not created: %v", err)
 	}
-	if _, err := ApplyCLIInstruction("codex", false, false); err != nil {
+	if _, err := applyTestInstruction(t, "codex", false); err != nil {
 		t.Fatalf("remove codex failed: %v", err)
 	}
 	if _, err := os.Lstat(codexFile); !os.IsNotExist(err) {
@@ -152,5 +152,79 @@ func TestCLIInstructionApplyAndBackup(t *testing.T) {
 	}
 	if !foundCustom {
 		t.Fatalf("expected custom CODEX_HOME target, got %+v", targets)
+	}
+}
+
+func TestCLIInstructionExactRoundTrip(t *testing.T) {
+	for _, raw := range []string{"# Rules", "A \t\r\nB \r\n\r\n", "  \n  ", "\ufeff# 项目\n", "\n\n"} {
+		added, _, err := MergeCLIInstruction(raw, true)
+		if err != nil || !strings.HasPrefix(added, raw) {
+			t.Fatalf("声明写入改变了原文 %q: %v", raw, err)
+		}
+		again, found, err := MergeCLIInstruction(added, true)
+		if err != nil || !found || again != added {
+			t.Fatalf("重复添加改变了正文 %q: %v", raw, err)
+		}
+		restored, found, err := MergeCLIInstruction(added, false)
+		if err != nil || !found || restored != raw {
+			t.Fatalf("原文 %q 移除后为 %q: %v", raw, restored, err)
+		}
+	}
+	if _, _, err := MergeCLIInstruction(strings.Repeat("x", cliInstructionMaxSize), true); err == nil {
+		t.Fatal("写入后的文件超限，将无法再移除声明")
+	}
+}
+
+func TestCLIInstructionBackupConflict(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CODEX_HOME", dir)
+	path := filepath.Join(dir, "AGENTS.md")
+	for file, data := range map[string]string{path: "user rules", path + ".bak": "original backup"} {
+		if err := os.WriteFile(file, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := applyTestInstruction(t, "codex", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.BackupPath == path+".bak" {
+		t.Fatal("不应覆盖原有备份")
+	}
+	for file, data := range map[string]string{path + ".bak": "original backup", result.BackupPath: "user rules"} {
+		if raw, err := os.ReadFile(file); err != nil || string(raw) != data {
+			t.Fatalf("备份没有保留 %s: %v", file, err)
+		}
+	}
+}
+
+func applyTestInstruction(t *testing.T, id string, add bool) (CLIInstructionChange, error) {
+	t.Helper()
+	preview, err := ApplyCLIInstruction(id, add, nil)
+	if err != nil {
+		return CLIInstructionChange{}, err
+	}
+	return ApplyCLIInstruction(id, add, &preview)
+}
+
+func TestCLIInstructionStalePreview(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CODEX_HOME", dir)
+	path := filepath.Join(dir, "AGENTS.md")
+	preview, err := ApplyCLIInstruction("codex", true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path, []byte("other rules"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = ApplyCLIInstruction("codex", true, &preview); err != errInstructionChanged {
+		t.Fatal("应拒绝过期预览", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "other rules" {
+		t.Fatal("必须保留新文件", err)
+	}
+	if _, err := os.Lstat(path + ".bak"); !os.IsNotExist(err) {
+		t.Fatal("取消写入时不应创建备份", err)
 	}
 }

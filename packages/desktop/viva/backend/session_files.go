@@ -109,7 +109,7 @@ func (e localSession) installGemini() (M, error) {
 	return e.installFile(path, []byte(jsonText(record)), e.lines, nil)
 }
 
-func workBuddyAccounts(db *Store) (map[string]bool, []string, error) {
+func workBuddyAccounts(db *Store, latest map[string]string) (map[string]bool, []string, error) {
 	columns, err := sessionColumns(db, "sessions", "id", "cwd", "created_at")
 	if err != nil {
 		return nil, nil, err
@@ -120,7 +120,8 @@ func workBuddyAccounts(db *Store) (map[string]bool, []string, error) {
 	if !columns["user_id"] {
 		return columns, nil, nil
 	}
-	rows, err := db.Query("SELECT DISTINCT CAST(user_id AS TEXT) AS account FROM sessions WHERE user_id IS NOT NULL AND user_id<>'' ORDER BY account")
+	rows, err := db.Query("SELECT CAST(user_id AS TEXT) AS account, MAX(created_at) AS last_created FROM sessions " +
+		"WHERE user_id IS NOT NULL AND user_id<>'' GROUP BY CAST(user_id AS TEXT) ORDER BY account")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -131,6 +132,12 @@ func workBuddyAccounts(db *Store) (map[string]bool, []string, error) {
 			return nil, nil, errAccount
 		}
 		users = append(users, id)
+		// 最近建档时间只供本人核对，不作为当前登录身份或默认选择。
+		if latest != nil {
+			if stamp := collectTime(row["last_created"]); stamp != "" {
+				latest[id] = stamp
+			}
+		}
 	}
 	return columns, users, nil
 }
@@ -171,7 +178,7 @@ func (e localSession) installWorkBuddy(selected string) (M, error) {
 		return nil, err
 	}
 	defer db.Close()
-	columns, users, err := workBuddyAccounts(db)
+	columns, users, err := workBuddyAccounts(db, nil)
 	if err != nil {
 		return nil, err
 	}

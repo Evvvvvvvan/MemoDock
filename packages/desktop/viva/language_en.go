@@ -553,6 +553,7 @@ var englishText = map[string]string{
 	"额外来源目录已更新": "Additional source folders updated",
 	"目标会话库": "Target store",
 	"目标账号": "Target account",
+	"%s · 最近新建 %s": "%s · Last chat created %s",
 	"请选择账号": "Choose account",
 	"原账号不可用，请重新选择账号或在WorkBuddy中创建会话后重新检查。": "This account is unavailable. Choose another or create a chat in WorkBuddy and check again.",
 	"请重新选择会话库": "Choose a store again",

@@ -239,7 +239,7 @@ func TestAntigravityCLIImportAndTargetRoot(t *testing.T) {
 	if _, err := s.SaveConfig(M{"extraSourceDirs": M{"antigravity": []string{extraRoot}}}); err != nil {
 		t.Fatal(err)
 	}
-	targets, issues, targetRoots := sessionTargetsFor(s.Config(), s.Dir, str(opts["cwd"]), nil)
+	targets, issues, targetRoots := sessionTargetsFor(s.Config(), s.Dir, str(opts["cwd"]), nil, nil)
 	if !targets["antigravity"] || issues["antigravity"] != "" || !slices.Contains(targetRoots["antigravity"], indexPath) {
 		t.Fatalf("antigravity-cli target not ready: targets=%v issues=%v roots=%v", targets, issues, targetRoots)
 	}
@@ -276,7 +276,7 @@ func TestClaudeExtraTargetRootImport(t *testing.T) {
 	if _, err := s.SaveConfig(M{"extraSourceDirs": M{"claude_code": []string{accounts}}}); err != nil {
 		t.Fatal(err)
 	}
-	targets, _, targetRoots := sessionTargetsFor(s.Config(), s.Dir, str(opts["cwd"]), nil)
+	targets, _, targetRoots := sessionTargetsFor(s.Config(), s.Dir, str(opts["cwd"]), nil, nil)
 	if !targets["claude_code"] || !slices.Contains(targetRoots["claude_code"], projB) {
 		t.Fatalf("claude extra target roots missing: %v %v", targets, targetRoots)
 	}
@@ -304,7 +304,7 @@ func TestClaudeExtraTargetRootImport(t *testing.T) {
 	if _, err := s.SaveConfig(M{"extraSourceDirs": M{"claude_code": []string{projA}}}); err != nil {
 		t.Fatal(err)
 	}
-	targets, issues, targetRoots := sessionTargetsFor(s.Config(), s.Dir, str(opts["cwd"]), map[string]string{"claude_code": projB})
+	targets, issues, targetRoots := sessionTargetsFor(s.Config(), s.Dir, str(opts["cwd"]), map[string]string{"claude_code": projB}, nil)
 	if targets["claude_code"] || issues["claude_code"] == "" || !slices.Contains(targetRoots["claude_code"], projA) {
 		t.Fatal("原账号移除后应提示重新选择，不能切换到其他账号")
 	}

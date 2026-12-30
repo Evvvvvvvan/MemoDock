@@ -653,13 +653,17 @@ func TestWorkBuddyAccountSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacy := sessionUUID("workbuddy\x00" + cwd + "\x00" + source.origin)
-	if err := client.Exec("INSERT INTO sessions VALUES(?,?,'account','previous','Completed',1,1)", legacy, cwd); err != nil {
+	if err := client.Exec("INSERT INTO sessions VALUES(?,?,'account','previous','Completed',1780000000000,1780000000000)", legacy, cwd); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.Exec("INSERT INTO sessions VALUES('other','other','second','old','Completed',1,1)"); err != nil {
+	if err := client.Exec("INSERT INTO sessions VALUES('other','other','second','old','Completed',1780034567000,1780034567000)"); err != nil {
 		t.Fatal(err)
 	}
-	available, issues, choices := sessionTargetsFor(s.Config(), s.Dir, cwd, nil)
+	latest := map[string]string{}
+	available, issues, choices := sessionTargetsFor(s.Config(), s.Dir, cwd, nil, latest)
+	if latest["account"] != collectTime(int64(1780000000000)) || latest["second"] != collectTime(int64(1780034567000)) {
+		t.Fatal("应显示可核对的建档时间", latest)
+	}
 	if available["workbuddy"] || issues["workbuddy"] == "" || strings.Join(choices["workbuddy"], ",") != "account,second" {
 		t.Fatal("多账号应显示选项且不默认选中", choices, issues)
 	}

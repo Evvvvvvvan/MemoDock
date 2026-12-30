@@ -68,7 +68,7 @@ func sessionCandidateRoots(target string, paths []string, cwd string) []string {
 			continue
 		}
 		e := localSession{target: target, root: root, cwd: cwd}
-		if err := e.checkSessionStore("", nil); err == nil {
+		if err := e.checkSessionStore("", nil, nil); err == nil {
 			matched = appendRoot(matched, root)
 		} else if errors.Is(err, errProjectSession) {
 			others = appendRoot(others, root)
@@ -78,11 +78,11 @@ func sessionCandidateRoots(target string, paths []string, cwd string) []string {
 }
 
 func sessionTargets(cwd string) (map[string]bool, map[string]string) {
-	available, reasons, _ := sessionTargetsFor(nil, "", cwd, nil)
+	available, reasons, _ := sessionTargetsFor(nil, "", cwd, nil, nil)
 	return available, reasons
 }
 
-func sessionTargetsFor(cfg M, dataDir, cwd string, selected map[string]string) (map[string]bool, map[string]string, map[string][]string) {
+func sessionTargetsFor(cfg M, dataDir, cwd string, selected, workBuddyLatest map[string]string) (map[string]bool, map[string]string, map[string][]string) {
 	roots, err := collectRootsFor(cfg, dataDir)
 	if err != nil {
 		return nil, nil, nil
@@ -113,7 +113,7 @@ func sessionTargetsFor(cfg M, dataDir, cwd string, selected map[string]string) (
 				root = want
 			}
 		}
-		err := (localSession{target: target, root: root, cwd: cwd}).checkSessionStore(selected[target], targetRoots)
+		err := (localSession{target: target, root: root, cwd: cwd}).checkSessionStore(selected[target], targetRoots, workBuddyLatest)
 		available[target] = err == nil
 		if err != nil {
 			reasons[target] = errSessionLayout.Error()
@@ -254,7 +254,7 @@ var (
 )
 
 // 预览阶段不建目录或改动索引；实际写入仍在事务内检查，避免选完项目后目标库发生变化。
-func (e localSession) checkSessionStore(selected string, choices map[string][]string) error {
+func (e localSession) checkSessionStore(selected string, choices map[string][]string, workBuddyLatest map[string]string) error {
 	path := e.root
 	switch e.target {
 	case "deepseek_harness":
@@ -318,7 +318,7 @@ func (e localSession) checkSessionStore(selected string, choices map[string][]st
 			return errProjectSession
 		}
 	case "workbuddy":
-		_, users, err := workBuddyAccounts(db)
+		_, users, err := workBuddyAccounts(db, workBuddyLatest)
 		if err != nil {
 			return err
 		}

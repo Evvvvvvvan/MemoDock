@@ -22,6 +22,7 @@ type transferInfo struct {
 	Issues                                     map[string]string
 	TargetRoots                                map[string][]string
 	TargetRootAccounts                         map[string]map[string]string
+	WorkBuddyLatest                            map[string]string
 	Count, Masked, Turns, Merged, Users, Intro int
 	LastUser, LastReply                        string
 	Codex, Unanswered                          bool
@@ -164,6 +165,9 @@ func (m *model) transferPanel(d *continueDraft) {
 				}
 				ui.Text(label).FontSize(12).Muted()
 				ui.Select(&chosen, options, func(path string) string {
+					if d.target == "workbuddy" && info.WorkBuddyLatest[path] != "" {
+						return fmt.Sprintf(tr("%s · 最近新建 %s"), path, adminDate(info.WorkBuddyLatest[path]))
+					}
 					return targetRootLabel(d.target, path, accounts[path])
 				}).Placeholder(placeholder).Invalid(stale).Width(0).Grow(1).Small().ListMaxWidth(640).Height(28).Disabled(d.busy || len(options) == 1 && !stale)
 			})

@@ -33,8 +33,9 @@ type adminPlan struct {
 	Capabilities map[string]bool
 }
 type adminSettings struct {
-	cli          cliStatus
-	report       *adminDiagnosis
+	cli             cliStatus
+	cliInstructions cliInstructionUI
+	report          *adminDiagnosis
 	backups      []adminBackup
 	login        map[string]bool
 	loginEnabled bool
@@ -64,6 +65,7 @@ func (m *model) loadAdminSettings() {
 	case "配对与安全":
 		// 访问权限和端口来自通用配置，无需读取扩展配对码或扫描数据库。
 		s.cli = checkCLI(m.service.DataDir)
+		s.cliInstructions.refresh()
 	default:
 		var entitlements adminPlan
 		m.adminRead("/api/entitlements", &entitlements, func() { s.plan = entitlements })

@@ -140,6 +140,14 @@ Grok Bot accepts `id`, `title`, `messages[{role,content}]` or `conversationId`, 
 
 **Multiple accounts**　Expand Claude Code or Antigravity and add a folder for the other account. Select only trusted folders. Keep the source and the MemoDock data folder outside one another. Removing a source stops collection from that path and keeps chats already saved. When importing a chat into either client, check the destination account and path first. For a custom Antigravity folder, switch to that account and look up the chat by title.
 
+**Codex and Antigravity in Orca**
+
+1. Under **Local sync**, expand Codex or Antigravity and add Orca’s data folder as an additional source. Grant access separately for each provider you use.
+2. Select the folder containing `agent-session-domain.db`, `agy-sessions`, `antigravity-chat`, `antigravity-agy-chat` or `codex-accounts` and click **Sync**. For narrower access, select an Antigravity `brain` or `agy-sessions` folder, or a Codex `sessions` or `archived_sessions` folder. The full data folder can cover several accounts. Choose only chats you have permission to archive.
+3. Choose **Projects** in the sidebar and select the original working directory. Use **Link chats** in the project view to assign chats that lack a folder, then review the original messages before saving a memory.
+
+MemoDock reads compatible local transcripts and Orca's chat database without switching accounts or writing back to Orca. The database reader takes visible user and assistant text from the current context. It excludes hidden or cleared messages, tool output and attachments. Native logs can contain different history. Clearing the original app does not delete copies already archived in MemoDock. Remote-only or incompatible histories cannot be recovered from this folder.
+
 ### Trae CN
 
 - **Older chats.** Export Markdown from Trae CN, then select **Import &amp; sync → Files → Trae CN Markdown…**. Check the speakers before confirming. If no speaker labels are recognized, the text stays together as one message. Dropping Markdown on the generic import area saves a document.

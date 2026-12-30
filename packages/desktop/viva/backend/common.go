@@ -144,7 +144,7 @@ func platformName(id string) string {
 var configMu sync.Mutex
 
 func supportsExtraSourceDirs(agent string) bool {
-	return agent == "claude_code" || agent == "antigravity"
+	return agent == "claude_code" || agent == "antigravity" || agent == "codex"
 }
 
 func mergeConfig(cfg, patch M) M {

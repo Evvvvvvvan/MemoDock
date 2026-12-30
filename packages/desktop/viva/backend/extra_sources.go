@@ -188,6 +188,24 @@ func expandAntigravityRoots(roots []string, dir string) []string {
 		}
 	}
 	visit(dir)
+	// Orca的托管聊天分别使用独立的ACP目录和按会话隔离的工作目录。
+	for _, name := range []string{"antigravity-chat", "antigravity-agy-chat"} {
+		home := filepath.Join(dir, name)
+		if sourceFolder(home) && sourceFolder(filepath.Join(home, "antigravity-acp")) {
+			visit(filepath.Join(home, "antigravity-acp"))
+		}
+	}
+	for _, slots := range []string{filepath.Join(dir, "agy-sessions"), filepath.Join(dir, ".gemini", "sessions")} {
+		if !sourceFolder(filepath.Dir(slots)) || !sourceFolder(slots) {
+			continue
+		}
+		items, _ := os.ReadDir(slots)
+		for _, slot := range items {
+			if slot.IsDir() && orcaSlot.MatchString(slot.Name()) {
+				visit(filepath.Join(slots, slot.Name()))
+			}
+		}
+	}
 	entries, _ := os.ReadDir(dir)
 	for _, entry := range entries {
 		if accountFolder(entry) {

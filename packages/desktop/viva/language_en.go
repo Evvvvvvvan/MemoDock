@@ -170,6 +170,7 @@ var englishText = map[string]string{
 	"还没有进度记录。切到「整理交接」，勾选原文后点击「记录进度」。": "No checkpoints yet. In Prepare handoff, select messages and click Save progress.",
 	"整理交接": "Prepare handoff",
 	"文件导入": "Files",
+	"使用Orca时可选择其数据目录。只同步当前来源的对话，不切换账号，也不向Orca写入。": "Choose Orca’s data folder to sync chats for this source only. MemoDock won’t switch accounts or write to Orca.",
 	"按来源": "Sources",
 	"按项目": "Projects",
 	"全部项目": "All projects",

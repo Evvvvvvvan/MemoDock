@@ -142,11 +142,21 @@ func TestDesktopLayoutBounds(t *testing.T) {
 					t.Fatal("提示未关闭或关闭后外观设置发生偏移")
 				}
 				m.pane = "import"
-				check(tr("导入与同步"), tr("文件导入"), tr("本地同步"), tr("网页扩展"), tr("本地文档"), tr("Pi 会话文件…"), tr("oh-my-pi 会话文件…"), tr("Trae CN 导出文件…"))
+				check(tr("导入与同步"), tr("文件导入"), tr("本地同步"), tr("网页扩展"), tr("本地文档"), tr("Pi 会话文件…"), tr("oh-my-pi 会话文件…"), tr("Trae CN 导出文件…"), tr("选择TXT或MD…"), tr("从剪贴板预览"))
 				m.pane = "webpair"
 				check(tr("生成配对码"), tr("复制地址"))
 				m.pane, m.adminState.settings.tab = "settings", "配对与安全"
 				check(tr("配对扩展"), tr("我的设备组"), tr("MCP接入"), tr("数据与备份"))
+				m.adminState.settings.cli = cliStatus{enabled: true, canSuggest: true}
+				m.adminState.settings.cliInstructions = cliInstructionUI{loaded: true, targets: []backend.CLIInstructionTarget{
+					{Name: "Codex", Path: "/sample/.codex/AGENTS.md"},
+					{Name: "Claude Code", Path: "/sample/.claude/CLAUDE.md", Installed: true},
+				}}
+				check()
+				if err := driver.Scroll(gfx.ScrollEvent{X: 510, Y: 260, DeltaY: 2400, Precise: true}); err != nil {
+					t.Fatal(err)
+				}
+				check(tr("全局 AI 指令"), tr("复制声明"), tr("注入声明…"), tr("移除声明…"), tr("检测环境"))
 				m.pane = "import"
 				m.format = "alma-link"
 				check(tr("Alma 关联"), tr("选择原始 Alma 导出"))

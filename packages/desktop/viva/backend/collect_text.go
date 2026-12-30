@@ -316,7 +316,7 @@ func (c *collectChat) antigravity(data []byte) error {
 	fullPath := filepath.Join(filepath.Dir(c.path), "transcript_full.jsonl")
 	byStep := map[string]M{}
 	byIndex := map[int]M{}
-	if c.path != fullPath && sourceRegular(fullPath) {
+	if !agChunk(c.path) && c.path != fullPath && sourceRegular(fullPath) {
 		full, err := os.ReadFile(fullPath)
 		if err != nil {
 			return err

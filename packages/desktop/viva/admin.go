@@ -829,8 +829,11 @@ func (m *model) sourceRow(source *adminAgent, busy bool) {
 						}
 					})
 				}
-				if id == "claude_code" || id == "antigravity" {
+				if id == "claude_code" || id == "antigravity" || id == "codex" {
 					adminGroup(tr("额外来源目录"), func() {
+						if id == "antigravity" || id == "codex" {
+							adminHint(tr("使用Orca时可选择其数据目录。只同步当前来源的对话，不切换账号，也不向Orca写入。"))
+						}
 						for _, path := range m.adminState.config.ExtraSourceDirs[id] {
 							ui.Key(path)
 							adminLine(func() {

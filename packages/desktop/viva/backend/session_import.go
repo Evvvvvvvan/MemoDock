@@ -57,6 +57,9 @@ func sessionCandidateRoots(target string, paths []string, cwd string) []string {
 	for _, path := range paths {
 		root := path
 		if target == "antigravity" {
+			if orcaBrain(path) || isOrcaJournal(target, path) {
+				continue
+			}
 			root = filepath.Join(filepath.Dir(path), "conversation_summaries.db")
 			if !sourceRegular(root) {
 				continue

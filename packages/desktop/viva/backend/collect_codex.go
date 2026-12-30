@@ -27,7 +27,8 @@ func codexGroups(files []string) map[string][]string {
 	groups := map[string][]string{}
 	for _, file := range files {
 		if match := codexRollout.FindStringSubmatch(filepath.Base(file)); match != nil {
-			groups[match[1]] = append(groups[match[1]], file)
+			key := filepath.Dir(codexSessionRoot(file)) + "\x00" + match[1]
+			groups[key] = append(groups[key], file)
 		}
 	}
 	result := map[string][]string{}
@@ -334,6 +335,8 @@ func (s *Store) codexGroup(paths []string, scan *sourceScan) (int, int, error) {
 			return 0, 0, errLogGap
 		}
 		input := c.record(leaf.info, leaf.mtime)
+		_, tracked := scan.old[leaf.path][StableID("codex", id)]
+		input["checkSourceDeletion"] = !scan.rescan && (!tracked || leaf.synced)
 		input["preserveSourceTitle"] = scan.rescan
 		scan.record(leaf.path, []M{input})
 		if scan.rescan || skipped > 0 {
@@ -355,10 +358,15 @@ func (s *Store) codexGroup(paths []string, scan *sourceScan) (int, int, error) {
 			return 0, 0, errLogGap
 		}
 	}
+	updated := 0
 	err := s.Transaction(func(tx *Store) error {
 		for _, input := range inputs {
-			if _, err := tx.Upsert(input); err != nil {
+			saved, err := tx.Upsert(input)
+			if err != nil {
 				return err
+			}
+			if saved["unchanged"] != true {
+				updated++
 			}
 		}
 		for _, v := range volumes {
@@ -373,5 +381,5 @@ func (s *Store) codexGroup(paths []string, scan *sourceScan) (int, int, error) {
 	if err != nil {
 		return 0, 0, err
 	}
-	return len(inputs), skipped, nil
+	return updated, skipped, nil
 }

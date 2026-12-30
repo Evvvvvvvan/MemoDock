@@ -144,15 +144,19 @@ func (scan *sourceScan) codexIndex(roots, files []string) (err error) {
 	scan.archive = map[string]string{}
 	byName := map[string]bool{}
 	for _, file := range files {
+		if isOrcaJournal("codex", file) {
+			continue
+		}
 		state := "active"
-		if len(roots) > 1 && roots[1] != "" && strings.HasPrefix(file, roots[1]+string(os.PathSeparator)) {
+		if filepath.Base(codexSessionRoot(file)) == "archived_sessions" {
 			state = "archived"
 		}
 		scan.archive[file] = state
 		byName[strings.TrimSuffix(filepath.Base(file), ".zst")] = true
 	}
 	var dbPath string
-	for _, root := range roots {
+	// 额外授权只涵盖选中的日志，不能用它访问上级账号目录的状态库。
+	for _, root := range roots[:min(2, len(roots))] {
 		if root != "" {
 			dbPath = filepath.Join(filepath.Dir(root), "state_5.sqlite")
 			break

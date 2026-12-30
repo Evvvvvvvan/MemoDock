@@ -12,6 +12,9 @@ import (
 func (scan *sourceScan) antigravityIndex(roots []string) error {
 	scan.workspaces = map[string][]string{}
 	for _, root := range roots {
+		if isOrcaJournal("antigravity", root) {
+			continue
+		}
 		dir := filepath.Dir(root)
 		path := filepath.Join(dir, "conversation_summaries.db")
 		if !sourceRegular(path) {
@@ -150,5 +153,5 @@ func (s *Store) refreshWorkspaces(index map[string][]string) (map[string]bool, e
 }
 
 func agConversationDir(path string) string {
-	return filepath.Dir(filepath.Dir(filepath.Dir(path)))
+	return filepath.Dir(filepath.Dir(agLogsDir(path)))
 }

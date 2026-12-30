@@ -29,6 +29,8 @@ func (d *continueDraft) targetState(id string) string {
 		return tr("会话已就绪")
 	case id == d.target && d.sessionPath != "":
 		return tr("已写入本机")
+	case id == "workbuddy" && len(d.info.TargetRoots[id]) > 1 && !slices.Contains(d.info.TargetRoots[id], d.targetRoots[id]):
+		return tr("请选择账号")
 	case d.info.Issues[id] != "":
 		if d.info.Issues[id] == "请先在目标工具里打开这个项目并创建一条对话，再重试。" {
 			return tr("项目未就绪")

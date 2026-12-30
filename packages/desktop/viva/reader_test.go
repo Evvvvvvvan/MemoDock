@@ -989,3 +989,18 @@ func testResumeRemovedStore(t *testing.T) {
 		t.Fatal("无法重新选择仍可用的会话库")
 	}
 }
+
+func TestWorkBuddyTransferChoice(t *testing.T) {
+	d := &continueDraft{}
+	d.target = "workbuddy"
+	d.info.TargetRoots = map[string][]string{"workbuddy": {"a", "b"}}
+	if d.selectedTargetRoot() != "" || d.targetState(d.target) != tr("请选择账号") {
+		t.Fatal("不能默认导入第一个账号")
+	}
+	d.rememberTargetRoot("b")
+	d.sessionPath, d.sessionID = "file", "before"
+	d.applyTransferInfo(transferInfo{TargetRoots: map[string][]string{"workbuddy": {"a"}}})
+	if !d.targetUnavailable() || d.sessionPath != "" || d.sessionID != "" || d.selectedTargetRoot() != "b" {
+		t.Fatal("原账号失效后，必须清理旧回执并重新选择")
+	}
+}

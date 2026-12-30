@@ -639,3 +639,71 @@ func TestNativeAntigravity(t *testing.T) {
 		t.Fatal("不应写入未识别版本", err)
 	}
 }
+
+func TestWorkBuddyAccountSelection(t *testing.T) {
+	s, opts, home := nativeFixture(t)
+	client := sessionFixtures(t, home, str(opts["cwd"]))["workbuddy"]
+	opts["target"] = "workbuddy"
+	source, err := s.transferSource(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cwd, err := filepath.EvalSymlinks(str(opts["cwd"]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := sessionUUID("workbuddy\x00" + cwd + "\x00" + source.origin)
+	if err := client.Exec("INSERT INTO sessions VALUES(?,?,'account','previous','Completed',1,1)", legacy, cwd); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Exec("INSERT INTO sessions VALUES('other','other','second','old','Completed',1,1)"); err != nil {
+		t.Fatal(err)
+	}
+	available, issues, choices := sessionTargetsFor(s.Config(), s.Dir, cwd, nil)
+	if available["workbuddy"] || issues["workbuddy"] == "" || strings.Join(choices["workbuddy"], ",") != "account,second" {
+		t.Fatal("多账号应显示选项且不默认选中", choices, issues)
+	}
+	for _, id := range []string{"", "deleted", "../other"} {
+		opts["targetRoot"] = id
+		if _, err := s.importSession(t.Context(), opts); !errors.Is(err, errAccount) {
+			t.Fatal("不可猜测未选择或失效的账号", id, err)
+		}
+	}
+	var ids, paths []string
+	for _, account := range choices["workbuddy"] {
+		opts["targetRoot"] = account
+		info, err := s.transferInfo(opts)
+		if err != nil || !info["targets"].(map[string]bool)["workbuddy"] {
+			t.Fatal("已选择本机账号，应允许写入", err)
+		}
+		out, err := s.importSession(t.Context(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, str(out["id"]))
+		paths = append(paths, str(out["path"]))
+		row, err := client.One("SELECT user_id FROM sessions WHERE id=?", out["id"])
+		if err != nil || row["user_id"] != account {
+			t.Fatal("会话归属错误", row, err)
+		}
+		again, err := s.importSession(t.Context(), opts)
+		if err != nil || again["existing"] != true || again["id"] != out["id"] {
+			t.Fatal("同一账号重复导入应复用", again, err)
+		}
+	}
+	if ids[0] != legacy || ids[0] == ids[1] || paths[0] == paths[1] {
+		t.Fatal("旧会话应按账号复用，其他账号必须独立", ids, paths)
+	}
+	if err := client.Exec("UPDATE sessions SET user_id='account' WHERE user_id='second'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.importSession(t.Context(), opts); !errors.Is(err, errAccount) {
+		t.Fatal("不能悄悄改用剩下的唯一账号", err)
+	}
+	if err := client.Exec("UPDATE sessions SET user_id='second' WHERE id='other'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.importSession(t.Context(), opts); !errors.Is(err, errSessionMismatch) {
+		t.Fatal("不能复用已转到别的账号的索引", err)
+	}
+}

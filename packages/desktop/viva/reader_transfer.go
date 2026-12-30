@@ -158,12 +158,16 @@ func (m *model) transferPanel(d *continueDraft) {
 			chosen := current
 			accounts := info.TargetRootAccounts[d.target]
 			ui.Row().FillWidth().Height(40).PadX(10).Items(ui.Center).Gap(10).Radius(8).Background(t.Muted).Children(func() {
-				ui.Text(tr("目标会话库")).FontSize(12).Muted()
+				label, placeholder := tr("目标会话库"), tr("请重新选择会话库")
+				if d.target == "workbuddy" {
+					label, placeholder = tr("目标账号"), tr("请选择账号")
+				}
+				ui.Text(label).FontSize(12).Muted()
 				ui.Select(&chosen, options, func(path string) string {
 					return targetRootLabel(d.target, path, accounts[path])
-				}).Placeholder(tr("请重新选择会话库")).Invalid(stale).Width(0).Grow(1).Small().ListMaxWidth(640).Height(28).Disabled(d.busy || len(options) == 1 && !stale)
+				}).Placeholder(placeholder).Invalid(stale).Width(0).Grow(1).Small().ListMaxWidth(640).Height(28).Disabled(d.busy || len(options) == 1 && !stale)
 			})
-			if !stale && (len(options) > 1 || accounts[current] != "") {
+			if d.target != "workbuddy" && !stale && (len(options) > 1 || accounts[current] != "") {
 				ui.Text(current).FillWidth().FontSize(12).Muted().Ellipsis().EllipsisTooltip(true)
 			}
 			if chosen != current && chosen != "" {
@@ -237,6 +241,9 @@ func (m *model) transferPanel(d *continueDraft) {
 
 func (d *continueDraft) instructions() string {
 	if d.targetUnavailable() {
+		if d.target == "workbuddy" {
+			return tr("原账号不可用，请重新选择账号或在WorkBuddy中创建会话后重新检查。")
+		}
 		return tr("原会话库不可用，请重新选择会话库或连接原目录后重新检查。")
 	}
 	if issue := d.info.Issues[d.target]; issue != "" {
@@ -311,7 +318,7 @@ func (d *continueDraft) instructions() string {
 	case "cursor":
 		return tr("写入 Cursor 项目的会话列表和正文。请先退出 Cursor，再导入。")
 	case "workbuddy":
-		return tr("需要唯一的本机账号和已有会话。导入后可请求 WorkBuddy 打开这条会话。")
+		return tr("请核对目标账号。只向该账号添加会话，不会合并历史或切换登录。")
 	case "qwen_work":
 		return tr("写入本机历史。登录后在相同项目下查找，办公端和命令行的列表可能不同。")
 	case "hermes":
@@ -595,12 +602,18 @@ func (d *transferState) selectedTargetRoot() string {
 		return chosen
 	}
 	if options := d.info.TargetRoots[d.target]; len(options) > 0 {
+		if d.target == "workbuddy" && len(options) > 1 {
+			return ""
+		}
 		return options[0]
 	}
 	return ""
 }
 
 func targetRootLabel(target, path, account string) string {
+	if target == "workbuddy" {
+		return path
+	}
 	clean := filepath.Clean(path)
 	if target == "antigravity" {
 		clean = filepath.Dir(clean)
@@ -714,7 +727,7 @@ func (m *model) startTransfer(d *continueDraft) {
 func (m *model) runTransfer(d *continueDraft, method string) {
 	params := map[string]any{"id": m.reader.ID, "syncedAt": m.reader.SyncedAt, "cwd": d.info.Cwd, "quoteIntro": d.quoteIntro, "target": d.target}
 	if method == "importSession" {
-		if d.targetUnavailable() {
+		if d.targetUnavailable() || d.target == "workbuddy" && len(d.info.TargetRoots[d.target]) > 1 && d.selectedTargetRoot() == "" {
 			return
 		}
 		if root := d.selectedTargetRoot(); root != "" {

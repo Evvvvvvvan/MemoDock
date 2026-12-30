@@ -14,7 +14,7 @@ import (
 type listManagement struct {
 	filterOpen               bool
 	timeRange, tag, batchTag string
-	sourceArchive            string
+	sourceArchive, project   string
 	tags                     []string
 	selection                map[string]bool
 	scope                    string
@@ -47,6 +47,13 @@ func (m *model) extraFilters(params url.Values) {
 	if f.sourceArchive != "" {
 		params.Set("sourceArchive", f.sourceArchive)
 	}
+	if f.project != "" {
+		dir := f.project
+		if dir == noProject {
+			dir = ""
+		}
+		params.Set("workspaceCwd", dir)
+	}
 	now := time.Now()
 	var from time.Time
 	switch f.timeRange {
@@ -61,7 +68,7 @@ func (m *model) extraFilters(params url.Values) {
 		params.Set("from", from.UTC().Format("2006-01-02T15:04:05.000Z"))
 	}
 	// 翻页保留选择，搜索或筛选范围变化后禁止误操作上一组会话。
-	scope := strings.Join([]string{params.Get("q"), params.Get("platform"), params.Get("starred"), f.tag, f.timeRange, f.sourceArchive}, "\x00")
+	scope := strings.Join([]string{params.Get("q"), params.Get("platform"), params.Get("starred"), f.tag, f.timeRange, f.sourceArchive, f.project}, "\x00")
 	if len(params) == 0 {
 		scope = "all"
 	}
@@ -114,6 +121,9 @@ func (m *model) listTools() {
 	}
 	f := &m.manage
 	var filters []string
+	if f.project != "" {
+		filters = append(filters, projectFilterLabel(f.project))
+	}
 	if m.filter != "" {
 		filters = append(filters, m.platformName(m.filter))
 	}
@@ -182,6 +192,15 @@ func (m *model) listTools() {
 	}
 	if f.filterOpen {
 		ui.Column().FillWidth().PadX(12).PadY(6).Gap(6).Children(func() {
+			if f.project != "" {
+				adminLine(func() {
+					ui.Text(projectFilterLabel(f.project)).Width(0).Grow(1).FontSize(12).Ellipsis().EllipsisTooltip(true)
+					if ui.Button(tr("全部项目")).XSmall().Ghost().Clicked() {
+						f.project = ""
+						m.searchList(false)
+					}
+				})
+			}
 			platforms := []string{""}
 			for _, platform := range m.platforms {
 				platforms = append(platforms, platform.ID)

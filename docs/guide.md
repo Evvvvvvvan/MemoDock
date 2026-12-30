@@ -214,6 +214,8 @@ Available text, reasoning sections and images depend on the page and its layout.
 
 ## Search and attachments
 
+In the expanded sidebar choose **Projects**. Search by path, expand a parent folder and select the original project to see its chats. Projects with the same name stay separate. Chats without a working folder use their manual project link, or appear under **No project**. Combine a project with keywords, source, date or tags. **All projects** clears just the project filter. Browsing does not change folder links or permissions.
+
 Choose **Filter → Source archive** in the chat list and select **All**, **Archived**, **Not archived** or **Unknown**. This describes the original app. Combine it with the app, keywords, stars, dates or tags. Sync after archiving or unarchiving a chat there. Moving a file keeps one copy when the source and chat ID stay the same.
 
 For Codex, MemoDock checks the active and archived folders and matching local thread index entries. For Hermes, ZCode, Cursor and OpenCode, it uses explicit archive flags or timestamps when present. Chats without a reliable signal stay under **Unknown**, including transcript-only Antigravity records, ordinary Claude Code and Pi sessions and compressed oh-my-pi logs without a flag. Age, compression and stars do not establish archive status.

@@ -201,3 +201,47 @@ func TestSearchPrefersCompleteSnippet(t *testing.T) {
 		}
 	}
 }
+
+func TestConversationProjects(t *testing.T) {
+	s := &service{Store: newStoreFixture(t)}
+	first, second := "/work/A_100%/Atlas", "/work/B/Atlas"
+	for i, dir := range []string{first, first, first, second, "", ""} {
+		row, err := s.Upsert(M{"externalId": strconv.Itoa(i), "platform": "codex", "workspaceCwd": dir,
+			"messages": []M{{"role": "user", "content": "map route"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 4 {
+			if err := s.Exec("INSERT INTO relay_links VALUES (?,?)", row["id"], second); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	raw, err := s.invoke(t.Context(), "conversationProjects", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := map[string]int{}
+	for _, row := range maps(raw) {
+		counts[str(row["directory"])] = integer(row["count"])
+	}
+	if counts[first] != 3 || counts[second] != 2 || counts[""] != 1 {
+		t.Fatal("应按原项目目录分组，含手动关联", counts)
+	}
+	for path, n := range counts {
+		params := M{"platform": "codex", "q": "route", "workspaceCwd": path, "window": 1, "index": 2}
+		page, err := s.queryConversations(params, true)
+		if err != nil || len(texts(page["ids"])) != n || len(maps(page["items"])) != 1 {
+			t.Fatal(path, page, err)
+		}
+		for _, id := range texts(page["ids"]) {
+			got, err := s.One("SELECT "+conversationProjectSQL+" AS folder FROM conversations c WHERE id=?", id)
+			if err != nil || got["folder"] != path {
+				t.Fatal("窗口含其他目录的会话", got, err)
+			}
+		}
+		if public, err := s.Search(params); err != nil || integer(public["total"]) != 6 {
+			t.Fatal("桌面项目筛选不能改变公共查询", err)
+		}
+	}
+}

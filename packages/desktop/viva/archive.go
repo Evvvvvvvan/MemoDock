@@ -88,6 +88,7 @@ type model struct {
 	compact           bool
 	folded, showEmpty [4]bool
 	tags              []tagSummary
+	projects          conversationTree
 
 	sidebarSplit, listSplit ui.SplitterState
 	layout                  desktopLayout
@@ -195,6 +196,9 @@ func (m *model) refresh() {
 		m.attachSearch(false)
 	}
 	m.refreshID++
+	if m.projects.tab == "projects" {
+		m.loadConversationProjects()
+	}
 	rev := m.refreshID
 	var tags struct{ Tags []tagSummary }
 	m.api("GET", "/api/tags", nil, &tags, func(err error) {

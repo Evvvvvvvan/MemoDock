@@ -45,6 +45,7 @@ type layoutPreferences struct {
 	Starred      bool         `json:"starred,omitempty"`
 	Tag          string       `json:"tag,omitempty"`
 	TimeRange    string       `json:"timeRange,omitempty"`
+	ChatProject  string       `json:"chatProject,omitempty"`
 	AgentArchive string       `json:"sourceArchive,omitempty"`
 	FileQuery    string       `json:"fileQuery,omitempty"`
 	FileKind     string       `json:"fileKind,omitempty"`
@@ -104,6 +105,10 @@ func (m *model) applyLayout() {
 	m.sidebarSplit.Pos, m.listSplit.Pos = p.Sidebar, p.List
 	m.compact, m.folded, m.showEmpty = p.Compact, p.Folded, p.ShowEmpty
 	m.filter, m.starred, m.manage.tag, m.manage.timeRange = p.Platform, p.Starred, p.Tag, p.TimeRange
+	m.manage.project = p.ChatProject
+	if p.ChatProject != "" {
+		m.projects.tab = "projects"
+	}
 	switch p.AgentArchive {
 	case "archived", "active", "unknown":
 		m.manage.sourceArchive = p.AgentArchive
@@ -130,7 +135,7 @@ func (m *model) applyLayout() {
 	if p.AllFiles.ID != "" {
 		m.fileView.saved = map[string]listPosition{"all": p.AllFiles}
 	}
-	if m.query != "" || m.starred || m.filter != "" || m.manage.tag != "" || m.manage.timeRange != "" || m.manage.sourceArchive != "" {
+	if m.query != "" || m.starred || m.filter != "" || m.manage.project != "" || m.manage.tag != "" || m.manage.timeRange != "" || m.manage.sourceArchive != "" {
 		m.rows, m.chatView.ids = nil, nil
 	} else if m.chatView.ids != nil {
 		m.chatView.replace(m.chatView.ids, m.chatView.start)
@@ -167,7 +172,7 @@ func (m *model) currentLayout() layoutPreferences {
 		LastVersion: m.changelog.lastVersion,
 		ChatList:    m.chatView.positionFor(m.manage.scope, strings.TrimSpace(m.query)), FileList: m.fileView.position, Attachments: m.pane == "attachments",
 		ChatQuery: m.query, Platform: m.filter, Starred: m.starred, Tag: m.manage.tag, TimeRange: m.manage.timeRange,
-		AgentArchive: m.manage.sourceArchive,
+		AgentArchive: m.manage.sourceArchive, ChatProject: m.manage.project,
 
 		FileQuery: m.attachQuery, FileKind: m.attachKind,
 		Sidebar: preferredWidth(&m.sidebarSplit, m.layout.preference.Sidebar),

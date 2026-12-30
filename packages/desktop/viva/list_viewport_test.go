@@ -179,6 +179,7 @@ func TestListClearFilters(t *testing.T) {
 	m.chatView.position, m.fileView.position = chat, file
 	m.query, m.attachQuery, m.attachKind = "query", "png", "image"
 	m.manage.sourceArchive = "archived"
+	m.manage.project = "/Atlas"
 	m.manage.selection = map[string]bool{"chat": true}
 	m.listFilters()
 	if m.manage.selection != nil || m.listFilters().Get("sourceArchive") != "archived" {
@@ -195,7 +196,7 @@ func TestListClearFilters(t *testing.T) {
 	if err := next.restoreLayout(dir); err != nil {
 		t.Fatal(err)
 	}
-	if next.query != m.query || next.attachQuery != m.attachQuery || next.attachKind != m.attachKind || next.manage.sourceArchive != "archived" ||
+	if next.query != m.query || next.attachQuery != m.attachQuery || next.attachKind != m.attachKind || next.manage.sourceArchive != "archived" || next.manage.project != "/Atlas" || next.projects.tab != "projects" ||
 		next.chatView.position != m.chatView.position || next.fileView.position != m.fileView.position {
 		t.Fatal("筛选条件和对应位置需要一起恢复")
 	}
@@ -208,7 +209,73 @@ func TestListClearFilters(t *testing.T) {
 		t.Fatal("重启后清除筛选应返回原列表位置")
 	}
 	p := next.currentLayout()
-	if p.ChatQuery != "" || p.AgentArchive != "" || p.FileQuery != "" || p.AllChats.ID != "" || p.AllFiles.ID != "" {
+	if p.ChatQuery != "" || p.AgentArchive != "" || p.ChatProject != "" || p.FileQuery != "" || p.AllChats.ID != "" || p.AllFiles.ID != "" {
 		t.Fatal("清除筛选后仍会写入旧查询或冗余位置")
+	}
+}
+
+func TestProjectTree(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer useEnglish.Store(useEnglish.Load())
+	for _, english := range []bool{false, true} {
+		useEnglish.Store(english)
+		m := &model{ctx: t.Context(), icons: map[string]gfx.Bitmap{}, pending: map[int64]callback{}, requests: make(chan []byte, 12)}
+		m.sidebarSplit.Pos = 184
+		m.loadSymbols()
+		page := ui.NewPage(ui.PageConfig{View: func() { ui.Row().Fill().Children(m.sidebar) }})
+		driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 980, Height: 610, Invalidator: &m.wake}), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		find := func(label string) gfx.Rect {
+			t.Helper()
+			if err := driver.Paint(); err != nil {
+				t.Fatal(err)
+			}
+			for _, h := range driver.Snapshot().Hits {
+				if !h.Backdrop && !h.IsLabel && h.Label == label {
+					return h.Bounds
+				}
+			}
+			return gfx.Rect{}
+		}
+		click := func(label string) {
+			t.Helper()
+			b := find(label)
+			if b.Width < 12 || b.Height < 12 || b.X+b.Width > m.sidebarSplit.Pos {
+				t.Fatal("缺失项目操作", label, b)
+			}
+			if err := driver.Click(b.X+b.Width/2, b.Y+b.Height/2); err != nil {
+				t.Fatal(err)
+			}
+		}
+		click(tr("按项目"))
+		if m.projects.tab != "projects" || m.pending[1].done == nil {
+			t.Fatal("未按需读取项目")
+		}
+		m.pending[1].done(json.RawMessage(`[{"directory":"/one/Atlas","count":3},{"directory":"/two/Atlas","count":2},{"directory":"","count":1}]`), nil)
+		if find("/one/Atlas").X <= find("/one/").X {
+			t.Fatal("子项目没有缩进")
+		}
+		click("/one/")
+		if find("/one/Atlas").Width != 0 || find("/two/Atlas").Width == 0 {
+			t.Fatal("同名项目不能联动折叠")
+		}
+		m.query, m.filter = "map", "codex"
+		m.manage.selection = map[string]bool{"old": true}
+		click("/two/Atlas")
+		if m.listFilters().Get("workspaceCwd") != "/two/Atlas" || m.manage.selection != nil || m.filter != "codex" || m.query != "map" {
+			t.Fatal("切换项目应保留检索条件并清除旧选择")
+		}
+		click(tr("未指定项目"))
+		if !m.listFilters().Has("workspaceCwd") || m.listFilters().Get("workspaceCwd") != "" {
+			t.Fatal("未指定项目不同于全部项目")
+		}
+		click(tr("全部项目"))
+		if m.listFilters().Has("workspaceCwd") {
+			t.Fatal("未清除项目条件")
+		}
+		driver.Close()
 	}
 }

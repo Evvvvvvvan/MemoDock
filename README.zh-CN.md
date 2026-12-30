@@ -19,9 +19,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="下载Mac版ZIP（Apple芯片），7.6 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-x64.zip"><img src="docs/readme/macos-x64.svg" width="156" height="46" alt="下载Mac版ZIP（Intel），8.5 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="下载Windows安装包，8.7 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="下载Mac版ZIP（Apple芯片），7.7 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-x64.zip"><img src="docs/readme/macos-x64.svg" width="156" height="46" alt="下载Mac版ZIP（Intel），8.6 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="下载Windows安装包，约10 MiB"></a>
   <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="下载Chrome和Edge扩展，0.34 MiB"></a>
   <a href="https://docs.qq.com/doc/DUFpJcFBHdWNkVm9G" title="记忆坞微信交流群，在腾讯文档查看进群二维码"><img src="docs/readme/wechat-zh.svg" width="156" height="46" alt="记忆坞微信交流群，在腾讯文档查看进群二维码"></a>
 </p>
@@ -292,7 +292,7 @@ Codex、Claude Code、Gemini CLI、Cursor、OpenCode、DeepSeek Harness、Hermes
 
 ## 技术实现
 
-我希望记忆坞能一直开着，想查一句话时随手就能查。我用Go和[Viva](https://github.com/vivaui/viva)构建了桌面端。Mac版ZIP（Apple芯片）为7.6 MiB，Windows安装包为8.7 MiB。全文检索在本机运行，不用先下载模型。
+我希望记忆坞能一直开着，想查一句话时随手就能查。我用Go和[Viva](https://github.com/vivaui/viva)构建了桌面端。Mac版ZIP（Apple芯片）为7.7 MiB，Windows安装包约10 MiB。全文检索在本机运行，不用先下载模型。
 
 **内存占用。** 在一台Mac上测试v0.0.13时，本地归档中有252段对话、11,852条消息和206条附件记录。用系统进程接口采样21次，物理内存占用的中位数约为111 MiB。这个数字只反映当时的负载。
 

@@ -19,9 +19,9 @@ I built **MemoDock** to keep my chats on my computer. When I switch tools, I can
 </p>
 
 <p align="center">
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="Download Mac ZIP for Apple silicon, 7.6 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-x64.zip"><img src="docs/readme/macos-x64.svg" width="156" height="46" alt="Download Mac ZIP for Intel, 8.5 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="Download Windows installer, 8.7 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="Download Mac ZIP for Apple silicon, 7.7 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-x64.zip"><img src="docs/readme/macos-x64.svg" width="156" height="46" alt="Download Mac ZIP for Intel, 8.6 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="Download Windows installer, about 10 MiB"></a>
   <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="Download Chrome and Edge extension, 0.34 MiB"></a>
   <a href="https://docs.qq.com/doc/DUFpJcFBHdWNkVm9G" title="Join the MemoDock WeChat group. View the QR code in Tencent Docs."><img src="docs/readme/wechat-en.svg" width="156" height="46" alt="Join the MemoDock WeChat group. View the QR code in Tencent Docs."></a>
 </p>
@@ -292,7 +292,7 @@ The original archive connection offers [10 tools](docs/mcp.md#tools). Select a c
 
 ## Under the hood
 
-I wanted to leave MemoDock running while I worked and look things up as I went. I built the desktop app in Go with [Viva](https://github.com/vivaui/viva). The Mac ZIP is 7.6 MiB for Apple silicon and 8.5 MiB for Intel. The Windows installer is 8.7 MiB. Full-text search runs locally without a model download.
+I wanted to leave MemoDock running while I worked and look things up as I went. I built the desktop app in Go with [Viva](https://github.com/vivaui/viva). The Mac ZIP is 7.7 MiB for Apple silicon and 8.6 MiB for Intel. The Windows installer is about 10 MiB. Full-text search runs locally without a model download.
 
 **Memory use on one Mac.** The v0.0.13 archive held 252 conversations, 11,852 messages and 206 attachment records. Over 21 readings from the OS process API, the median physical memory footprint was about 111 MiB for that workload.
 

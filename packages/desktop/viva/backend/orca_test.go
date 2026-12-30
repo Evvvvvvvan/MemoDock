@@ -39,6 +39,18 @@ func TestOrcaSourceFolders(t *testing.T) {
 			t.Fatal("未授权的目录不应被采集", agent, out, err)
 		}
 	}
+	if _, err := s.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	detected, err := s.Detect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range detected {
+		if row["agent"] == "antigravity" && (row["rootPath"] != root || !slices.Equal(texts(row["rootPaths"]), []string{root})) {
+			t.Fatal("额外来源只展示授权目录", row["rootPaths"])
+		}
+	}
 	roots, err := collectRootsFor(cfg, s.Dir)
 	if err != nil {
 		t.Fatal(err)

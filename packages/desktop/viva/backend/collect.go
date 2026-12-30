@@ -336,6 +336,17 @@ func (s *Store) Detect() ([]M, error) {
 	buf := make([]byte, 65536)
 	for _, id := range LocalAgents {
 		dirs := roots[id]
+		// 扫描按会话进行，设置页只展示授权的Orca目录，不铺开内部隔离路径。
+		displayDir := func(path string) string {
+			if id == "antigravity" && orcaBrain(path) || isOrcaJournal(id, path) {
+				for _, dir := range texts(obj(cfg["extraSourceDirs"])[id]) {
+					if rel, err := filepath.Rel(dir, path); err == nil && filepath.IsLocal(rel) {
+						return dir
+					}
+				}
+			}
+			return path
+		}
 		root := dirs[0]
 		exists := false
 		for _, dir := range dirs {
@@ -344,7 +355,7 @@ func (s *Store) Detect() ([]M, error) {
 			}
 			if _, e := os.Stat(dir); e == nil {
 				if id != "trae_cn" {
-					root = dir
+					root = displayDir(dir)
 				}
 				exists = true
 				break
@@ -393,8 +404,8 @@ func (s *Store) Detect() ([]M, error) {
 		if supportsExtraSourceDirs(id) {
 			var rootPaths []string
 			for _, dir := range dirs {
-				if sourceFolder(dir) {
-					rootPaths = append(rootPaths, dir)
+				if sourceFolder(dir) || isOrcaJournal(id, dir) {
+					rootPaths = appendRoot(rootPaths, displayDir(dir))
 				}
 			}
 			row["rootPaths"] = rootPaths

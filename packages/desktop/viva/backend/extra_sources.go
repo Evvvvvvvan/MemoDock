@@ -175,19 +175,53 @@ func expandAntigravityRoots(roots []string, dir string) []string {
 	if filepath.Base(dir) == "brain" {
 		return appendRoot(roots, dir)
 	}
-	visit := func(profile string) {
-		if brain := filepath.Join(profile, "brain"); sourceFolder(brain) {
-			roots = appendRoot(roots, brain)
+	// Orca每段会话可能独占一个目录。用已规范化的路径去重，避免逐个扫描此前所有会话。
+	seen := make(map[string]bool, len(roots))
+	key := func(path string) string {
+		if runtime.GOOS == "windows" {
+			return strings.ToLower(path)
 		}
+		return path
+	}
+	for _, path := range roots {
+		seen[key(path)] = true
+	}
+	addBrain := func(path string) {
+		id := key(path)
+		if !seen[id] && sourceFolder(path) {
+			roots = append(roots, path)
+			seen[id] = true
+		}
+	}
+	visit := func(profile string) {
+		addBrain(filepath.Join(profile, "brain"))
 		if sourceFolder(filepath.Join(profile, ".gemini")) {
 			for _, brain := range antigravityBrains(profile) {
-				if sourceFolder(filepath.Dir(brain)) && sourceFolder(brain) {
-					roots = appendRoot(roots, brain)
+				if sourceFolder(filepath.Dir(brain)) {
+					addBrain(brain)
 				}
 			}
 		}
 	}
 	visit(dir)
+	// Orca的托管聊天分别使用独立的ACP目录和按会话隔离的工作目录。
+	for _, name := range []string{"antigravity-chat", "antigravity-agy-chat"} {
+		home := filepath.Join(dir, name)
+		if sourceFolder(home) && sourceFolder(filepath.Join(home, "antigravity-acp")) {
+			visit(filepath.Join(home, "antigravity-acp"))
+		}
+	}
+	for _, slots := range []string{filepath.Join(dir, "agy-sessions"), filepath.Join(dir, ".gemini", "sessions")} {
+		if !sourceFolder(filepath.Dir(slots)) || !sourceFolder(slots) {
+			continue
+		}
+		items, _ := os.ReadDir(slots)
+		for _, slot := range items {
+			if slot.IsDir() && orcaSlot.MatchString(slot.Name()) {
+				addBrain(filepath.Join(slots, slot.Name(), "brain"))
+			}
+		}
+	}
 	entries, _ := os.ReadDir(dir)
 	for _, entry := range entries {
 		if accountFolder(entry) {

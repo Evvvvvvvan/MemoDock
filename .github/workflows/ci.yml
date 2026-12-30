@@ -291,6 +291,8 @@ jobs:
         if: ${{ !cancelled() && steps.test_files.outcome == 'success' }}
         run: |
           $env:MEMODOCK_TEST_ASSETS = (Resolve-Path "Preview build/MemoDock/Resources/assets").Path
+          ./tests-bin/launcher.test.exe '-test.v'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tests-bin/devicelink.test.exe '-test.v'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tests-bin/filelock.test.exe '-test.v'
@@ -298,18 +300,18 @@ jobs:
           ./tests-bin/update.test.exe '-test.v' '-test.run' '^(TestFeed.*|TestUpgrade.*)$'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $cases = @(
-            'TestWindowsCLIPathChange', 'TestWindowsCLILauncher', 'TestConversationBrand',
+            'TestWindowsCLIPathChange', 'TestWindowsCLIPathLookupAndStandaloneOwnership', 'TestWindowsCLILauncher', 'TestCLIInstructionUIState', 'TestConversationBrand',
             'TestWindowsClaudeResumeEnvironment',
             'TestWorkspaceControls',
             'TestWorkspaceNavigation', 'TestContextEvidenceReturn', 'TestContextEditorEvidenceReturn', 'TestReaderNavigationLabels', 'TestDevicePage', 'TestOneClickDeviceSync', 'TestNativeAdminViews', 'TestRelayNavigationAndCancel', 'TestRelayProjectSwitchIgnoresEarlierResults',
-            'TestDevicePanel', 'TestSidebarDisclosure', 'TestProjectContextPanel', 'TestEditedDraftPrivacy', 'TestBlankMessageActions', 'TestUpdateOfferRefresh',
+            'TestDevicePanel', 'TestSidebarDisclosure', 'TestProjectTree', 'TestProjectContextPanel', 'TestEditedDraftPrivacy', 'TestBlankMessageActions', 'TestUpdateOfferRefresh',
             'TestReaderReloadErrors', 'TestRelayDraftRecovery', 'TestRelayDetachDuringSync',
             'TestUpdateSettings', 'TestUpdateRestartGuard', 'TestReleaseHistory', 'TestReleaseStartup', 'TestReleaseDisplay',
             'TestWindowsEmbeddedResources', 'TestWindowsMathJSRT', 'TestWindowsMathUntrustedScript',
             'TestOfflineMathLayout', 'TestReaderFormulaBoundaries', 'TestReaderFormulaAndLinks',
             'TestDesktopLanguage', 'TestArchiveLayoutFile', 'TestArchiveLayout', 'TestArchivePreview', 'TestDataDirectoryAfterLayout',
             'TestSyncKeepsEditedDraft', 'TestDraftChangesNeedReview', 'TestReopenTransfer', 'TestResumeDestination', 'TestLocalSessionLinks',
-            'TestTransferScope', 'TestCommandResultNavigation', 'TestCommandPreview',
+            'TestTransferScope', 'TestWorkBuddyTransferChoice', 'TestCommandResultNavigation', 'TestCommandPreview',
             'TestDraftSyncAndSourceJump', 'TestDraftSyncOptionsOnly', 'TestHandoffNavigation',
             'TestReaderScopeAndMessageMatching', 'TestReaderOpenLatest', 'TestReaderWheelHistory',
             'TestReaderMessageFlow', 'TestReaderPromptPreview', 'TestReaderQuestionNavigation',
@@ -341,8 +343,11 @@ jobs:
           Set-Location packages/desktop/viva/backend
           $cases = @(
             'TestProjectEvidenceAfterRedaction', 'TestAgentCLIAccess', 'TestAgentCLI', 'TestAgentCLIVisibleResults',
+            'TestMergeCLIInstruction', 'TestCLIInstructionApplyAndBackup', 'TestCLIInstructionExactRoundTrip',
+            'TestCLIInstructionBackupConflict', 'TestCLIInstructionStalePreview',
             'TestAgentCLIMove', 'TestCollectRootsForExtraSources', 'TestValidateExtraSourceDirs',
-            'TestExtraSourceDirsSaveMergeAndClear', 'TestAntigravityExtraSourceAndMedia',
+            'TestExtraSourceDirsSaveMergeAndClear', 'TestOrcaSourceFolders', 'TestOrcaJournal', 'TestOrcaChunkedHistory',
+            'TestAntigravityExtraSourceAndMedia',
             'TestClaudeDuplicateGroupingUsesParsedSessionID', 'TestClaudeDuplicatePromotionAndParseFailure',
             'TestAntigravityCLIImportAndTargetRoot', 'TestClaudeExtraTargetRootImport', 'TestSessionTargetAccounts',
             'TestExtraSourceCopyHistory', 'TestExtraSourceMoveBoundary', 'TestExtraSourceRetainsDetails',
@@ -366,14 +371,14 @@ jobs:
             'TestProjectProgress', 'TestProjectExtraction',
             'TestNativeMCPClients', 'TestNativeStdio', 'TestNativeSecurityAndPairing',
             'TestWindowsCodexImportLive', 'TestWindowsCodexArchiveLive', 'TestSearchLiteral', 'TestSearchPrefersCompleteSnippet',
-            'TestDesktopListWindow', 'TestFirstPageResume',
+            'TestDesktopListWindow', 'TestConversationProjects', 'TestFirstPageResume',
             'TestCodexStream', 'TestCollectCodexActiveHistory', 'TestCollectMediaCodexArchive',
             'TestAdditionalLocalSessions', 'TestCodexVolumeChain', 'TestCodexImportTranscript',
             'TestDraftSourceBoundaries', 'TestDesktopAttachmentSearch', 'TestRelayRecoveredDraftFiles',
             'TestDraftMasksBeforeClipping', 'TestDraftLanguagePreservesConversation', 'TestProjectHandoffLanguage',
-            'TestNativeImport', 'TestNativeImportStores', 'TestNativeImportClientHistory', 'TestNativeImportTransaction', 'TestClaudeDesktopImport',
+            'TestNativeImport', 'TestNativeImportStores', 'TestWorkBuddyAccountSelection', 'TestNativeImportClientHistory', 'TestNativeImportTransaction', 'TestClaudeDesktopImport',
             'TestNativeAntigravity', 'TestWebHandoff',
-            'TestPiNativeSession', 'TestPiHistory', 'TestOmpNativeSession', 'TestTraeCapture', 'TestTraePackagedHook', 'TestTraeHistory',
+            'TestPiNativeSession', 'TestPiHistory', 'TestOmpNativeSession', 'TestTraeCapture', 'TestTraePackagedHook', 'TestTraeHistory', 'TestDoubaoDesktopImport',
             'TestWorkBuddyTitleRecovery', 'TestWorkBuddyQueryTitle', 'TestZCodeSplitHistory', 'TestGeminiWebTitles',
             'TestChatGPTShards', 'TestChatGPTLocalLargeZIP', 'TestImportZipRoundTrip', 'TestImportActiveBranchAndGemini',
             'TestSourceArchive', 'TestSourceArchiveDatabase', 'TestSourceRescan', 'TestCollectMediaCodexSubagent',

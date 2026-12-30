@@ -191,7 +191,7 @@ func (m *collectMedia) antigravityUpload(log, text string, item M, allowedRoots 
 		}
 	}
 	if !local || err != nil || allowed == "" ||
-		filepath.Dir(log) != filepath.Join(session, ".system_generated/logs") ||
+		agLogsDir(log) != filepath.Join(session, ".system_generated/logs") ||
 		path != filepath.Join(session, ".user_uploaded", name) {
 		m.reference(name, collectDeclaredMime(str(item["mime_type"])))
 		return text

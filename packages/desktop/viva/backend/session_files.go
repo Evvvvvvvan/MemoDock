@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -108,7 +109,7 @@ func (e localSession) installGemini() (M, error) {
 	return e.installFile(path, []byte(jsonText(record)), e.lines, nil)
 }
 
-func workBuddyOwner(db *Store) (map[string]bool, any, error) {
+func workBuddyAccounts(db *Store, latest map[string]string) (map[string]bool, []string, error) {
 	columns, err := sessionColumns(db, "sessions", "id", "cwd", "created_at")
 	if err != nil {
 		return nil, nil, err
@@ -116,17 +117,43 @@ func workBuddyOwner(db *Store) (map[string]bool, any, error) {
 	if !columns["title"] && !columns["name"] {
 		return nil, nil, errSessionLayout
 	}
-	if columns["user_id"] {
-		users, err := db.Query("SELECT DISTINCT user_id FROM sessions WHERE user_id IS NOT NULL AND user_id<>'' LIMIT 2")
-		if err != nil {
-			return nil, nil, err
-		}
-		if len(users) != 1 {
+	if !columns["user_id"] {
+		return columns, nil, nil
+	}
+	rows, err := db.Query("SELECT CAST(user_id AS TEXT) AS account, MAX(created_at) AS last_created FROM sessions " +
+		"WHERE user_id IS NOT NULL AND user_id<>'' GROUP BY CAST(user_id AS TEXT) ORDER BY account")
+	if err != nil {
+		return nil, nil, err
+	}
+	users := make([]string, 0, len(rows))
+	for _, row := range rows {
+		id := str(row["account"])
+		if id == "" || id != sanitizeAccountLabel(id) {
 			return nil, nil, errAccount
 		}
-		return columns, users[0]["user_id"], nil
+		users = append(users, id)
+		// 最近建档时间只供本人核对，不作为当前登录身份或默认选择。
+		if latest != nil {
+			if stamp := collectTime(row["last_created"]); stamp != "" {
+				latest[id] = stamp
+			}
+		}
 	}
-	return columns, nil, nil
+	return columns, users, nil
+}
+
+func workBuddyOwner(users []string, selected string) (string, error) {
+	// 旧版索引没有账号列。带账号列但尚无有效会话时必须等待目标工具建档。
+	if users == nil && selected == "" {
+		return "", nil
+	}
+	if selected == "" && len(users) == 1 {
+		return users[0], nil
+	}
+	if !slices.Contains(users, selected) {
+		return "", errAccount
+	}
+	return selected, nil
 }
 
 // WorkBuddy 按真实工作区路径查找对话，保留空格、句点和非拉丁字符。
@@ -145,20 +172,34 @@ func workBuddyProject(cwd string) string {
 	return strings.ToValidUTF8(name[:180], "") + "-" + strconv.FormatUint(uint64(value), 36)
 }
 
-func (e localSession) installWorkBuddy() (M, error) {
+func (e localSession) installWorkBuddy(selected string) (M, error) {
 	db, err := sessionDatabase(filepath.Join(filepath.Dir(e.root), "workbuddy.db"))
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	columns, owner, err := workBuddyOwner(db)
+	columns, users, err := workBuddyAccounts(db, nil)
 	if err != nil {
 		return nil, err
+	}
+	owner, err := workBuddyOwner(users, selected)
+	if err != nil {
+		return nil, err
+	}
+	if owner != "" {
+		// 仅原账号可复用早期未区分账号的编号，其他账号独立续写。
+		old, err := db.One("SELECT CAST(user_id AS TEXT) AS account FROM sessions WHERE id=?", e.id)
+		if err != nil {
+			return nil, err
+		}
+		if old["account"] != owner {
+			e.id = sessionUUID(e.id + "\x00" + owner)
+		}
 	}
 	// 文件与桌面端的历史索引必须指向相同的项目和账号，不能在多账号之间猜测归属。
 	stamp := time.Now().UnixMilli()
 	fields := M{"id": e.id, "cwd": e.cwd, "created_at": stamp, "updated_at": stamp, "last_active_at": stamp, "title": e.title, "custom_title": e.title, "name": e.title, "status": "Completed", "mode": "ask", "is_background_automation": 0}
-	if owner != nil {
+	if owner != "" {
 		fields["user_id"] = owner
 	}
 	slug := workBuddyProject(e.cwd)
@@ -216,6 +257,16 @@ func (e localSession) installWorkBuddy() (M, error) {
 	}
 	return e.installFile(path, buf.Bytes(), lines, func() error {
 		return db.Transaction(func(tx *Store) error {
+			// 取得写锁后再确认账号仍可用。预览后若切换了库，不把正文交给剩下的账号。
+			if owner != "" {
+				row, err := tx.One("SELECT 1 AS present FROM sessions WHERE CAST(user_id AS TEXT)=? LIMIT 1", owner)
+				if err != nil {
+					return err
+				}
+				if row == nil {
+					return errAccount
+				}
+			}
 			old, err := tx.One("SELECT cwd FROM sessions WHERE id=?", e.id)
 			if err != nil {
 				return err
@@ -225,7 +276,13 @@ func (e localSession) installWorkBuddy() (M, error) {
 					return err
 				}
 			}
-			found, err := tx.One("SELECT id FROM sessions WHERE id=? AND cwd=?", e.id, e.cwd)
+			query := "SELECT id FROM sessions WHERE id=? AND cwd=?"
+			args := []any{e.id, e.cwd}
+			if owner != "" {
+				query += " AND CAST(user_id AS TEXT)=?"
+				args = append(args, owner)
+			}
+			found, err := tx.One(query, args...)
 			if err != nil {
 				return err
 			}

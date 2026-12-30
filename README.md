@@ -19,10 +19,10 @@ I built **MemoDock** to keep my chats on my computer. When I switch tools, I can
 </p>
 
 <p align="center">
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="Download Mac ZIP for Apple silicon, 7.6 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-x64.zip"><img src="docs/readme/macos-x64.svg" width="156" height="46" alt="Download Mac ZIP for Intel, 8.5 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="Download Windows installer, 8.7 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="Download Chrome and Edge extension, 0.34 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="Download Mac ZIP for Apple silicon, 7.7 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-x64.zip"><img src="docs/readme/macos-x64.svg" width="156" height="46" alt="Download Mac ZIP for Intel, 8.6 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="Download Windows installer, about 10 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="Download Chrome and Edge extension, 0.34 MiB"></a>
   <a href="https://docs.qq.com/doc/DUFpJcFBHdWNkVm9G" title="Join the MemoDock WeChat group. View the QR code in Tencent Docs."><img src="docs/readme/wechat-en.svg" width="156" height="46" alt="Join the MemoDock WeChat group. View the QR code in Tencent Docs."></a>
 </p>
 
@@ -193,19 +193,19 @@ I like seeing AI companies compete. I can use whichever tool works best today an
 
 [Latest release](https://github.com/Evvvvvvvan/MemoDock/releases/latest) · [Changes and instructions by version](CHANGELOG.md). On development branches, the table may list a version that has not shipped yet.
 
-| Platform | Download v0.0.30 | Other options |
+| Platform | Download v0.0.31 | Other options |
 | --- | --- | --- |
-| macOS 14+ · Apple silicon | [App ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-arm64.dmg) |
-| macOS 14+ · Intel (x86_64) | [App ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-x64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-x64.dmg) |
-| Windows x64 | [Installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-windows-x64-setup.exe) | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-windows-x64.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-windows-x64.zip) |
-| Chrome or Edge 116+ | [Browser extension](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-browser-extension.zip) | [Install and pair](docs/guide.md#browser-extension) |
+| macOS 14+ · Apple silicon | [App ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-arm64.dmg) |
+| macOS 14+ · Intel (x86_64) | [App ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-x64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-x64.dmg) |
+| Windows x64 | [Installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-windows-x64-setup.exe) | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-windows-x64.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-windows-x64.zip) |
+| Chrome or Edge 116+ | [Browser extension](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-browser-extension.zip) | [Install and pair](docs/guide.md#browser-extension) |
 
-See the [release page](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.30) for download sizes. The Mac app has an ad hoc signature and no Apple notarization. Windows executables are unsigned. [Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/SHA256SUMS.txt) before opening it.
+See the [release page](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.31) for download sizes. The Mac app has an ad hoc signature and no Apple notarization. Windows executables are unsigned. [Check your download](docs/guide.md#install-the-desktop-app) against [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/SHA256SUMS.txt) before opening it.
 
 1. **Launch the desktop app.** On a Mac, drag MemoDock into Applications first and launch it there. [Trouble updating?](docs/guide.md#update-memodock) MemoDock syncs supported local histories on first launch. Adjust individual sources under **Import &amp; sync → Local sync**. To try only the samples, use a separate computer account with no personal history.
 2. **Pair the extension if you use web chats.** Unzip the extension, enable developer mode in your browser’s extension manager and choose **Load unpacked**. Open the extension and choose **Auto-save** or **Manual only**. In MemoDock, choose **Import &amp; sync → Web extension → Generate code**. Enter the six digits in the extension side panel. Auto-save runs when a reply finishes. In manual mode, select **Sync now**.
 3. **Find a message.** Open **Quick actions** at the top of the sidebar (`⌘ K` or `Ctrl+K`) and type a phrase or filename. Open a result and select **Import &amp; continue** to choose a destination.
-4. **Use more than one computer.** Run 0.0.30 on both computers on the same local network. On the one you keep online, choose **Devices → Device group → Start syncing**, then **Copy sync invite**. On the other, open **Devices → I have an invite**, paste it and choose **Join &amp; sync**. Both computers sync their entire archives, so share the invite privately with your own device. [Other networks, cloud storage and recovery](docs/devices.md).
+4. **Use more than one computer.** Run 0.0.31 on both computers on the same local network. On the one you keep online, choose **Devices → Device group → Start syncing**, then **Copy sync invite**. On the other, open **Devices → I have an invite**, paste it and choose **Join &amp; sync**. Both computers sync their entire archives, so share the invite privately with your own device. [Other networks, cloud storage and recovery](docs/devices.md).
 
 **Try these examples.** Open [nine fictional chats with two text attachments](docs/readme/cases/chats-en.json), choose **Download raw file** and drop the JSON into **Import &amp; sync → Files**. Search for `first step` and open “The opening line I want to keep”. To try project memory, link “Shorter answers, please” and “Keep it in my voice” to the same project and choose which messages to keep.
 
@@ -292,7 +292,7 @@ The original archive connection offers [10 tools](docs/mcp.md#tools). Select a c
 
 ## Under the hood
 
-I wanted to leave MemoDock running while I worked and look things up as I went. I built the desktop app in Go with [Viva](https://github.com/vivaui/viva). The Mac ZIP is 7.6 MiB for Apple silicon and 8.5 MiB for Intel. The Windows installer is 8.7 MiB. Full-text search runs locally without a model download.
+I wanted to leave MemoDock running while I worked and look things up as I went. I built the desktop app in Go with [Viva](https://github.com/vivaui/viva). The Mac ZIP is 7.7 MiB for Apple silicon and 8.6 MiB for Intel. The Windows installer is about 10 MiB. Full-text search runs locally without a model download.
 
 **Memory use on one Mac.** The v0.0.13 archive held 252 conversations, 11,852 messages and 206 attachment records. Over 21 readings from the OS process API, the median physical memory footprint was about 111 MiB for that workload.
 

@@ -262,7 +262,12 @@ func (s *service) agentPreview(method, name, encoded string) (M, error) {
 	}
 	c := collectChat{agent: "trae_cn", path: filepath.Base(name)}
 	label := "Trae CN"
-	if method == "piPreview" {
+	if method == "doubaoPreview" {
+		if len(data) > 2<<20 {
+			return nil, errors.New("文档超过 2 MiB，请拆分后导入")
+		}
+		c.agent, label = "doubao", "Doubao"
+	} else if method == "piPreview" {
 		c.agent, label = "pi", "Pi CLI"
 		// 拖入 JSONL 时没有来源选择，omp 的固定标题行可区分两种会话。
 		var first struct{ Type string }

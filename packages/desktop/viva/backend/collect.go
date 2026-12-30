@@ -76,23 +76,34 @@ func collectRootsFor(cfg M, dataDir string) (map[string][]string, error) {
 	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); filepath.IsAbs(dir) && checkSourceDir(filepath.Join(dir, "projects"), dataDir) == nil && localTransferDirectory(dir) {
 		claude = appendRoot(claude, filepath.Join(dir, "projects"))
 	}
+	codexDirs := []string{codex, archived}
 	extra := obj(cfg["extraSourceDirs"])
-	for _, agent := range []string{"claude_code", "antigravity"} {
+	for _, agent := range []string{"claude_code", "antigravity", "codex"} {
 		for _, dir := range texts(extra[agent]) {
 			// 授权后目录也可能被替换成链接，失效时跳过该来源，保留设置中的移除入口。
 			if checkSourceDir(dir, dataDir) != nil {
 				continue
 			}
-			if agent == "claude_code" {
+			journal := filepath.Join(dir, orcaJournal)
+			switch agent {
+			case "claude_code":
 				claude = expandClaudeRoots(claude, dir, 0)
-			} else {
+			case "antigravity":
 				ag = expandAntigravityRoots(ag, dir)
+				if sourceRegular(journal) {
+					ag = appendRoot(ag, journal)
+				}
+			case "codex":
+				codexDirs = expandCodexRoots(codexDirs, dir)
+				if sourceRegular(journal) {
+					codexDirs = appendRoot(codexDirs, journal)
+				}
 			}
 		}
 	}
 	return map[string][]string{
 		"antigravity": ag,
-		"codex":       {codex, archived},
+		"codex":       codexDirs,
 
 		"claude_code":      claude,
 		"gemini_cli":       {filepath.Join(home, ".gemini/tmp")},
@@ -132,35 +143,59 @@ func collectFiles(agent string, roots []string) ([]string, error) {
 		add(root)
 		return paths, nil
 	case "antigravity", "cursor":
-		visit := func(folder string) {
+		visit := func(folder string) error {
 			if agent == "cursor" {
 				add(filepath.Join(folder, "state.vscdb"))
-				return
+				return nil
 			}
 			logs := filepath.Join(folder, ".system_generated/logs")
 			if !sourceFolder(filepath.Dir(logs)) || !sourceFolder(logs) {
-				return
+				return nil
 			}
 			for _, name := range []string{"transcript.jsonl", "transcript_full.jsonl"} {
 				if path := filepath.Join(logs, name); sourceRegular(path) {
 					paths = append(paths, path)
-					return
+					return nil
 				}
 			}
+			if sourceFolder(filepath.Join(logs, "chunks")) {
+				for _, name := range []string{"transcript_full", "transcript"} {
+					dir := filepath.Join(logs, "chunks", name)
+					parts, err := agChunks(dir)
+					if err != nil {
+						return err
+					}
+					if len(parts) > 0 {
+						paths = append(paths, parts[0])
+						return nil
+					}
+				}
+			}
+			return nil
 		}
 		for _, root := range roots {
-			visit(root)
+			if isOrcaJournal(agent, root) {
+				paths = append(paths, root)
+				continue
+			}
+			if err := visit(root); err != nil {
+				return paths, err
+			}
 			items, err := os.ReadDir(root)
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return nil, err
 			}
 			for _, entry := range items {
 				if entry.IsDir() && (agent == "cursor" || !strings.HasPrefix(entry.Name(), ".")) {
-					visit(filepath.Join(root, entry.Name()))
+					if err := visit(filepath.Join(root, entry.Name())); err != nil {
+						return paths, err
+					}
 				}
 			}
 			if agent == "cursor" {
-				visit(filepath.Join(filepath.Dir(root), "globalStorage"))
+				if err := visit(filepath.Join(filepath.Dir(root), "globalStorage")); err != nil {
+					return paths, err
+				}
 			}
 		}
 		return paths, nil
@@ -174,6 +209,10 @@ func collectFiles(agent string, roots []string) ([]string, error) {
 	}
 	for _, dir := range roots {
 		if dir == "" {
+			continue
+		}
+		if isOrcaJournal(agent, dir) {
+			paths = append(paths, dir)
 			continue
 		}
 		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -246,10 +285,25 @@ func collectStat(agent, path string) (fs.FileInfo, float64, error) {
 	}
 	modified := st.ModTime()
 	var other string
-	switch agent {
-	case "antigravity":
+	switch {
+	case agent == "antigravity" && agChunk(path):
+		parts, err := agChunks(filepath.Dir(path))
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, part := range parts {
+			info, err := os.Lstat(part)
+			if err != nil {
+				return nil, 0, err
+			}
+			if info.ModTime().After(modified) {
+				modified = info.ModTime()
+			}
+		}
+		other = filepath.Dir(path)
+	case agent == "antigravity" && !isOrcaJournal(agent, path):
 		other = filepath.Join(filepath.Dir(path), "transcript_full.jsonl")
-	case "cursor", "zcode", "hermes":
+	case databaseAgent(agent) || isOrcaJournal(agent, path):
 		source, err := filepath.EvalSymlinks(path)
 		if err != nil {
 			return nil, 0, err
@@ -282,6 +336,17 @@ func (s *Store) Detect() ([]M, error) {
 	buf := make([]byte, 65536)
 	for _, id := range LocalAgents {
 		dirs := roots[id]
+		// 扫描按会话进行，设置页只展示授权的Orca目录，不铺开内部隔离路径。
+		displayDir := func(path string) string {
+			if id == "antigravity" && orcaBrain(path) || isOrcaJournal(id, path) {
+				for _, dir := range texts(obj(cfg["extraSourceDirs"])[id]) {
+					if rel, err := filepath.Rel(dir, path); err == nil && filepath.IsLocal(rel) {
+						return dir
+					}
+				}
+			}
+			return path
+		}
 		root := dirs[0]
 		exists := false
 		for _, dir := range dirs {
@@ -290,7 +355,7 @@ func (s *Store) Detect() ([]M, error) {
 			}
 			if _, e := os.Stat(dir); e == nil {
 				if id != "trae_cn" {
-					root = dir
+					root = displayDir(dir)
 				}
 				exists = true
 				break
@@ -312,7 +377,7 @@ func (s *Store) Detect() ([]M, error) {
 			if e != nil || info.Size() == 0 {
 				continue
 			}
-			record, e := s.SourceRecord(file)
+			record, e := s.SourceRecord(collectCacheKey(id, file))
 			if e != nil {
 				return nil, e
 			}
@@ -322,7 +387,7 @@ func (s *Store) Detect() ([]M, error) {
 				}
 				continue
 			}
-			if id == "antigravity" {
+			if id == "antigravity" && !isOrcaJournal(id, file) {
 				f, e := os.Open(file)
 				if e != nil {
 					continue
@@ -339,8 +404,8 @@ func (s *Store) Detect() ([]M, error) {
 		if supportsExtraSourceDirs(id) {
 			var rootPaths []string
 			for _, dir := range dirs {
-				if sourceFolder(dir) {
-					rootPaths = append(rootPaths, dir)
+				if sourceFolder(dir) || isOrcaJournal(id, dir) {
+					rootPaths = appendRoot(rootPaths, displayDir(dir))
 				}
 			}
 			row["rootPaths"] = rootPaths
@@ -441,13 +506,13 @@ func (s *Store) syncSources(agent string, config M, rescan bool) (M, error) {
 				count, skip = max(count, 1), false
 			}
 			// 多个日志可在同一轮中依次补全一条会话，更新数仍按会话计。
-			if count > 0 && supportsExtraSourceDirs(id) {
+			if count > 0 && supportsExtraSourceDirs(id) && !isOrcaJournal(id, path) {
 				for key := range scan.next[path] {
-					if key != "" {
+					if key != "" && !updated[key] {
 						updated[key] = true
+						synced++
 					}
 				}
-				synced = len(updated)
 			} else {
 				synced += count
 			}
@@ -478,13 +543,16 @@ func (s *Store) collectOne(agent, path string, retry bool, scan *sourceScan) (in
 	if err != nil {
 		return 0, false, false, err
 	}
-	cached, err := s.SourceRecord(path)
+	journal := isOrcaJournal(agent, path)
+	database := databaseAgent(agent) || journal
+	cacheKey := collectCacheKey(agent, path)
+	cached, err := s.SourceRecord(cacheKey)
 	if err != nil {
 		return 0, false, false, err
 	}
 	prev := cached["mtimeMs"]
 	archived := func() (any, error) {
-		row, e := s.One("SELECT source_mtime_ms FROM conversations WHERE source_path=? LIMIT 1", path)
+		row, e := s.One("SELECT source_mtime_ms FROM conversations WHERE source_path=? AND platform=? LIMIT 1", path, agent)
 		return row["source_mtime_ms"], e
 	}
 	if prev == nil {
@@ -495,7 +563,7 @@ func (s *Store) collectOne(agent, path string, retry bool, scan *sourceScan) (in
 	}
 	same := prev != nil && math.Abs(num(prev)-mtime) < 1
 	// 数据库可以在同一毫秒内连续提交仅归档状态不同的事务，不能丢掉WAL的亚毫秒变化。
-	if databaseAgent(agent) {
+	if database {
 		same = prev != nil && num(prev) == mtime
 		// 另一个硬链接名下的WAL提交不会改变当前路径的修改时间。
 		if same {
@@ -513,7 +581,7 @@ func (s *Store) collectOne(agent, path string, retry bool, scan *sourceScan) (in
 	}
 	partial := cached["status"] == "partial"
 	recheck := same && cached["status"] == "recheck"
-	media := collectsMedia(agent)
+	media := !journal && collectsMedia(agent)
 	backfill := same && media && (cached["status"] == "synced" || cached["status"] == nil || recheck)
 	// 曾按旧表结构扫描过的ZCode库即使未改动，也需要重新识别一次。
 	checkEmpty := same && (media || agent == "zcode") && cached["status"] == "empty"
@@ -532,7 +600,7 @@ func (s *Store) collectOne(agent, path string, retry bool, scan *sourceScan) (in
 		}
 	}
 	var inputs []M
-	if databaseAgent(agent) {
+	if database {
 		inputs, err = collectDatabase(agent, path, mtime)
 	} else {
 		input := &collectChat{path: path, id: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), agent: agent}
@@ -559,6 +627,8 @@ func (s *Store) collectOne(agent, path string, retry bool, scan *sourceScan) (in
 			var data []byte
 			if agent == "omp" && strings.HasSuffix(path, ".jsonl.gz") {
 				data, err = readOmpArchive(path)
+			} else if agent == "antigravity" && agChunk(path) {
+				data, err = readAGChunks(path)
 			} else {
 				data, err = os.ReadFile(path)
 			}
@@ -571,7 +641,7 @@ func (s *Store) collectOne(agent, path string, retry bool, scan *sourceScan) (in
 					if checkEmpty {
 						status = mediaEmpty
 					}
-					return 0, true, false, s.SetSourceScanMtime(path, mtime, status)
+					return 0, true, false, s.SetSourceScanMtime(cacheKey, mtime, status)
 				}
 			}
 			if err == nil {
@@ -580,6 +650,15 @@ func (s *Store) collectOne(agent, path string, retry bool, scan *sourceScan) (in
 					key := agConversationDir(path)
 					if folders, ok := scan.workspaces[key]; ok {
 						input.setWorkspaces(folders)
+					} else if len(input.folders) == 0 && orcaBrain(input.allowedBrain) {
+						// 分片追加时，索引可能未变化。保留同一会话已核实的启动目录。
+						row, e := s.One("SELECT workspace_cwd FROM conversations WHERE id=? AND source_path=?", StableID(agent, input.id), path)
+						if e != nil {
+							return 0, false, false, e
+						}
+						if dir := str(row["workspace_cwd"]); dir != "" {
+							input.setWorkspaces([]string{dir})
+						}
 					}
 				}
 			}
@@ -588,7 +667,7 @@ func (s *Store) collectOne(agent, path string, retry bool, scan *sourceScan) (in
 			inputs = []M{input.record(info, mtime)}
 		}
 	}
-	dbGap := agent == "zcode" && errors.Is(err, errLogGap)
+	dbGap := (agent == "zcode" || journal) && errors.Is(err, errLogGap)
 	if err != nil && !dbGap {
 		return 0, false, errors.Is(err, errLogGap), err
 	}
@@ -604,7 +683,7 @@ func (s *Store) collectOne(agent, path string, retry bool, scan *sourceScan) (in
 	if media {
 		status = mediaEmpty
 	}
-	if len(inputs) == 0 && prev != nil && cached["status"] != "empty" && cached["status"] != mediaEmpty {
+	if !journal && len(inputs) == 0 && prev != nil && cached["status"] != "empty" && cached["status"] != mediaEmpty {
 		old, e := archived()
 		if e != nil {
 			return 0, false, false, e
@@ -620,7 +699,7 @@ func (s *Store) collectOne(agent, path string, retry bool, scan *sourceScan) (in
 			status = mediaSynced
 		}
 		bad := input["parseHadBadLines"] == true
-		if recheck && !databaseAgent(agent) {
+		if recheck && !database {
 			if dirs := texts(input["workspaceFolders"]); agent == "antigravity" && len(dirs) > 0 {
 				id := StableID(agent, str(input["externalId"]))
 				err = s.Transaction(func(tx *Store) error {
@@ -643,7 +722,7 @@ func (s *Store) collectOne(agent, path string, retry bool, scan *sourceScan) (in
 			if supportsExtraSourceDirs(agent) && scan != nil {
 				// 已跟踪的源文件继续产生消息时保留原同步行为，首次发现的其他目录则核对删除标记。
 				_, tracked := scan.old[path][StableID(agent, str(input["externalId"]))]
-				input["checkSourceDeletion"] = !scan.rescan && (!tracked || same)
+				input["checkSourceDeletion"] = !scan.rescan && (!tracked || same || journal)
 			}
 			// 旧缓存已经成功处理过但本机已删除的对话只计入识别数，显式重扫才允许补录。
 			if verifyCached {
@@ -658,13 +737,18 @@ func (s *Store) collectOne(agent, path string, retry bool, scan *sourceScan) (in
 			if scan != nil && scan.rescan {
 				input["preserveSourceTitle"] = true
 			}
-			if databaseAgent(agent) || verifyCached || scan != nil && scan.rescan {
+			if database || verifyCached || scan != nil && scan.rescan {
 				sameHistory, checkErr := s.sameSourceHistory(input)
 				if checkErr != nil {
 					return count, false, bad, checkErr
 				}
 				if sameHistory {
 					continue
+				}
+			}
+			if journal && agent == "antigravity" {
+				if err := s.fillOrcaWorkspace(input); err != nil {
+					return count, false, bad, err
 				}
 			}
 			var saved M
@@ -686,7 +770,7 @@ func (s *Store) collectOne(agent, path string, retry bool, scan *sourceScan) (in
 	if scan != nil {
 		scan.record(path, inputs)
 	}
-	if err = s.SetSourceScanMtime(path, mtime, status); err != nil {
+	if err = s.SetSourceScanMtime(cacheKey, mtime, status); err != nil {
 		return count, false, false, err
 	}
 	if status == "partial" {

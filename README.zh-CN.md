@@ -19,10 +19,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="下载Mac版ZIP（Apple芯片），7.6 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-x64.zip"><img src="docs/readme/macos-x64.svg" width="156" height="46" alt="下载Mac版ZIP（Intel），8.5 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="下载Windows安装包，8.7 MiB"></a>
-  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="下载Chrome和Edge扩展，0.34 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-arm64.zip"><img src="docs/readme/macos.svg" width="156" height="46" alt="下载Mac版ZIP（Apple芯片），7.7 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-x64.zip"><img src="docs/readme/macos-x64.svg" width="156" height="46" alt="下载Mac版ZIP（Intel），8.6 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-windows-x64-setup.exe"><img src="docs/readme/windows.svg" width="156" height="46" alt="下载Windows安装包，约10 MiB"></a>
+  <a href="https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-browser-extension.zip"><img src="docs/readme/extension.svg" width="156" height="46" alt="下载Chrome和Edge扩展，0.34 MiB"></a>
   <a href="https://docs.qq.com/doc/DUFpJcFBHdWNkVm9G" title="记忆坞微信交流群，在腾讯文档查看进群二维码"><img src="docs/readme/wechat-zh.svg" width="156" height="46" alt="记忆坞微信交流群，在腾讯文档查看进群二维码"></a>
 </p>
 
@@ -193,19 +193,19 @@ AI厂商之间的竞争越激烈，对我们越有利。今天这家好用就用
 
 [最新正式版](https://github.com/Evvvvvvvan/MemoDock/releases/latest) · [查看每版变化和操作步骤](CHANGELOG.md)。如果你正在阅读开发分支，表中的目标版本可能尚未发布。
 
-| 平台 | 下载v0.0.30 | 其他格式 |
+| 平台 | 下载v0.0.31 | 其他格式 |
 | --- | --- | --- |
-| macOS 14+ · Apple芯片 | [应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-arm64.dmg) |
-| macOS 14+ · Intel处理器（x86_64） | [应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-x64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-x64.dmg) |
-| Windows x64 | [安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-windows-x64-setup.exe) | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-windows-x64.exe) · [便携ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-windows-x64.zip) |
-| Chrome / Edge 116+ | [浏览器扩展](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-browser-extension.zip) | [安装与配对](docs/guide.zh-CN.md#浏览器扩展) |
+| macOS 14+ · Apple芯片 | [应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-arm64.dmg) |
+| macOS 14+ · Intel处理器（x86_64） | [应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-x64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-x64.dmg) |
+| Windows x64 | [安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-windows-x64-setup.exe) | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-windows-x64.exe) · [便携ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-windows-x64.zip) |
+| Chrome / Edge 116+ | [浏览器扩展](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-browser-extension.zip) | [安装与配对](docs/guide.zh-CN.md#浏览器扩展) |
 
-各安装包大小见[发布页](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.30)。Mac版采用临时签名，未经Apple公证，Windows版未签名。打开前请按[安装指南](docs/guide.zh-CN.md#安装桌面应用)核对[SHA-256](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/SHA256SUMS.txt)。
+各安装包大小见[发布页](https://github.com/Evvvvvvvan/MemoDock/releases/tag/v0.0.31)。Mac版采用临时签名，未经Apple公证，Windows版未签名。打开前请按[安装指南](docs/guide.zh-CN.md#安装桌面应用)核对[SHA-256](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/SHA256SUMS.txt)。
 
 1. **打开桌面端。** Mac用户请先把MemoDock拖到「应用程序」，从那里打开。[旧版提示更新失败？](docs/guide.zh-CN.md#在应用内升级) 首次启动会自动同步支持的本机历史。在「导入与同步 → 本地同步」里可以逐个开关来源。如果只想看示例，请使用没有个人历史的独立系统账号。
 2. **按需配对浏览器扩展。** 解压扩展，在浏览器的扩展管理页开启开发者模式，加载解压后的目录。首次打开扩展时选择「自动保存」或「仅手动保存」。在桌面端打开「导入与同步 → 网页扩展」，点「生成配对码」，把6位数字填到扩展侧栏。自动保存会在回复结束后运行，手动模式下请点「立即同步」。
 3. **找回原文。** 打开侧栏顶部的「快速命令」（`⌘ K` 或 `Ctrl+K`），搜一句话或一个文件名。打开结果，点「导入与续聊」就能选择下一个AI。
-4. **多台电脑一起用。** 两台电脑都装好0.0.30并连到同一局域网。在常开的电脑上点「设备互联 → 我的设备组 → 一键开启同步」，点「复制同步邀请」。在另一台点「设备互联 → 我有邀请」，粘贴后点「加入并同步」。两台电脑会双向同步整个资料库，请只把邀请私下发给自己的设备。[跨网连接、网盘同步和换机恢复](docs/devices.zh-CN.md)。
+4. **多台电脑一起用。** 两台电脑都装好0.0.31并连到同一局域网。在常开的电脑上点「设备互联 → 我的设备组 → 一键开启同步」，点「复制同步邀请」。在另一台点「设备互联 → 我有邀请」，粘贴后点「加入并同步」。两台电脑会双向同步整个资料库，请只把邀请私下发给自己的设备。[跨网连接、网盘同步和换机恢复](docs/devices.zh-CN.md)。
 
 **试试上面的例子。** 打开[9段虚构对话和2个文本附件](docs/readme/cases/chats-zh.json)，点 **Download raw file**，把JSON拖进「导入与同步 → 文件导入」。搜「第一步」，打开「那句开头我想留着」。想试项目记忆，把「回答能不能再短一点」和「改完还得像我自己写的」关联到同一个项目，自己选出要记住的几句。
 
@@ -292,7 +292,7 @@ Codex、Claude Code、Gemini CLI、Cursor、OpenCode、DeepSeek Harness、Hermes
 
 ## 技术实现
 
-我希望记忆坞能一直开着，想查一句话时随手就能查。我用Go和[Viva](https://github.com/vivaui/viva)构建了桌面端。Mac版ZIP（Apple芯片）为7.6 MiB，Windows安装包为8.7 MiB。全文检索在本机运行，不用先下载模型。
+我希望记忆坞能一直开着，想查一句话时随手就能查。我用Go和[Viva](https://github.com/vivaui/viva)构建了桌面端。Mac版ZIP（Apple芯片）为7.7 MiB，Windows安装包约10 MiB。全文检索在本机运行，不用先下载模型。
 
 **内存占用。** 在一台Mac上测试v0.0.13时，本地归档中有252段对话、11,852条消息和206条附件记录。用系统进程接口采样21次，物理内存占用的中位数约为111 MiB。这个数字只反映当时的负载。
 

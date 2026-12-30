@@ -17,23 +17,23 @@
 
 打开[最新正式版](https://github.com/Evvvvvvvan/MemoDock/releases/latest)，按系统选一个文件，无需登录GitHub。开发分支的表格会提前列出目标版本，若还未发布，请以正式发布页为准。
 
-**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.30。以后可以[在应用内升级](#在应用内升级)。
+**从0.0.1升级**时需要先手动换一次程序，因为旧版没有更新按钮。先[备份数据库和附件](#备份与恢复)，把没写完的稿子另存一份，退出旧版，再从下表下载0.0.31。以后可以[在应用内升级](#在应用内升级)。
 
 | 系统 | 免安装 | 其他下载 |
 | --- | --- | --- |
-| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-arm64.dmg) |
-| 搭载Intel处理器的Mac（x86_64），macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-x64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-x64.dmg) |
-| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-windows-x64.zip) |
+| 搭载Apple芯片的Mac，macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-arm64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-arm64.dmg) |
+| 搭载Intel处理器的Mac（x86_64），macOS 14及以上 | [Mac应用ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-x64.zip) | [DMG磁盘映像](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-x64.dmg) |
+| Windows x64 | [单文件EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-windows-x64.exe) | [当前用户安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-windows-x64-setup.exe) · [便携版ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-windows-x64.zip) |
 
 **Mac该选哪一版？** 打开苹果菜单 →「关于本机」。如果「芯片」显示Apple M系列，选 `arm64`。如果「处理器」显示Intel，选 `x64`。两个版本都支持在应用内更新，更新时会下载与当前应用架构一致的版本。
 
 GitHub自动生成的 **Source code** 只包含源码，想直接运行应用，请选上表里的文件。
 
-**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
+**打开文件前先核对下载内容。** 在下载目录运行对应系统的命令，把文件名换成你下载的文件名。对照本版[SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/SHA256SUMS.txt)里同名文件的校验值，忽略字母大小写。结果不一致时，请勿运行，重新下载。
 
-- macOS终端（Apple芯片）用 `shasum -a 256 MemoDock-0.0.30-macos-arm64.zip`
-- macOS终端（Intel）用 `shasum -a 256 MemoDock-0.0.30-macos-x64.zip`
-- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.30-windows-x64.exe).Hash`
+- macOS终端（Apple芯片）用 `shasum -a 256 MemoDock-0.0.31-macos-arm64.zip`
+- macOS终端（Intel）用 `shasum -a 256 MemoDock-0.0.31-macos-x64.zip`
+- Windows PowerShell用 `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.31-windows-x64.exe).Hash`
 
 Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即使校验值一致，系统也可能拦截首次启动。请保持安全防护开启。
 
@@ -47,7 +47,7 @@ Mac版采用临时签名，未经Apple公证。Windows程序均未签名。即�
 
 首次启动时，记忆坞会自动读取支持的本地历史。如果只想试样例，避免收录个人对话，可以使用没有个人历史的独立系统账号。单独更改归档目录不会改变读取来源。
 
-在「数据与设置 → 常规」确认版本号是 `0.0.30`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
+在「数据与设置 → 常规」确认版本号是 `0.0.31`，再打开一段熟悉的对话。如果仍然显示旧版本，先退出记忆坞，检查快捷方式指向的程序位置。
 
 在「数据与设置 → 常规」可以调整外观和界面语言，也可以开启「登录时启动」。语言默认跟随系统，指定简体中文或英文后重启生效。程序位置有变动时，请核对[Stdio客户端配置](mcp.md)里的启动路径。
 
@@ -140,6 +140,14 @@ Grok Bot支持两种结构。一种用 `id`、`title`、`messages[{role,content}
 
 **同一工具的多个账号**　展开Claude Code或Antigravity，点「额外来源目录 → 添加目录…」，选择需要收录的会话目录。只选择自己信任的目录，来源和记忆坞资料库不能互相包含。移除来源会停止从该路径收录，已经保存的对话会保留。往这两个工具导入会话前，请在「目标会话库」核对账号和实际路径。自定义Antigravity库请在对应账号内按标题找到会话。
 
+**Orca中的Codex和Antigravity**
+
+1. 在「本地同步」展开要收录的来源，点「额外来源目录 → 添加目录…」，选择Orca的数据目录。要同时收录两个来源，请分别添加。没有选择的来源不会读取这份Orca会话库。
+2. 选择包含 `agent-session-domain.db`、`agy-sessions`、`antigravity-chat`、`antigravity-agy-chat` 或 `codex-accounts` 的目录，点这一行的「同步」。也可只选反重力的 `brain`、`agy-sessions` 或Codex的 `sessions`、`archived_sessions`。选择整个数据目录可能覆盖多个本机账号，请只选择有权收录的内容。
+3. 打开侧栏「按项目」，选择原始目录。没有目录的对话可以在「项目接力 → 关联对话」里手动归类，再把原文作为依据保存到项目记忆。收录对话不会自动确认记忆。
+
+记忆坞只读兼容的本地转录和Orca会话库，不切换账号、不写入Orca。会话库只采集当前可见的用户和助手文字，不导入工具输出、附件、隐藏记录或清屏以前的内容。原生转录和会话库按各自实际保存的内容读取。原工具中删除或清屏不会删除记忆坞已收录的副本。只在远端或不兼容存储中的历史无法从这个目录恢复。
+
 ### Trae CN
 
 - **旧对话**　在Trae CN中导出Markdown，再到「导入与同步 → 文件导入 → Trae CN导出文件…」打开。检查角色和正文再确认。无法区分角色时，整篇保留为一条原文。直接把Markdown拖进通用导入区会存成文档。
@@ -167,6 +175,7 @@ ZIP内的对话JSON解压后合计最多4 GiB，每条对话、每个附件、�
 | Gemini | Google Takeout里的Gemini应用活动JSON，或含这份JSON的ZIP。能识别中英文活动前缀，处理表格和代码块。 |
 | Alma | 单条对话JSON、对话数组，或含一份 `threads.json` 的备份ZIP。可选「自动识别」或「Alma」。仅收录用户和助手的文字，不含工具调用、思考和附件。 |
 | 记忆坞 | 对话ZIP或JSON。数据库快照在「数据与设置 → 数据与备份」里恢复。 |
+| 豆包桌面端 | 在「豆包桌面端」一行选择UTF-8的TXT、Markdown或「从剪贴板预览」，每次最多2 MiB。按「我：」「豆包：」分行标明角色。未标注的整段文字保存为一条助手消息。核对后点「确认导入对话」，在豆包来源下搜索，也可到「项目接力」关联项目或生成续聊稿。不会自动读取客户端的本地历史。 |
 | 本地文档 | 每次选一个UTF-8格式的 `.md` 或 `.txt` 文件，最大2 MiB。正文相同会跳过。导入后可以手动关联项目。 |
 
 **继续导入旧的Alma对话**　如果此前已通过通用格式导入，或通过记忆坞对话ZIP恢复，选「Alma 关联」，提供可信的原始Alma导出并确认。仅支持逐条匹配的纯文本历史。已有消息须与原始导出的开头相符，保留的附件、思考或编号冲突会阻止关联。普通记忆坞JSON不携带可信来源，迁移请用对话ZIP。后续再导入时用「自动识别」即可。混合多种格式的数组会优先导入Alma并提示跳过的条目，其他来源请用各自的导出文件单独导入。
@@ -175,7 +184,7 @@ ZIP内的对话JSON解压后合计最多4 GiB，每条对话、每个附件、�
 
 **Gemini会话标题相同怎么办？** 先把桌面端升级到0.0.21或更高版本，再将扩展更新到1.2.7或更高版本，刷新已打开的Gemini网页。逐一打开有问题的会话，等标题和正文加载完成后同步。扩展会优先匹配当前会话链接。旧标题与扩展上次成功同步的记录一致时才能自动纠正。手动改过的标题会保留。若扩展缓存已清除、换过浏览器或无法核对旧名，可在桌面端打开原文后手动重命名。
 
-下载[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-browser-extension.zip)，解压到准备长期保留的文件夹，确认里面有 `manifest.json`。Chrome和Edge需为116或更高版本。扩展跟随浏览器语言，支持英文和简体中文。对话原文和导出的内容保持原样。
+下载[浏览器扩展ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-browser-extension.zip)，解压到准备长期保留的文件夹，确认里面有 `manifest.json`。Chrome和Edge需为116或更高版本。扩展跟随浏览器语言，支持英文和简体中文。对话原文和导出的内容保持原样。
 
 如果你想从源码构建，可以在仓库根目录用Node.js 24运行以下命令。
 
@@ -212,6 +221,8 @@ npm run build:extension
 正文、思考过程和图片能否收录取决于网页实际提供的内容和页面结构。桌面端断开时，扩展可以把待同步的内容暂存在浏览器里。各站点、图片域名和本地服务的权限范围见[扩展清单生成脚本](../packages/extension/build.mjs)。
 
 ## 搜索对话和附件
+
+在展开的侧栏切到「按项目」，可以搜索路径，展开上级目录，选中原项目查看对话。同名项目按完整路径区分。没有原始工作目录时，优先使用「项目接力」中手动关联的目录，其余放入「未指定项目」。项目筛选能与对话关键词、来源、时间和标签一起用。「全部项目」只清除项目条件，「重置」清除所有筛选。浏览项目不会修改目录关系或授权。
 
 在对话列表点「筛选 → 来源归档状态」，选择「全部」「已归档」「未归档」或「状态未知」。这些选项指原工具中的状态，可以和来源、关键词、收藏、时间、标签一起用。原工具归档或取消归档后，再同步即可。来源和会话ID不变时，文件移动不会生成新副本。
 
@@ -329,6 +340,10 @@ macOS版会在 `/Applications` 下的ChatGPT或Codex应用中找兼容的可执�
 
 **其他本机工具**
 
+**只看到「保存ZIP」或「重新检查」？** 看目标卡片上的状态。「会话库未就绪」时，先在目标工具里创建一条本地会话。「项目未就绪」时，请在所选项目里创建。回到记忆坞，点「重新检查」，识别出兼容的会话库后就会显示导入按钮。DeepSeek Harness的「保存ZIP」只导出文件。暂时不能直写时，可以点「使用续聊稿」复制正文。
+
+**同一个工具换账号怎么办？** 先确认目标工具支持直接导入，并选对目标项目和会话库。Trae CN显示「桌面草稿」时，请先在Trae CN切换账号，再在记忆坞中核对原文，点「复制并打开Trae CN」，粘贴进新对话。原账号的历史列表不会迁移到新账号。[如何收录Trae CN的历史](#trae-cn)
+
 直接导入会在目标工具的本地会话库里添加历史。先备份要保留的客户端数据。记忆坞的备份只覆盖记忆坞归档。工作区、账号或版本不匹配时，换到正确目录或更新客户端后重试。
 
 | 目标 | 可写入的本地格式与使用条件 |
@@ -339,7 +354,7 @@ macOS版会在 `/Applications` 下的ChatGPT或Codex应用中找兼容的可执�
 | Gemini CLI | 支持 `.gemini/tmp` 下的项目会话。点「复制恢复命令」，在终端执行 `gemini --resume` 命令。命令会先切到目标目录。客户端把JSON转成JSONL后仍能复用同一条会话。 |
 | OpenCode | 先在项目里创建会话并选好模型。导入后用「复制恢复命令」取得带会话编号的 `opencode --session` 命令。 |
 | Cursor | 退出Cursor，选择与工作区一一对应的目录。导入后点「打开项目」，按标题查找。新版的全局会话表、分块消息索引和旧版项目内的列表都支持。记忆坞保留你原来打开的标签。 |
-| WorkBuddy | 需要本地会话目录和 `workbuddy.db`。有账号字段时，记忆坞必须能确定唯一账号。点「打开会话」后，请用原账号核对。没有跳转时，完全退出再打开，按复制的标题查找。 |
+| WorkBuddy | 需要本地会话目录和 `workbuddy.db`。本机有多个账号时，在「目标账号」里核对账号ID和最近新建会话的时间。无法辨认时，可以先在目标账号新建一条会话，再点「重新检查」对照时间。只向所选账号添加会话，不切换登录、不合并历史。点「打开会话」后，请用所选账号核对。没有跳转时，完全退出再打开，按复制的标题查找。 |
 | ZCode | 在目标目录建立过会话后再导入。点「打开项目」，在历史里找标题。桌面端可能要求登录。 |
 | 千问办公 | 优先使用已有的Flash会话库，兼容 `.qwenworkcn/projects` 下的命令行JSONL。请用原账号、目录和引擎查看。不同引擎和办公端不一定共用列表。 |
 | Antigravity | 实验性。退出应用，选择用过的单目录项目。需要v1 SQLite轨迹库、未压缩的步骤正文和项目摘要索引。需要登录时，请先在客户端完成登录，打开对应项目核对。 |

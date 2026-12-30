@@ -22,6 +22,7 @@ type transferInfo struct {
 	Issues                                     map[string]string
 	TargetRoots                                map[string][]string
 	TargetRootAccounts                         map[string]map[string]string
+	WorkBuddyLatest                            map[string]string
 	Count, Masked, Turns, Merged, Users, Intro int
 	LastUser, LastReply                        string
 	Codex, Unanswered                          bool
@@ -158,12 +159,19 @@ func (m *model) transferPanel(d *continueDraft) {
 			chosen := current
 			accounts := info.TargetRootAccounts[d.target]
 			ui.Row().FillWidth().Height(40).PadX(10).Items(ui.Center).Gap(10).Radius(8).Background(t.Muted).Children(func() {
-				ui.Text(tr("目标会话库")).FontSize(12).Muted()
+				label, placeholder := tr("目标会话库"), tr("请重新选择会话库")
+				if d.target == "workbuddy" {
+					label, placeholder = tr("目标账号"), tr("请选择账号")
+				}
+				ui.Text(label).FontSize(12).Muted()
 				ui.Select(&chosen, options, func(path string) string {
+					if d.target == "workbuddy" && info.WorkBuddyLatest[path] != "" {
+						return fmt.Sprintf(tr("%s · 最近新建 %s"), path, adminDate(info.WorkBuddyLatest[path]))
+					}
 					return targetRootLabel(d.target, path, accounts[path])
-				}).Placeholder(tr("请重新选择会话库")).Invalid(stale).Width(0).Grow(1).Small().ListMaxWidth(640).Height(28).Disabled(d.busy || len(options) == 1 && !stale)
+				}).Placeholder(placeholder).Invalid(stale).Width(0).Grow(1).Small().ListMaxWidth(640).Height(28).Disabled(d.busy || len(options) == 1 && !stale)
 			})
-			if !stale && (len(options) > 1 || accounts[current] != "") {
+			if d.target != "workbuddy" && !stale && (len(options) > 1 || accounts[current] != "") {
 				ui.Text(current).FillWidth().FontSize(12).Muted().Ellipsis().EllipsisTooltip(true)
 			}
 			if chosen != current && chosen != "" {
@@ -237,13 +245,19 @@ func (m *model) transferPanel(d *continueDraft) {
 
 func (d *continueDraft) instructions() string {
 	if d.targetUnavailable() {
+		if d.target == "workbuddy" {
+			return tr("原账号不可用，请重新选择账号或在WorkBuddy中创建会话后重新检查。")
+		}
 		return tr("原会话库不可用，请重新选择会话库或连接原目录后重新检查。")
 	}
 	if issue := d.info.Issues[d.target]; issue != "" {
+		if d.target == "deepseek_harness" {
+			return tr(issue) + tr(" 保存ZIP只会导出文件，目标会话库就绪后才会显示导入按钮。")
+		}
 		return tr(issue)
 	}
 	if d.target == "trae_cn" {
-		return tr("复制已核对的问答并打开 Trae CN，粘贴后再发送。不会写入受保护的历史库。")
+		return tr("先在Trae CN切换到目标账号，再复制问答并粘贴到新对话。不会迁移原账号的历史或自动发送。")
 	}
 	if d.target == "grok_bot" {
 		return tr("将正文交给 Grok Bot 默认机器人的空输入框，最多 1,000 字符。需要已登录并设置默认机器人。仅填草稿，不发送或创建历史。")
@@ -311,7 +325,7 @@ func (d *continueDraft) instructions() string {
 	case "cursor":
 		return tr("写入 Cursor 项目的会话列表和正文。请先退出 Cursor，再导入。")
 	case "workbuddy":
-		return tr("需要唯一的本机账号和已有会话。导入后可请求 WorkBuddy 打开这条会话。")
+		return tr("请核对目标账号。只向该账号添加会话，不会合并历史或切换登录。")
 	case "qwen_work":
 		return tr("写入本机历史。登录后在相同项目下查找，办公端和命令行的列表可能不同。")
 	case "hermes":
@@ -416,6 +430,9 @@ func (m *model) transferActions(d *continueDraft) {
 	ui.Spacer()
 	recheck := d.targetUnavailable() || d.problem != "" && len(d.info.TargetRoots[d.target]) > 0 && d.sessionPath == ""
 	if recheck || d.target == "codex" && !d.info.Codex || d.target != "codex" && d.info.Targets != nil && !d.info.Targets[d.target] {
+		if ui.Button(tr("使用续聊稿")).Small().Ghost().Clicked() {
+			d.tab = "续聊稿"
+		}
 		if ui.Button(tr("重新检查")).Small().Outline().Clicked() {
 			m.checkTransfer(d)
 		}
@@ -595,12 +612,18 @@ func (d *transferState) selectedTargetRoot() string {
 		return chosen
 	}
 	if options := d.info.TargetRoots[d.target]; len(options) > 0 {
+		if d.target == "workbuddy" && len(options) > 1 {
+			return ""
+		}
 		return options[0]
 	}
 	return ""
 }
 
 func targetRootLabel(target, path, account string) string {
+	if target == "workbuddy" {
+		return path
+	}
 	clean := filepath.Clean(path)
 	if target == "antigravity" {
 		clean = filepath.Dir(clean)
@@ -714,7 +737,7 @@ func (m *model) startTransfer(d *continueDraft) {
 func (m *model) runTransfer(d *continueDraft, method string) {
 	params := map[string]any{"id": m.reader.ID, "syncedAt": m.reader.SyncedAt, "cwd": d.info.Cwd, "quoteIntro": d.quoteIntro, "target": d.target}
 	if method == "importSession" {
-		if d.targetUnavailable() {
+		if d.targetUnavailable() || d.target == "workbuddy" && len(d.info.TargetRoots[d.target]) > 1 && d.selectedTargetRoot() == "" {
 			return
 		}
 		if root := d.selectedTargetRoot(); root != "" {

@@ -477,7 +477,7 @@ func (m *model) readerEmpty() {
 			if ui.Button(tr("重试")).Small().Clicked() {
 				m.refresh()
 			}
-		case m.query != "" || m.filter != "" || m.manage.timeRange != "" || m.manage.tag != "" || m.manage.sourceArchive != "":
+		case m.query != "" || m.filter != "" || m.manage.timeRange != "" || m.manage.tag != "" || m.manage.sourceArchive != "" || m.manage.project != "":
 			m.icon("tool:magnifyingglass", 32)
 			ui.Text(tr("没有匹配的对话")).FontSize(18).Bold()
 			if ui.Button(tr("清除筛选")).Small().Clicked() {

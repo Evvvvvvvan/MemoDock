@@ -30,6 +30,8 @@ func collectDatabase(agent, path string, mtime float64) (result []M, err error) 
 	}
 	var chats []*collectChat
 	switch agent {
+	case "antigravity", "codex":
+		chats, err = collectOrca(db, agent, tables)
 	case "cursor":
 		chats, err = collectCursor(db, path, tables)
 	case "hermes":
@@ -42,7 +44,7 @@ func collectDatabase(agent, path string, mtime float64) (result []M, err error) 
 	}
 	seen := map[string]bool{}
 	for _, c := range chats {
-		if agent == "zcode" && c.bad {
+		if (agent == "zcode" || isOrcaJournal(agent, path)) && c.bad {
 			// 单个损坏会话保留旧归档，其他完整会话仍可以进入同步队列。
 			err = errLogGap
 			continue

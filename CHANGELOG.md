@@ -1,3 +1,45 @@
+## MemoDock 0.0.31
+
+**[Mac (Apple silicon) ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-arm64.zip) · [Mac (Intel) ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-x64.zip) · [Windows EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-windows-x64.exe)** · [Mac (Apple silicon) DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-arm64.dmg) · [Mac (Intel) DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-x64.dmg) · [Windows installer / 安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-windows-x64.zip) · [Chrome / Edge 1.2.10](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-browser-extension.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/SHA256SUMS.txt)
+
+### 中文 · 按原项目找对话，换个账号接着聊
+
+#### ✨ 新增功能
+
+- **按项目浏览** [#42](https://github.com/Evvvvvvvan/MemoDock/issues/42) 在侧栏切换到「按项目」，搜索路径或展开上级目录。即使两个项目同名，也能分开查看，再按关键词、来源或时间筛选。
+- **收录Orca里的对话** [#42](https://github.com/Evvvvvvvan/MemoDock/issues/42) 在「本地同步」分别为Codex和Antigravity添加Orca数据目录。可读取兼容的本地日志和会话库，保留能识别的工作目录，供项目接力引用。
+- **导入豆包桌面端对话** [#41](https://github.com/Evvvvvvvan/MemoDock/issues/41) 在「文件导入」的豆包一行选择TXT或Markdown，也可以从剪贴板预览。确认角色和正文后即可搜索、关联项目和生成续聊稿。本版为手动导入。
+- **让AI客户端知道如何使用CLI** 在「数据与设置 → 配对与安全」启用CLI后，可以为Codex、Claude Code、Gemini CLI或OpenCode逐个预览并添加指令。修改前会备份原文件，关闭CLI后仍能移除指令。
+
+#### 🎨 体验优化
+
+- **看懂导入条件** [#44](https://github.com/Evvvvvvvan/MemoDock/issues/44) 目标会话库未就绪时，可以重新检查或使用续聊稿。Trae CN换账号后可复制正文到新对话，不会迁移原账号的历史列表。
+
+#### 🐛 问题修复
+
+- **选择WorkBuddy目标账号** [#43](https://github.com/Evvvvvvvan/MemoDock/issues/43) 本机有多个账号时，选择已有会话的账号再导入。同一账号重复导入可复用原记录，选定账号失效后会停止写入。
+- **Windows单文件版免改名启用CLI** 下载后可直接启用，下载目录里不会多出bin文件夹。「检测环境」会检查最新PATH，提示是否需要新开终端或处理同名命令冲突。
+
+### English · Find chats by project and continue across accounts
+
+#### ✨ New Features
+
+- **Browse by project** [#42](https://github.com/Evvvvvvvan/MemoDock/issues/42) Choose Projects in the sidebar. Search paths or expand a parent folder to distinguish projects with the same name. Filter their chats by keyword, source or date.
+- **Sync Orca chats** [#42](https://github.com/Evvvvvvvan/MemoDock/issues/42) In Local sync, add your Orca data folder separately for Codex and Antigravity. MemoDock reads compatible local logs and chat databases and keeps known working folders for project handoffs.
+- **Import Doubao desktop chats** [#41](https://github.com/Evvvvvvvan/MemoDock/issues/41) Choose a TXT or Markdown file in the Doubao row under Files, or preview copied text. Confirm the speakers and messages to search, link a project and create a handoff draft. Import is manual.
+- **Show AI tools how to use the CLI** Once the CLI is ready, preview a short note for Codex, Claude Code, Gemini CLI or OpenCode. Confirm each client separately. Existing files are backed up first. You can remove the note even after disabling the CLI.
+
+#### 🎨 Improvements
+
+- **See what a destination needs** [#44](https://github.com/Evvvvvvvan/MemoDock/issues/44) Check again or switch to a draft when a chat store is unavailable. In Trae CN you can paste the text into a new chat after switching accounts. Your history stays in the original account.
+
+#### 🐛 Bug Fixes
+
+- **Choose a WorkBuddy account** [#43](https://github.com/Evvvvvvvan/MemoDock/issues/43) Select an account with existing chats before importing. Repeat imports reuse the matching chat. If that account disappears, the import stops.
+- **Enable the CLI on a standalone Windows download** Keep the original EXE name. The launcher stays out of Downloads. Check setup reads the latest PATH and tells you when to open a new terminal or resolve a naming conflict.
+
+感谢Alicecs888贡献Windows CLI和可选指令功能。Thanks to Alicecs888 for [#45](https://github.com/Evvvvvvvan/MemoDock/pull/45) and [#46](https://github.com/Evvvvvvvan/MemoDock/pull/46).
+
 ## MemoDock 0.0.30
 
 **[Mac (Apple silicon) ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-arm64.zip) · [Mac (Intel) ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-x64.zip) · [Windows EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-windows-x64.exe)** · [Mac (Apple silicon) DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-arm64.dmg) · [Mac (Intel) DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-x64.dmg) · [Windows installer / 安装包](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-windows-x64-setup.exe) · [Windows ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-windows-x64.zip) · [Chrome / Edge 1.2.10](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-browser-extension.zip) · [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/SHA256SUMS.txt)

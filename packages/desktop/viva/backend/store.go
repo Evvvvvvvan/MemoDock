@@ -208,7 +208,7 @@ func (s *Store) Batch(action string, ids []string, tag string) (int, error) {
 				// 清单会随目录移除而收缩。以稳定会话号单独记住本机删除，避免新路径的旧副本自动补回。
 				if err := tx.Exec("INSERT OR REPLACE INTO source_scan_cache(source_path,mtime_ms,status,updated_at) "+
 					"SELECT 'deleted:' || id,source_mtime_ms,'deleted',? FROM conversations "+
-					"WHERE platform IN ('claude_code','antigravity') AND source_path<>'' AND id"+where, append([]any{now()}, args...)...); err != nil {
+					"WHERE platform IN ('claude_code','antigravity','codex') AND source_path<>'' AND id"+where, append([]any{now()}, args...)...); err != nil {
 					return err
 				}
 				if err := tx.Exec("DELETE FROM search_fts WHERE conversation_id"+where, args...); err != nil {

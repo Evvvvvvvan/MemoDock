@@ -17,23 +17,23 @@ Use **Quick actions** at the top of the sidebar to find a chat or command. Below
 
 Open the [latest release](https://github.com/Evvvvvvvan/MemoDock/releases/latest) and choose one file for your system. You don’t need a GitHub account. The table on a development branch can list an upcoming version before the files are available.
 
-**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.30 once. For future releases, [update from settings](#update-memodock).
+**Coming from 0.0.1?** It has no update button. [Back up your archive](#backup-and-restore), save your drafts elsewhere and quit the old app. Use the downloads below to install 0.0.31 once. For future releases, [update from settings](#update-memodock).
 
 | System | Run without an installer | Other downloads |
 | --- | --- | --- |
-| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-arm64.dmg) |
-| macOS 14+ on Intel (x86_64) | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-x64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-macos-x64.dmg) |
-| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-windows-x64.zip) |
+| macOS 14+ on Apple silicon | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-arm64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-arm64.dmg) |
+| macOS 14+ on Intel (x86_64) | [Mac app ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-x64.zip) | [DMG](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-macos-x64.dmg) |
+| Windows x64 | [Standalone EXE](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-windows-x64.exe) | [Per-user installer](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-windows-x64-setup.exe) · [Portable ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-windows-x64.zip) |
 
 **Which Mac download?** Open the Apple menu → **About This Mac**. If **Chip** shows an Apple M-series chip, choose `arm64`. If **Processor** shows Intel, choose `x64`. In-app updates use the same architecture as your installed app.
 
 Skip GitHub’s **Source code** archives. They contain source files for developers.
 
-**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
+**Check the download before opening it.** Run the command in the download folder. Substitute the exact filename you downloaded. Compare the result with the matching line in [SHA256SUMS.txt](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/SHA256SUMS.txt), ignoring capitalization. If the values differ, stop and download it again.
 
-- Mac Terminal (Apple silicon) — `shasum -a 256 MemoDock-0.0.30-macos-arm64.zip`
-- Mac Terminal (Intel) — `shasum -a 256 MemoDock-0.0.30-macos-x64.zip`
-- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.30-windows-x64.exe).Hash`
+- Mac Terminal (Apple silicon) — `shasum -a 256 MemoDock-0.0.31-macos-arm64.zip`
+- Mac Terminal (Intel) — `shasum -a 256 MemoDock-0.0.31-macos-x64.zip`
+- Windows PowerShell — `(Get-FileHash -Algorithm SHA256 -Path MemoDock-0.0.31-windows-x64.exe).Hash`
 
 The Mac app has an ad hoc signature and no Apple notarization. The Windows executables are unsigned. Your system may block the first launch, even if the checksum matches. Leave its protections enabled.
 
@@ -47,7 +47,7 @@ If macOS only warns that it cannot verify the developer, check the source and SH
 
 On first launch MemoDock reads supported local histories automatically. To try the sample without collecting personal chats, use a separate OS account with no personal histories. Changing the archive location alone still leaves the source folders in scope.
 
-Check **Settings &amp; data → General** for `0.0.30` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
+Check **Settings &amp; data → General** for `0.0.31` and open a familiar chat. If you still see the old version, quit it and check where your shortcut points.
 
 Under **Settings &amp; data → General**, you can change the appearance and language or turn on **Launch at login**. The app follows your system language by default. Select English or Simplified Chinese and restart MemoDock to override it. If the executable moved, check the path in any [Stdio client configuration](mcp.md).
 
@@ -140,6 +140,14 @@ Grok Bot accepts `id`, `title`, `messages[{role,content}]` or `conversationId`, 
 
 **Multiple accounts**　Expand Claude Code or Antigravity and add a folder for the other account. Select only trusted folders. Keep the source and the MemoDock data folder outside one another. Removing a source stops collection from that path and keeps chats already saved. When importing a chat into either client, check the destination account and path first. For a custom Antigravity folder, switch to that account and look up the chat by title.
 
+**Codex and Antigravity in Orca**
+
+1. Under **Local sync**, expand Codex or Antigravity and add Orca’s data folder as an additional source. Grant access separately for each provider you use.
+2. Select the folder containing `agent-session-domain.db`, `agy-sessions`, `antigravity-chat`, `antigravity-agy-chat` or `codex-accounts` and click **Sync**. For narrower access, select an Antigravity `brain` or `agy-sessions` folder, or a Codex `sessions` or `archived_sessions` folder. The full data folder can cover several accounts. Choose only chats you have permission to archive.
+3. Choose **Projects** in the sidebar and select the original working directory. Use **Link chats** in the project view to assign chats that lack a folder, then review the original messages before saving a memory.
+
+MemoDock reads compatible local transcripts and Orca's chat database without switching accounts or writing back to Orca. The database reader takes visible user and assistant text from the current context. It excludes hidden or cleared messages, tool output and attachments. Native logs can contain different history. Clearing the original app does not delete copies already archived in MemoDock. Remote-only or incompatible histories cannot be recovered from this folder.
+
 ### Trae CN
 
 - **Older chats.** Export Markdown from Trae CN, then select **Import &amp; sync → Files → Trae CN Markdown…**. Check the speakers before confirming. If no speaker labels are recognized, the text stays together as one message. Dropping Markdown on the generic import area saves a document.
@@ -167,6 +175,7 @@ The conversation JSON in one ZIP can total up to 4 GiB uncompressed. Each chat, 
 | Gemini | Google Takeout activity in JSON or a ZIP containing it. The importer recognizes English and Chinese activity prefixes. |
 | Alma | A thread JSON, an array of threads or a backup ZIP containing one `threads.json`. Choose **Auto-detect** or **Alma**. Only user and assistant text is imported. Tool calls, reasoning and attachments are excluded. |
 | MemoDock | Conversation ZIP or JSON. Restore a database snapshot under **Settings &amp; data → Data &amp; backup**. |
+| Doubao desktop | Use **Choose TXT or MD…** in the Doubao row for a UTF-8 file, or **Preview clipboard** for copied text. The limit is 2 MiB. Start messages with “You:” and “Doubao:” on separate lines. Unlabeled text becomes one assistant message. Review and confirm to search under Doubao, link the chat to a project or prepare a handoff draft. This does not scan the desktop client automatically. |
 | Local notes | One UTF-8 `.md` or `.txt` file up to 2 MiB. Identical text is skipped. Link it to a project after import. |
 
 **Continue importing an Alma chat**　If you already imported the chat in a generic format or restored a MemoDock conversation ZIP, select **Alma: link**, provide a trusted original Alma export and confirm. Only plain-text histories matching the start of the export can be linked. Attachments, reasoning or conflicting IDs prevent linking. To move a chat between archives, use a MemoDock conversation ZIP. Plain MemoDock JSON does not verify its origin. Use **Auto-detect** for later imports. For mixed arrays, auto-detection imports Alma first and reports skipped entries. Import other formats separately.
@@ -175,7 +184,7 @@ The conversation JSON in one ZIP can total up to 4 GiB uncompressed. Each chat, 
 
 **Several Gemini chats have the same title?** Update the desktop to 0.0.21 or later first, then update the extension to 1.2.7 or later. Refresh any open Gemini tabs. Open each affected chat, wait for its title and messages to load, then sync. The extension matches the current chat link. MemoDock corrects an old name only when it matches the last title the extension successfully synced. Desktop renames stay in place. If you changed browsers or cleared the extension cache, you can rename the chat manually on the desktop.
 
-Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.30/MemoDock-0.0.30-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
+Download the [browser extension ZIP](https://github.com/Evvvvvvvan/MemoDock/releases/download/v0.0.31/MemoDock-0.0.31-browser-extension.zip) and extract it to a permanent folder. Use Chrome or Edge 116 or later. The extension follows the browser language and provides English and Simplified Chinese labels. Your messages and exports keep their original language.
 
 To build the extension from source instead, run the following commands from the repository root with Node.js 24.
 
@@ -212,6 +221,8 @@ npm run build:extension
 Available text, reasoning sections and images depend on the page and its layout. The extension can queue captures locally while disconnected. Its [manifest builder](../packages/extension/build.mjs) lists the exact site, image host and loopback permissions.
 
 ## Search and attachments
+
+In the expanded sidebar choose **Projects**. Search by path, expand a parent folder and select the original project to see its chats. Projects with the same name stay separate. Chats without a working folder use their manual project link, or appear under **No project**. Combine a project with keywords, source, date or tags. **All projects** clears just the project filter. Browsing does not change folder links or permissions.
 
 Choose **Filter → Source archive** in the chat list and select **All**, **Archived**, **Not archived** or **Unknown**. This describes the original app. Combine it with the app, keywords, stars, dates or tags. Sync after archiving or unarchiving a chat there. Moving a file keeps one copy when the source and chat ID stay the same.
 
@@ -325,6 +336,10 @@ To continue a chat, choose **Import chat → Local agents → oh-my-pi**. Confir
 
 **Other local tools**
 
+**Only Save ZIP or Check again?** Read the status on the destination card. For an unavailable store, create a local chat in the target app. If the project is missing, create that chat inside the selected project. Click **Check again**. The import button appears when MemoDock finds a compatible store. DeepSeek Harness’s **Save ZIP** exports a file. You can also choose **Use a draft** and copy the text.
+
+**Switching accounts in the same app?** Choose a supported destination, project and chat store. For Trae CN, switch to the target account first. Review the text, click **Copy & open Trae CN** and paste into a new chat. This is a draft. Your original account keeps its history. [Archive Trae CN chats](#trae-cn)
+
 Back up the target app’s data before using a new format. MemoDock backups cover its own archive. A local import adds history in the other app. Check the project, account and store version if a destination is unavailable.
 
 | Destination | Compatible local store |
@@ -335,7 +350,7 @@ Back up the target app’s data before using a new format. MemoDock backups cove
 | Gemini CLI | Uses the project chats under `.gemini/tmp`. Click **Copy resume command** and run it in a terminal. It changes to the project folder and runs `gemini --resume` with the session ID. MemoDock can still find the session after Gemini converts it to JSONL. |
 | OpenCode | Create a session in the project and select a model. Use **Copy resume command** to get the exact `opencode --session` command. |
 | Cursor | Quit Cursor and choose a folder that matches one workspace. After import, click **Open project** and search for the title. MemoDock supports older workspace lists, the global chat index and chunked message headers. Your existing tabs stay selected. |
-| WorkBuddy | Requires a session folder and `workbuddy.db`. If the index uses account IDs, exactly one account must be identifiable. Click **Open chat** and check the same account. If the shortcut doesn’t open it, quit the app completely, reopen it and search for the copied title. |
+| WorkBuddy | Requires a session folder and `workbuddy.db`. Under **Target account**, check the ID and the creation time of each account’s most recent chat. To identify yours, create a chat in that account, click **Check again** and match the time. Import only adds a chat to the selected account. It leaves logins and other histories alone. Click **Open chat** under that account. If the shortcut doesn’t open it, quit the app completely, reopen it and search for the copied title. |
 | ZCode | Create a chat in the project first. After import, click **Open project** and look for the chat title. The desktop app may ask you to sign in. |
 | Qwen Work | Uses an existing Flash store first. Also supports legacy CLI transcripts under `.qwenworkcn/projects`. Check the same account, directory and engine. The desktop app and different engines may have separate lists. |
 | Antigravity | Experimental. Quit the app and choose a known single-folder project. Requires a v1 SQLite trajectory store, uncompressed steps and the summary index. Sign in when prompted and check the project. |

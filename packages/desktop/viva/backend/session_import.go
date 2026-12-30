@@ -57,6 +57,9 @@ func sessionCandidateRoots(target string, paths []string, cwd string) []string {
 	for _, path := range paths {
 		root := path
 		if target == "antigravity" {
+			if orcaBrain(path) || isOrcaJournal(target, path) {
+				continue
+			}
 			root = filepath.Join(filepath.Dir(path), "conversation_summaries.db")
 			if !sourceRegular(root) {
 				continue
@@ -65,7 +68,7 @@ func sessionCandidateRoots(target string, paths []string, cwd string) []string {
 			continue
 		}
 		e := localSession{target: target, root: root, cwd: cwd}
-		if err := e.checkSessionStore(); err == nil {
+		if err := e.checkSessionStore("", nil, nil); err == nil {
 			matched = appendRoot(matched, root)
 		} else if errors.Is(err, errProjectSession) {
 			others = appendRoot(others, root)
@@ -75,11 +78,11 @@ func sessionCandidateRoots(target string, paths []string, cwd string) []string {
 }
 
 func sessionTargets(cwd string) (map[string]bool, map[string]string) {
-	available, reasons, _ := sessionTargetsFor(nil, "", cwd, nil)
+	available, reasons, _ := sessionTargetsFor(nil, "", cwd, nil, nil)
 	return available, reasons
 }
 
-func sessionTargetsFor(cfg M, dataDir, cwd string, selected map[string]string) (map[string]bool, map[string]string, map[string][]string) {
+func sessionTargetsFor(cfg M, dataDir, cwd string, selected, workBuddyLatest map[string]string) (map[string]bool, map[string]string, map[string][]string) {
 	roots, err := collectRootsFor(cfg, dataDir)
 	if err != nil {
 		return nil, nil, nil
@@ -110,7 +113,7 @@ func sessionTargetsFor(cfg M, dataDir, cwd string, selected map[string]string) (
 				root = want
 			}
 		}
-		err := (localSession{target: target, root: root, cwd: cwd}).checkSessionStore()
+		err := (localSession{target: target, root: root, cwd: cwd}).checkSessionStore(selected[target], targetRoots, workBuddyLatest)
 		available[target] = err == nil
 		if err != nil {
 			reasons[target] = errSessionLayout.Error()
@@ -247,11 +250,11 @@ func antigravityLogAccount(agDir string) string {
 
 var (
 	errProjectSession = errors.New("请先在目标工具里打开这个项目并创建一条对话，再重试。")
-	errAccount        = errors.New("无法唯一确定 WorkBuddy 的本机账号，已停止写入。")
+	errAccount        = errors.New("请选择已有会话的WorkBuddy账号。若列表为空，请在目标账号新建一次会话后重新检查。")
 )
 
 // 预览阶段不建目录或改动索引；实际写入仍在事务内检查，避免选完项目后目标库发生变化。
-func (e localSession) checkSessionStore() error {
+func (e localSession) checkSessionStore(selected string, choices map[string][]string, workBuddyLatest map[string]string) error {
 	path := e.root
 	switch e.target {
 	case "deepseek_harness":
@@ -315,7 +318,15 @@ func (e localSession) checkSessionStore() error {
 			return errProjectSession
 		}
 	case "workbuddy":
-		_, _, err := workBuddyOwner(db)
+		_, users, err := workBuddyAccounts(db, workBuddyLatest)
+		if err != nil {
+			return err
+		}
+		// WorkBuddy 的多个账号共用同一个库，选择值只用于比对账号，不能作为文件路径。
+		if len(users) > 0 && choices != nil {
+			choices[e.target] = users
+		}
+		_, err = workBuddyOwner(users, selected)
 		return err
 	case "antigravity":
 		if e.cwd != "" {
@@ -457,7 +468,7 @@ func (s *service) importSession(ctx context.Context, opts M) (M, error) {
 	case "gemini_cli":
 		return entry.installGemini()
 	case "workbuddy":
-		return entry.installWorkBuddy()
+		return entry.installWorkBuddy(str(opts["targetRoot"]))
 	case "cursor":
 		return entry.installCursor()
 	case "pi", "omp":

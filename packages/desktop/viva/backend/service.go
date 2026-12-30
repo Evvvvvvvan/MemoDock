@@ -375,7 +375,7 @@ func (s *service) invoke(ctx context.Context, method string, args []any, preview
 			return s.traePermission(enabled)
 		}
 		return traeHookConfig(s.exe, enabled)
-	case "traePreview", "piPreview", "ompPreview":
+	case "traePreview", "piPreview", "ompPreview", "doubaoPreview":
 		if len(args) != 2 {
 			return nil, errors.New("缺少文档")
 		}
@@ -402,6 +402,8 @@ func (s *service) invoke(ctx context.Context, method string, args []any, preview
 		return s.memory.Relay(ctx, obj(arg), preview)
 	case "searchAttachments":
 		return s.queryAttachments(obj(arg), true)
+	case "conversationProjects":
+		return s.Query("SELECT "+conversationProjectSQL+" AS directory,COUNT(*) AS count FROM conversations c GROUP BY directory ORDER BY MAX(c.updated_at) DESC,directory")
 	case "searchConversations":
 		return s.queryConversations(obj(arg), true)
 	case "recoverAttachment":

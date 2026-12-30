@@ -186,6 +186,9 @@ func (s *Store) Search(params M) (M, error) {
 	return s.queryConversations(params, false)
 }
 
+// 原目录优先，缺少原目录的对话使用手动关联。列表筛选不改变项目记忆的授权范围。
+const conversationProjectSQL = "COALESCE(NULLIF(c.workspace_cwd,''),(SELECT project FROM relay_links WHERE conversation_id=c.id),'')"
+
 func (s *Store) queryConversations(params M, desktop bool) (M, error) {
 	q := archiveQuery{from: "conversations c"}
 	projection, order := conversationColumns, "c.updated_at DESC,c.rowid ASC"
@@ -197,6 +200,9 @@ func (s *Store) queryConversations(params M, desktop bool) (M, error) {
 	}
 	if platform := str(params["platform"]); platform != "" && platform != "all" {
 		q.add("c.platform=?", platform)
+	}
+	if project, ok := params["workspaceCwd"].(string); desktop && ok {
+		q.add(conversationProjectSQL+"=?", project)
 	}
 	switch status := str(params["sourceArchive"]); status {
 	case "", "all":

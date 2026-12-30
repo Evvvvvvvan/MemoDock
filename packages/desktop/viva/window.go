@@ -403,7 +403,7 @@ func (m *model) sidebar() {
 		}
 		ui.Row().Height(4)
 		browsing := m.pane == ""
-		m.nav("tray.full", tr("全部对话"), m.stats.TotalConversations, browsing && m.filter == "" && m.manage.tag == "" && m.manage.sourceArchive == "" && !m.starred, func() { m.choose("", false) })
+		m.nav("tray.full", tr("全部对话"), m.stats.TotalConversations, browsing && m.filter == "" && m.manage.tag == "" && m.manage.sourceArchive == "" && m.manage.project == "" && !m.starred, func() { m.choose("", false) })
 		m.nav("star", tr("我的收藏"), m.stats.StarredCount, browsing && m.starred, func() { m.choose("", true) })
 		m.nav("paperclip", tr("附件"), m.stats.TotalAttachments, m.pane == "attachments", func() { m.openView("attachments", "") })
 		m.nav("arrow.triangle.branch", tr("项目接力"), -1, m.pane == "relay" && m.relayState.device == nil, func() {
@@ -415,7 +415,15 @@ func (m *model) sidebar() {
 		})
 		ui.Row().Height(3)
 		divider()
+		if !m.compact {
+			m.projectTabs()
+		}
+		ui.Key("sidebar-" + m.projects.tab)
 		ui.Scroll().Grow(1).FillWidth().Gap(2).Scrollbars().Children(func() {
+			if !m.compact && m.projects.tab == "projects" {
+				m.projectBranches()
+				return
+			}
 			// 优先显示已归档或正在筛选的来源，同类零记录来源共用一个入口。
 			// 每一类的空来源只在本组内展开；新资料库也能看见本机Agent与网页AI的区别。
 			for i, group := range []struct{ category, title, more string }{
@@ -556,7 +564,7 @@ func localStamp(value string, now time.Time, withTime bool) string {
 
 func (m *model) emptyLibrary() bool {
 	return m.stats.TotalConversations == 0 && m.total == 0 && len(m.rows) == 0 && m.reader.ID == "" &&
-		m.query == "" && m.filter == "" && m.manage.tag == "" && m.manage.timeRange == "" && m.manage.sourceArchive == "" && !m.starred
+		m.query == "" && m.filter == "" && m.manage.tag == "" && m.manage.timeRange == "" && m.manage.sourceArchive == "" && m.manage.project == "" && !m.starred
 }
 
 func (r summary) searchSnippet() string {

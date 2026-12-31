@@ -185,12 +185,13 @@ func run() (runErr error) {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 	preferred := app.PreferredLanguages()
+	m.preferredLanguages = preferred
 	if updateStatus != update.Probe {
 		m.location = location
 	}
-	useEnglish.Store(englishFor("", preferred))
+	m.applyLanguage()
 	layoutErr := m.loadLayout(dir)
-	useEnglish.Store(englishFor(m.language, preferred))
+	m.applyLanguage()
 	m.requests = make(chan []byte, 64)
 	stopped := make(chan struct{})
 	messages := make(chan packet, 8)
@@ -271,9 +272,6 @@ func run() (runErr error) {
 	}
 	m.adminState.settings.readOnlyApp = update.ReadOnlyLocation(exe)
 	m.applyLayout()
-	for i := range m.platforms {
-		m.platforms[i].Name = tr(m.platforms[i].Name)
-	}
 	defer func() {
 		if err := m.flushLayout(); err != nil {
 			fmt.Fprintln(os.Stderr, err)

@@ -14,11 +14,29 @@ import (
 	"github.com/vivaui/viva/ui/desktop"
 )
 
+const titlebarHeight = 32
+
+func (m *model) windowControls() app.WindowControlsStyle {
+	return app.WindowControlsStyle{
+		Foreground: m.palette.Foreground, Hover: m.palette.Hover, Pressed: m.palette.Selection,
+		Minimize: tr("最小化窗口"), Maximize: tr("最大化窗口"), Restore: tr("还原窗口"), CloseName: tr("关闭窗口"),
+	}
+}
+
+func (m *model) titlebar() {
+	leading, trailing := ui.TitlebarInsets()
+	ui.Row().FillWidth().Height(titlebarHeight).Shrink(0).Background(ui.PageTheme().Muted).
+		PadLeft(leading + 12).PadRight(trailing + 12).Items(ui.Center).MovesWindow().Children(func() {
+		ui.Text("MemoDock").FontSize(12).Muted()
+	})
+}
+
 func (m *model) open() error {
 	m.setTheme(m.service.Theme)
 	var trayReady bool
 	config := app.Config{
 		Title: "MemoDock", Width: max(minWindowWidth, m.layout.width), Height: max(minWindowHeight, m.layout.height), MinWidth: minWindowWidth, MinHeight: minWindowHeight,
+		WindowMode: app.WindowCustomTitlebar, TitlebarHeight: titlebarHeight, WindowControls: m.windowControls,
 		OnFileDrop: func(e gfx.FileDropEvent) gfx.EventResult {
 			if m.pane != "import" || m.importing || m.doc.Text != "" {
 				return gfx.EventResult{}
@@ -115,7 +133,19 @@ func (m *model) page() {
 	if runtime.GOOS == "windows" && !m.changelog.open {
 		m.windowsShortcuts()
 	}
-	ui.Row().Fill().Children(func() {
+	ui.Column().Fill().Children(func() {
+		m.titlebar()
+		m.content()
+	})
+	if m.toast != "" {
+		m.toastOverlay()
+	}
+	m.releaseDialog()
+	m.rememberLayout()
+}
+
+func (m *model) content() {
+	ui.Row().FillWidth().Height(0).Grow(1).Children(func() {
 		if m.sidebarSplit.Pos == 0 {
 			m.sidebarSplit.Pos = sidebarWidth
 		}
@@ -155,23 +185,22 @@ func (m *model) page() {
 			})
 		})
 	})
-	if m.toast != "" {
-		// 提示浮在主内容上方，避开底部操作栏，只有提示本身拦截点击。
-		overlay := ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: ui.PageBounds()})
-		overlay.PadLeft(m.sidebarWidth()).PadBottom(72).Items(ui.Center).Justify(ui.End).Children(func() {
-			row := ui.Row().MaxWidth(460).PadSides(6, 8, 6, 14).Gap(10).Items(ui.Center)
-			row.Background(ui.PageTheme().Selection).Radius(10).Shadow(ui.ShadowMD)
-			row.Draw(func(c *ui.DrawContext) { c.Canvas.Block(c.Rect) })
-			row.Children(func() {
-				ui.Wrap(m.toast).FontSize(13).LineHeight(18).MaxLines(3).EllipsisTooltip(true)
-				if ui.Button(tr("关闭")).Small().Ghost().Shrink(0).Clicked() {
-					m.toast = ""
-				}
-			})
+}
+
+func (m *model) toastOverlay() {
+	// 提示浮在主内容上方，避开底部操作栏，只有提示本身拦截点击。
+	overlay := ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: ui.PageBounds()})
+	overlay.PadLeft(m.sidebarWidth()).PadBottom(72).Items(ui.Center).Justify(ui.End).Children(func() {
+		row := ui.Row().MaxWidth(460).PadSides(6, 8, 6, 14).Gap(10).Items(ui.Center)
+		row.Background(ui.PageTheme().Selection).Radius(10).Shadow(ui.ShadowMD)
+		row.Draw(func(c *ui.DrawContext) { c.Canvas.Block(c.Rect) })
+		row.Children(func() {
+			ui.Wrap(m.toast).FontSize(13).LineHeight(18).MaxLines(3).EllipsisTooltip(true)
+			if ui.Button(tr("关闭")).Small().Ghost().Shrink(0).Clicked() {
+				m.toast = ""
+			}
 		})
-	}
-	m.releaseDialog()
-	m.rememberLayout()
+	})
 }
 
 func rule()    { ui.Column().Width(1).FillHeight().Background(ui.PageTheme().Border) }

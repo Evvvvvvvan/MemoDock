@@ -22,8 +22,13 @@ function Invoke-DesktopCheck([string]$Path, [switch]$Standalone, [switch]$OpenFo
     if ($LASTEXITCODE) { throw "Desktop test failed for $Path" }
 }
 
-function Invoke-Setup([string]$Path) {
-    $process = Start-Process -FilePath $Path -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+function Invoke-Setup([string]$Path, [switch]$Legacy, [string]$Directory) {
+    $arguments = if ($Legacy) { "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" } else { "/S" }
+    if ($Directory) {
+        if (!$Legacy) { throw "Directory override is only used by the Inno migration test" }
+        $arguments += " /DIR=`"$Directory`""
+    }
+    $process = Start-Process -FilePath $Path -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
     if ($process.ExitCode -ne 0) { throw "$Path exited with code $($process.ExitCode)" }
 }
 
@@ -58,9 +63,7 @@ Write-Host "Standalone OK, $version matches the portable package"
 
 $setup = Join-Path $bundle "$($zip.BaseName)-setup.exe"
 if ($BuildInstaller) {
-    $iscc = Join-Path ([Environment]::GetFolderPath("ProgramFilesX86")) "Inno Setup 6\ISCC.exe"
-    if (!(Test-Path $iscc)) { $iscc = (Get-Command ISCC.exe).Source }
-    & $iscc "/DAppVersion=$version" "/DAppSource=$source" "/O$bundle" packages\desktop\windows.iss
+    python -B packages/desktop/build-windows.py installer --source $source --out $setup
     if ($LASTEXITCODE) { throw "Installer build failed" }
 } else {
     Assert-ArchiveDigest $setup
@@ -74,9 +77,10 @@ if ($info.ProductVersion.TrimEnd() -cne $version -or $info.ProductVersionRaw -ne
 # 安装与卸载只在空白用户环境中执行，使用标记文件检查原有对话目录未被覆盖。
 $install = Join-Path $env:LOCALAPPDATA "Programs\MemoDock"
 $shortcut = Join-Path ([Environment]::GetFolderPath("Programs")) "MemoDock.lnk"
-$registration = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\com.memodock.desktop_is1"
+$registration = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\com.memodock.desktop"
+$legacyRegistration = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\com.memodock.desktop_is1"
 $profileDir = Join-Path $env:USERPROFILE ".memodock"
-foreach ($item in @($install, $registration, $shortcut, $profileDir)) {
+foreach ($item in @($install, $registration, $legacyRegistration, $shortcut, $profileDir)) {
     if (Test-Path -LiteralPath $item) { throw "MemoDock profile is not empty" }
 }
 New-Item -ItemType Directory -Path $profileDir | Out-Null
@@ -101,10 +105,10 @@ function Test-Install([string]$Stage) {
 
 function Test-LaunchAndUninstall {
     Invoke-DesktopCheck "$install\MemoDock.exe" -OpenFolder
-    $uninstallers = @(Get-ChildItem -LiteralPath $install -Filter "unins*.exe" -File)
+    $uninstallers = @(Get-ChildItem -LiteralPath $install -Filter "Uninstall.exe" -File)
     if ($uninstallers.Count -ne 1) { throw "Expected a single uninstaller" }
     Invoke-Setup $uninstallers[0].FullName
-    foreach ($item in @("$install\MemoDock.exe", "$install\Resources", $registration, $shortcut)) {
+    foreach ($item in @("$install\MemoDock.exe", "$install\Resources", "$install\bin", $registration, $shortcut)) {
         if (Test-Path -LiteralPath $item) { throw "Uninstall left $item" }
     }
     if ((Get-Content -LiteralPath $marker -Raw) -ne $value) { throw "Uninstall changed user data" }
@@ -121,11 +125,14 @@ if ($BuildInstaller -and $env:MEMODOCK_BASELINE_SETUP) {
     if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne '63514f377db47e305d0048614e2eaf3e7cddffaa87f7eba283b972f0a39f318d') {
         throw "Unexpected 0.0.1 installer"
     }
-    Invoke-Setup $previous
+    $install = Join-Path $env:LOCALAPPDATA "Programs\MemoDock legacy QA"
+    Invoke-Setup $previous -Legacy -Directory $install
     if ((Get-Item -LiteralPath "$install\MemoDock.exe").VersionInfo.ProductVersion -ne "0.0.1" -or
-        (Get-ItemProperty -LiteralPath $registration).DisplayVersion -ne "0.0.1") {
+        (Get-ItemProperty -LiteralPath $legacyRegistration).DisplayVersion -ne "0.0.1") {
         throw "0.0.1 was not installed"
     }
     Test-Install "Upgrade from 0.0.1"
+    if (Test-Path -LiteralPath $legacyRegistration) { throw "Upgrade left the Inno uninstall registration" }
+    if (Get-ChildItem -LiteralPath $install -Filter 'unins*.exe') { throw "Upgrade left the Inno uninstaller" }
     Test-LaunchAndUninstall
 }

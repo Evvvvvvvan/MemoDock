@@ -58,7 +58,7 @@ jobs:
         run: |
           go mod verify
           go build -o "$RUNNER_TEMP/memodock-web" ./cmd/memodock-web
-          go test -v -count=1 ./backend ./internal/filelock ./internal/devicelink ./cmd/memodock ./cmd/memodock-web
+          go test -v -count=1 ./backend ./internal/filelock ./internal/devicelink ./cmd/memodock ./cmd/memodock-web ./cmd/winpackage
           export MEMODOCK_DATA_DIR="$RUNNER_TEMP/workspace-db"
           mkdir "$RUNNER_TEMP/atlas"
           echo 'Atlas uses blue routes.' > "$RUNNER_TEMP/atlas/map.md"
@@ -122,7 +122,7 @@ jobs:
         env:
           MEMODOCK_WINDOWS_TEST_DIR: ${{ runner.temp }}/windows-tests
         run: |
-          /usr/bin/python3 -B packages/desktop/build-windows.py
+          /usr/bin/python3 -B packages/desktop/build-windows.py build
           python3 -B scripts/release.py extension packages/desktop/release/viva
           cd packages/desktop/release/viva
           shasum -a 256 MemoDock-*.dmg MemoDock-*.zip MemoDock-*.exe | LC_ALL=C sort -k2 > SHA256SUMS.txt
@@ -217,7 +217,7 @@ jobs:
     # 必需检查不能因上游失败被当成正常跳过。只有纯文档允许省去原生构建。
     if: always() && needs.desktop.result == 'success' && needs.desktop.outputs.scope != 'docs'
     runs-on: windows-2025
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - name: Require both native Mac checks
         if: needs.mac-arm64.result != 'success' || needs.mac-intel.result != 'success'
@@ -273,7 +273,7 @@ jobs:
         run: python -B scripts/check-upgrade.py --legacy bundle
       - name: Download the original 0.0.1 installer for upgrade testing
         id: windows_baseline
-        if: github.event_name != 'pull_request' && github.repository == 'Evvvvvvvan/MemoDock' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/codex/'))
+        if: github.repository == 'Evvvvvvvan/MemoDock' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/codex/'))
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -285,6 +285,12 @@ jobs:
       - name: Verify automatic Windows rollback and upgrade
         if: steps.windows_baseline.outcome == 'success'
         run: python -B scripts/check-upgrade.py bundle "$env:RUNNER_TEMP\baseline"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: packages/desktop/viva/go.mod
+          cache-dependency-path: packages/desktop/viva/go.sum
+      - name: Install NSIS for Viva's Windows packager
+        run: choco install nsis --yes --no-progress
       - name: Verify portable app, install, reinstall, upgrade and uninstall with data retention
         run: ./scripts/check-windows.ps1 -BuildInstaller
       - name: Exercise the packaged math renderer, navigation, drafts and Windows controls
@@ -300,6 +306,7 @@ jobs:
           ./tests-bin/update.test.exe '-test.v' '-test.run' '^(TestFeed.*|TestUpgrade.*)$'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $cases = @(
+            'TestCustomTitlebarLayout',
             'TestWindowsCLIPathChange', 'TestWindowsCLIPathLookupAndStandaloneOwnership', 'TestWindowsCLILauncher', 'TestCLIInstructionUIState', 'TestConversationBrand',
             'TestWindowsClaudeResumeEnvironment',
             'TestWorkspaceControls',

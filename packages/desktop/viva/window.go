@@ -44,8 +44,34 @@ func (m *model) titlebar() {
 		m.icon("memodock", 16)
 		ui.Text("MemoDock").FontSize(12).Muted()
 		ui.Spacer()
+		m.titlebarNavigation()
 		m.themePicker()
 	})
+}
+
+func (m *model) titlebarNavigation() {
+	button := func(icon, label string, active bool) bool {
+		b := ui.Button(tr(label)).Icon(m.symbol(icon)).IconOnly().Ghost().Size(28, 28).Tooltip(tr(label))
+		if active {
+			b.Background(ui.PageTheme().Selection).Color(ui.PageTheme().Info)
+		}
+		return b.Clicked()
+	}
+	sources := m.pane == "import" || m.pane == "agents" || m.pane == "webpair"
+	if button("square.and.arrow.down", "导入与同步", sources) && !sources {
+		m.openView("import", "")
+	}
+	if button("point.3.connected.trianglepath.dotted", "设备互联", m.pane != "commands" && m.relayState.device != nil) {
+		if m.relayState.device == nil {
+			m.openView("device", "")
+		} else if m.pane == "commands" {
+			m.goBack()
+		}
+	}
+	settings := m.pane == "settings" || m.pane == "mcp"
+	if button("gearshape", "数据与设置", settings) && !settings {
+		m.openView("settings", "")
+	}
 }
 
 func (m *model) open() error {
@@ -537,28 +563,6 @@ func (m *model) sidebar() {
 				m.groupMore(3, tr("其他标签"), len(rest), selected, func() { show(rest) })
 			}
 		})
-		divider()
-		// 常驻入口不随来源滚动。各页内的切换只改变当前分组的内容。
-		sources := m.pane == "import" || m.pane == "agents" || m.pane == "webpair"
-		m.nav("tool:square.and.arrow.down", tr("导入与同步"), -1, sources, func() {
-			if !sources {
-				m.openView("import", "")
-			}
-		})
-		m.nav("tool:point.3.connected.trianglepath.dotted", tr("设备互联"), -1, m.pane != "commands" && m.relayState.device != nil, func() {
-			if m.relayState.device == nil {
-				m.openView("device", "")
-			} else if m.pane == "commands" {
-				m.goBack()
-			}
-		})
-		settings := m.pane == "settings" || m.pane == "mcp"
-		m.nav("tool:gearshape", tr("数据与设置"), -1, settings, func() {
-			if !settings {
-				m.openView("settings", "")
-			}
-		})
-		ui.Row().Height(6)
 	})
 }
 

@@ -69,6 +69,8 @@ All three downloads are written to `packages/desktop/release/viva/`, with the ve
 
 Windows uses Viva's custom titlebar and window buttons. The top strip shows the MemoDock logo, moves the window, reserves space for the buttons and follows the app's light/dark theme. The native border follows the theme's subtle divider color. Closing still hides the app in the tray when the tray is available.
 
+Import & sync, device connections and settings are icon buttons at the top right, beside the theme picker. Hover for their names; the active section is highlighted. These controls stay available when the sidebar is collapsed. The former sidebar footer is removed so the source list can use the released height.
+
 The palette button immediately before the window controls opens a compact 3×2 theme grid. Choose Light, Dark, Cobalt, Pine, Crimson or Warm paper; the panel stays open to compare schemes. A graphic badge marks the selected tile, and clicking the palette again, clicking outside or pressing Escape closes the panel. A System switch below the grid enables automatic following; turning it off retains the current light/dark appearance. Settings uses the same tiles and switch, in one row on wide windows or 3×2 on narrower windows. The desktop remembers the chosen scheme across restarts; the existing config API continues to use `system`, `light` and `dark`.
 
 ### 中文：Windows 本机构建

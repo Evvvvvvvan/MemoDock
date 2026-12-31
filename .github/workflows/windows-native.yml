@@ -45,7 +45,7 @@ jobs:
           python -B scripts/check-desktop.py bundle/MemoDock/MemoDock.exe --launch
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:MEMODOCK_TEST_ASSETS = (Resolve-Path bundle/MemoDock/Resources/assets).Path
-          & "$env:RUNNER_TEMP/native-tests/desktop.test.exe" '-test.run' '^(TestCustomTitlebarLayout|TestTitlebarThemePicker|TestWindowsEmbeddedResources|TestDesktopLayoutBounds|TestWindowsCLI.*)$' '-test.v'
+          & "$env:RUNNER_TEMP/native-tests/desktop.test.exe" '-test.run' '^(TestCustomTitlebarLayout|TestTitlebarNavigation|TestTitlebarThemePicker|TestWindowsEmbeddedResources|TestDesktopLayoutBounds|TestWindowsCLI.*)$' '-test.v'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Set-Location packages/desktop/viva
           go test -count=1 ./cmd/winpackage

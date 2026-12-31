@@ -43,6 +43,8 @@ func (m *model) titlebar() {
 		PadLeft(leading + 12).PadRight(trailing + 12).Gap(8).Items(ui.Center).MovesWindow().Children(func() {
 		m.icon("memodock", 16)
 		ui.Text("MemoDock").FontSize(12).Muted()
+		ui.Spacer()
+		m.themePicker()
 	})
 }
 
@@ -144,7 +146,7 @@ func (m *model) menu() []app.MenuItem {
 }
 
 func (m *model) page() {
-	if runtime.GOOS == "windows" && !m.changelog.open {
+	if runtime.GOOS == "windows" && !m.changelog.open && !m.themeOpen {
 		m.windowsShortcuts()
 	}
 	ui.Column().Fill().Children(func() {

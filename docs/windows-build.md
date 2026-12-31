@@ -69,6 +69,8 @@ All three downloads are written to `packages/desktop/release/viva/`, with the ve
 
 Windows uses Viva's custom titlebar and window buttons. The top strip shows the MemoDock logo, moves the window, reserves space for the buttons and follows the app's light/dark theme. The native border follows the theme's subtle divider color. Closing still hides the app in the tray when the tray is available.
 
+The palette button immediately before the window controls opens a compact 3×2 theme grid. Choose Light, Dark, Cobalt, Pine, Crimson or Warm paper; the panel stays open to compare schemes. A graphic badge marks the selected tile, and clicking the palette again, clicking outside or pressing Escape closes the panel. A System switch below the grid enables automatic following; turning it off retains the current light/dark appearance. Settings uses the same tiles and switch, in one row on wide windows or 3×2 on narrower windows. The desktop remembers the chosen scheme across restarts; the existing config API continues to use `system`, `light` and `dark`.
+
 ### 中文：Windows 本机构建
 
 安装 Node.js 24、Python 3.9+、Go 1.26+、Zig 0.15.2 和 NSIS 3，将前四项命令加入 `PATH`。NSIS 可使用默认安装目录，或通过 `NSIS_HOME` 指定目录。在仓库根目录执行 `npm ci`，然后执行 `npm run build:desktop` 和 `npm run start:desktop`；生成安装包使用 `npm run package:windows`。产物位于 `packages/desktop/release/viva/`，不需要先在 Mac 上准备资源。

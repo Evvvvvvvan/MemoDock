@@ -27,6 +27,7 @@ const (
 )
 
 type layoutPreferences struct {
+	ColorScheme  string       `json:"colorScheme,omitempty"`
 	Language     string       `json:"language,omitempty"`
 	LastVersion  string       `json:"lastVersion,omitempty"`
 	Width        int          `json:"windowWidth"`
@@ -93,6 +94,10 @@ func (m *model) loadLayout(dir string) error {
 	}
 	m.layout = desktopLayout{path: path, preference: p, saved: p, width: p.Width, height: p.Height, restored: err == nil}
 	m.language = p.Language
+	m.colorScheme = ""
+	if _, ok := findThemePreset(p.ColorScheme); ok {
+		m.colorScheme = p.ColorScheme
+	}
 	m.changelog.lastVersion = p.LastVersion
 	return nil
 }
@@ -168,7 +173,8 @@ func preferredWidth(split *ui.SplitterState, saved float32) float32 {
 func (m *model) currentLayout() layoutPreferences {
 	l := &m.layout
 	p := layoutPreferences{
-		Width: l.width, Height: l.height, Language: m.language,
+		ColorScheme: m.colorScheme,
+		Width:       l.width, Height: l.height, Language: m.language,
 		LastVersion: m.changelog.lastVersion,
 		ChatList:    m.chatView.positionFor(m.manage.scope, strings.TrimSpace(m.query)), FileList: m.fileView.position, Attachments: m.pane == "attachments",
 		ChatQuery: m.query, Platform: m.filter, Starred: m.starred, Tag: m.manage.tag, TimeRange: m.manage.timeRange,

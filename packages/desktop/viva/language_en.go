@@ -2,6 +2,11 @@ package main
 
 // 词条只用于界面和内置提示，不翻译用户的标题、消息和文件名。
 var englishText = map[string]string{
+	"切换主题": "Switch theme",
+	"企业蓝": "Cobalt",
+	"青松绿": "Pine",
+	"中国红": "Crimson",
+	"暖玉纸": "Warm paper",
 	"最小化窗口": "Minimize window",
 	"最大化窗口": "Maximize window",
 	"还原窗口": "Restore window",

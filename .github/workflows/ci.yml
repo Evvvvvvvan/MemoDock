@@ -307,6 +307,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $cases = @(
             'TestCustomTitlebarLayout',
+            'TestTitlebarThemePicker',
             'TestWindowsCLIPathChange', 'TestWindowsCLIPathLookupAndStandaloneOwnership', 'TestWindowsCLILauncher', 'TestCLIInstructionUIState', 'TestConversationBrand',
             'TestWindowsClaudeResumeEnvironment',
             'TestWorkspaceControls',

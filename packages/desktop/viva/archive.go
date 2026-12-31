@@ -58,9 +58,13 @@ type stats struct {
 }
 
 type model struct {
-	language string
-	location *backend.DataLocation
-	moveTo   string
+	colorScheme  string
+	themeOpen    bool
+	themePending bool
+	themeNext    string
+	language     string
+	location     *backend.DataLocation
+	moveTo       string
 	readerState
 	relayState
 	adminState
@@ -280,6 +284,11 @@ func (m *model) setTheme(value string) bool {
 		t.Info = ui.RGB(137, 188, 255)
 	}
 	t.Ring = t.Info
+	if preset, ok := findThemePreset(m.colorScheme); ok && preset.mode == value {
+		preset.apply(t)
+	} else {
+		m.colorScheme = ""
+	}
 	t.SelectionForeground = t.Foreground
 	// 工具按钮与单色平台图标使用主题色，彩色标识保留原图。位图为预乘透明度的 BGRA。
 	for key, icon := range m.icons {

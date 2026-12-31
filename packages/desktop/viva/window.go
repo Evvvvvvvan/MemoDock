@@ -16,6 +16,20 @@ import (
 
 const titlebarHeight = 32
 
+func appColor(color gfx.Color) app.Color {
+	return app.Color{Red: float64(color.Red), Green: float64(color.Green), Blue: float64(color.Blue), Alpha: float64(color.Alpha)}
+}
+
+func (m *model) styleWindow(config app.Config) app.Config {
+	config.WindowMode = app.WindowCustomTitlebar
+	config.TitlebarHeight = titlebarHeight
+	config.WindowControls = m.windowControls
+	config.ClearColor = appColor(m.palette.Background)
+	// Viva otherwise uses its default dark clear color for the native border.
+	config.WindowBorderColor = func() app.Color { return appColor(m.palette.Border) }
+	return config
+}
+
 func (m *model) windowControls() app.WindowControlsStyle {
 	return app.WindowControlsStyle{
 		Foreground: m.palette.Foreground, Hover: m.palette.Hover, Pressed: m.palette.Selection,
@@ -26,7 +40,8 @@ func (m *model) windowControls() app.WindowControlsStyle {
 func (m *model) titlebar() {
 	leading, trailing := ui.TitlebarInsets()
 	ui.Row().FillWidth().Height(titlebarHeight).Shrink(0).Background(ui.PageTheme().Muted).
-		PadLeft(leading + 12).PadRight(trailing + 12).Items(ui.Center).MovesWindow().Children(func() {
+		PadLeft(leading + 12).PadRight(trailing + 12).Gap(8).Items(ui.Center).MovesWindow().Children(func() {
+		m.icon("memodock", 16)
 		ui.Text("MemoDock").FontSize(12).Muted()
 	})
 }
@@ -34,9 +49,8 @@ func (m *model) titlebar() {
 func (m *model) open() error {
 	m.setTheme(m.service.Theme)
 	var trayReady bool
-	config := app.Config{
+	config := m.styleWindow(app.Config{
 		Title: "MemoDock", Width: max(minWindowWidth, m.layout.width), Height: max(minWindowHeight, m.layout.height), MinWidth: minWindowWidth, MinHeight: minWindowHeight,
-		WindowMode: app.WindowCustomTitlebar, TitlebarHeight: titlebarHeight, WindowControls: m.windowControls,
 		OnFileDrop: func(e gfx.FileDropEvent) gfx.EventResult {
 			if m.pane != "import" || m.importing || m.doc.Text != "" {
 				return gfx.EventResult{}
@@ -68,7 +82,7 @@ func (m *model) open() error {
 			}
 			m.window.Hide()
 		},
-	}
+	})
 	if runtime.GOOS == "windows" {
 		config.Icon = m.windowIcon
 		config.OnActivate = m.refreshConfig

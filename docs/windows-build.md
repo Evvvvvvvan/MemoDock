@@ -67,7 +67,7 @@ npm run package:windows
 
 All three downloads are written to `packages/desktop/release/viva/`, with the version from `packages/desktop/package.json`. No Mac, Visual Studio, `file`, `objdump`, or separately installed SQLite DLL is needed. The build prepares PNG, SVG and ICO platform icons on the host and statically links SQLite with FTS5. An offline build also needs the npm packages, Go modules, Zig toolchain and SQLite source archive cached locally.
 
-Windows uses Viva's custom titlebar and window buttons. The top strip moves the window, reserves space for the buttons and follows the app's light/dark theme. Closing still hides the app in the tray when the tray is available.
+Windows uses Viva's custom titlebar and window buttons. The top strip shows the MemoDock logo, moves the window, reserves space for the buttons and follows the app's light/dark theme. The native border follows the theme's subtle divider color. Closing still hides the app in the tray when the tray is available.
 
 ### 中文：Windows 本机构建
 

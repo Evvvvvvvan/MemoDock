@@ -1,0 +1,51 @@
+name: Build Windows natively
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: packages/desktop/viva/go.mod
+          cache-dependency-path: packages/desktop/viva/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Prepare Zig and NSIS
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'zig.zip'
+          Invoke-WebRequest https://ziglang.org/download/0.15.2/zig-x86_64-windows-0.15.2.zip -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne '3a0ed1e8799a2f8ce2a6e6290a9ff22e6906f8227865911fb7ddedc3cc14cb0c') {
+            throw 'Unexpected Zig archive'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
+          (Join-Path $env:RUNNER_TEMP 'zig-x86_64-windows-0.15.2') >> $env:GITHUB_PATH
+          choco install nsis --yes --no-progress
+      - name: Build Windows app and Viva installer without a Mac
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:MEMODOCK_WINDOWS_TEST_DIR = Join-Path $env:RUNNER_TEMP 'native-tests'
+          npm run package:windows
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Check native app with synthetic data
+        run: |
+          Expand-Archive packages/desktop/release/viva/*-windows-x64.zip -DestinationPath bundle
+          python -B scripts/check-desktop.py bundle/MemoDock/MemoDock.exe --launch
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:MEMODOCK_TEST_ASSETS = (Resolve-Path bundle/MemoDock/Resources/assets).Path
+          & "$env:RUNNER_TEMP/native-tests/desktop.test.exe" '-test.run' '^(TestCustomTitlebarLayout|TestTitlebarThemePicker|TestWindowsEmbeddedResources|TestDesktopLayoutBounds|TestWindowsCLI.*)$' '-test.v'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Set-Location packages/desktop/viva
+          go test -count=1 ./cmd/winpackage

@@ -154,6 +154,12 @@ func (m *model) adminAction(title, path string, body, result any, onSuccess func
 }
 
 func (m *model) adminPatch(key string, value any, note string) {
+	if key == "theme" {
+		if mode, ok := value.(string); ok {
+			m.chooseScheme(mode)
+		}
+		return
+	}
 	var out struct{ Config json.RawMessage }
 	m.adminAction(tr("保存设置"), "/api/config", map[string]any{key: value}, &out, func() {
 		m.applyConfig(out.Config)

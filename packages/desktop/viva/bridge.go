@@ -78,6 +78,10 @@ func (m *model) windowsKey(e gfx.KeyEvent) gfx.EventResult {
 	if e.Key != gfx.KeyEscape || e.Release || e.Modifiers != 0 {
 		return gfx.EventResult{}
 	}
+	if m.themeOpen {
+		m.themeOpen = false
+		return gfx.EventResult{Handled: true, Repaint: true}
+	}
 	if m.pane == "commands" || m.relayState.device != nil || m.pane == "" && m.reading.panel == "find" {
 		m.menuAction(11)
 		return gfx.EventResult{Handled: true, Repaint: true}

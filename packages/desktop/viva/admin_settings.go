@@ -116,25 +116,7 @@ func (m *model) settingsPage() {
 				}).Width(148).Small()
 			})
 			divider()
-			adminLine(func() {
-				adminCaption(tr("外观"), tr("跟随系统时，明暗模式会自动切换。"))
-				current := a.config.Theme
-				ui.Choice(&a.config.Theme, []string{"system", "light", "dark"}, func(s string) string {
-					switch s {
-					case "light":
-						return tr("浅色")
-					case "dark":
-						return tr("深色")
-					default:
-						return tr("跟随系统")
-					}
-				}).Width(252).Height(28).FontSize(12).Disabled(busy)
-				if current != a.config.Theme {
-					next := a.config.Theme
-					a.config.Theme = current
-					m.adminPatch("theme", next, tr("外观已更新"))
-				}
-			})
+			m.themeSettings(busy)
 			divider()
 			adminLine(func() {
 				note := tr(loginHint)

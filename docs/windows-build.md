@@ -1,6 +1,6 @@
 # MemoDock for Windows x64
 
-[English guide](guide.md) · [中文指南](guide.zh-CN.md) · [Build from source](#build-on-macos)
+[English guide](guide.md) · [中文指南](guide.zh-CN.md) · [Build on Windows](#build-on-windows)
 
 ## Which Windows build do you have?
 
@@ -45,6 +45,36 @@ Use the same `CODEX_HOME` and model provider in both applications. MemoDock read
 
 The reader uses the bundled KaTeX script and the Windows Chakra engine to display supported formulas as inline text. It verifies the script before loading it. If the engine or asset is unavailable, or a formula fails to parse, the reader keeps the source text. The original archived message stays unchanged.
 
+## Build on Windows
+
+Use Windows x64, Node.js 24, Python 3.9+, Go 1.26+, the official Zig 0.15.2 distribution and NSIS 3. Put `node`, `python`, `go` and `zig` on `PATH`. Keep Zig's `lib` directory and `LICENSE` beside `zig.exe`. Viva finds `makensis.exe` on `PATH`, in the usual NSIS installation directory, or under `NSIS_HOME`.
+
+From the repository root, run in PowerShell:
+
+```powershell
+npm ci
+npm run build:desktop
+npm run start:desktop
+```
+
+`build:desktop` builds the embedded-resource Windows executable without an installer. `start:desktop` runs `packages/desktop/dist/MemoDock.exe`. The app reads local histories on launch; use a separate Windows test account for manual testing.
+
+To build the standalone EXE, portable ZIP and per-user NSIS setup:
+
+```powershell
+npm run package:windows
+```
+
+All three downloads are written to `packages/desktop/release/viva/`, with the version from `packages/desktop/package.json`. No Mac, Visual Studio, `file`, `objdump`, or separately installed SQLite DLL is needed. The build prepares PNG, SVG and ICO platform icons on the host and statically links SQLite with FTS5. An offline build also needs the npm packages, Go modules, Zig toolchain and SQLite source archive cached locally.
+
+Windows uses Viva's custom titlebar and window buttons. The top strip shows the MemoDock logo, moves the window, reserves space for the buttons and follows the app's light/dark theme. The native border follows the theme's subtle divider color. Closing still hides the app in the tray when the tray is available.
+
+The palette button immediately before the window controls opens a compact 3×2 theme grid. Choose Light, Dark, Cobalt, Pine, Crimson or Warm paper; the panel stays open to compare schemes. A graphic badge marks the selected tile, and clicking the palette again, clicking outside or pressing Escape closes the panel. A System switch below the grid enables automatic following; turning it off retains the current light/dark appearance. Settings uses the same tiles and switch, in one row on wide windows or 3×2 on narrower windows. The desktop remembers the chosen scheme across restarts; the existing config API continues to use `system`, `light` and `dark`.
+
+### 中文：Windows 本机构建
+
+安装 Node.js 24、Python 3.9+、Go 1.26+、Zig 0.15.2 和 NSIS 3，将前四项命令加入 `PATH`。NSIS 可使用默认安装目录，或通过 `NSIS_HOME` 指定目录。在仓库根目录执行 `npm ci`，然后执行 `npm run build:desktop` 和 `npm run start:desktop`；生成安装包使用 `npm run package:windows`。产物位于 `packages/desktop/release/viva/`，不需要先在 Mac 上准备资源。
+
 ## Build on macOS
 
 Use an Apple silicon Mac with Xcode Command Line Tools, Python 3.9+, Go 1.26+ and the official Zig 0.15.2 distribution. Put `go` and `zig` on your `PATH`. Keep Zig’s `lib` directory and `LICENSE` alongside the compiler.
@@ -52,22 +82,26 @@ Use an Apple silicon Mac with Xcode Command Line Tools, Python 3.9+, Go 1.26+ an
 From the repository root, run both commands on a clean checkout.
 
 ```sh
-python3 -B packages/desktop/build-mac.py build
-python3 -B packages/desktop/build-windows.py
+npm ci
+python3 -B packages/desktop/build-windows.py build
 ```
 
-The first command prepares the platform icons in `packages/desktop/dist/native-assets/platforms/`. Repeat it when those icons change. The second command cross-compiles the Windows GUI and writes `MemoDock-0.0.31-windows-x64.exe` and `MemoDock-0.0.31-windows-x64.zip` to `packages/desktop/release/viva/`. The version comes from `packages/desktop/package.json`. The archive includes the platform icons, `Resources/assets/katex.min.js` and dependency notices.
+The build prepares platform icons itself, cross-compiles the Windows GUI and writes `MemoDock-0.0.31-windows-x64.exe` and `MemoDock-0.0.31-windows-x64.zip` to `packages/desktop/release/viva/`. The version comes from `packages/desktop/package.json`. The archive includes the platform icons, `Resources/assets/katex.min.js` and dependency notices. `build` skips NSIS; generate setup on Windows or Linux because the Homebrew NSIS compiler can crash on Apple silicon.
 
 ### Package the installer on Windows
 
-The release workflow uses Inno Setup 6 on a disposable Windows runner. To build just the installer yourself, extract the ZIP into `C:\work` and make sure `C:\work\MemoDock` contains both `MemoDock.exe` and `Resources`. With `ISCC.exe` on your PATH, run these commands in PowerShell from the same checkout.
+The release workflow uses Viva's `tools/winpkg` NSIS generator on a disposable Windows runner. `packages/desktop/viva/viva.toml` declares the application identity and per-user installation scope; `cmd/winpackage` adds Inno migration and CLI uninstall cleanup to Viva's generated script. The same Viva version pinned by `go.mod` supplies `tools/winres` for EXE icons and version metadata. No resource compiler is needed.
+
+To build only setup, extract the ZIP into `C:\work` so `C:\work\MemoDock` contains `MemoDock.exe`, `bin` and `Resources`. With Go and NSIS available, run from the matching checkout:
 
 ```powershell
 $version = (Get-Content -Raw packages\desktop\package.json | ConvertFrom-Json).version
-ISCC.exe "/DAppVersion=$version" "/DAppSource=C:\work\MemoDock" "/OC:\work" packages\desktop\windows.iss
+python -B packages/desktop/build-windows.py installer --source C:\work\MemoDock --out "C:\work\MemoDock-$version-windows-x64-setup.exe"
 ```
 
-The installer appears in `C:\work`. The release check in [check-windows.ps1](../scripts/check-windows.ps1) runs only on GitHub-hosted Windows runners. It checks the standalone EXE and portable build, then exercises installation, reinstallation and removal in a clean profile. Use [check-upgrade.py](../scripts/check-upgrade.py) on a disposable test profile to test startup failure, rollback and an upgrade from the previous release. The installed files must match those in the new portable ZIP, and uninstalling must leave the test data in the user profile intact.
+The installer appears in `C:\work`. NSIS uses `/S` for silent installation and uninstallation. A previous Inno installation's custom directory is reused, and its uninstaller runs before the new files are installed; the archive in the user profile is preserved. Uninstalling NSIS calls `--remove-agent-cli` before removing the application and removes only packaged files.
+
+The release check in [check-windows.ps1](../scripts/check-windows.ps1) runs only on GitHub-hosted Windows runners. It checks the standalone EXE and portable build, then exercises installation, reinstallation and removal in a clean profile, plus Inno migration when the baseline is available. Use [check-upgrade.py](../scripts/check-upgrade.py) on a disposable test profile to test startup failure, rollback and an upgrade from the previous release. The installed files must match the new ZIP, and uninstalling must leave user data intact.
 
 ## Reuse a downloaded SQLite archive
 
@@ -75,14 +109,14 @@ The Windows build downloads [SQLite 3.55.0](https://www.sqlite.org/2026/sqlite-a
 
 ```sh
 MEMODOCK_SQLITE_ZIP="$HOME/Downloads/sqlite-amalgamation-3550000.zip" \
-  python3 -B packages/desktop/build-windows.py
+  python3 -B packages/desktop/build-windows.py build
 ```
 
 Both paths verify SHA3-256 `d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214` before compiling. Zig builds a static SQLite library with FTS5 enabled and loadable extensions disabled. An offline build also needs the Go modules in the local cache.
 
 ## Check the result
 
-The script checks the executable’s architecture and GUI subsystem, checks for an unwanted `sqlite3.dll` import and verifies the ZIP before replacing the previous package. It does not sign the executable or run it on Windows.
+The script uses Go's PE reader to check the executable's architecture, GUI subsystem and absence of a `sqlite3.dll` import, and verifies the ZIP before replacing the previous package. It does not sign the executable or launch the app. This packaging wrapper produces unsigned installers; it does not implement Viva CLI's optional signing flags.
 
 On Windows, use a test account because the app reads local histories on first launch. Extract the ZIP at the root of a checkout so the executable is at `.\MemoDock\MemoDock.exe`. In PowerShell, check the packaged icons, Stdio handshake, MCP tool list and service startup.
 

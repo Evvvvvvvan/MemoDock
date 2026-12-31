@@ -103,3 +103,30 @@ func TestTitlebarNavigation(t *testing.T) {
 		}
 	}
 }
+
+func TestTitlebarNavigationIconsFollowTheme(t *testing.T) {
+	m := &model{icons: map[string]gfx.Bitmap{}}
+	m.setTheme("light")
+	shape := []byte{1, 2, 3, 255, 4, 5, 6, 128}
+	m.icons["tool:gearshape"] = gfx.Bitmap{Pix: append([]byte(nil), shape...), Width: 2, Height: 1, Stride: 8}
+	check := func(label string, active bool, color ui.Color) {
+		t.Helper()
+		icon := m.titlebarSymbol("gearshape", active)
+		if icon.Bitmap == nil {
+			t.Fatalf("%s icon is missing", label)
+		}
+		for i := 0; i < len(shape); i += 4 {
+			alpha := float32(shape[i+3])
+			want := [3]byte{byte(color.Blue * alpha), byte(color.Green * alpha), byte(color.Red * alpha)}
+			got := icon.Bitmap.Pix[i : i+4]
+			if got[0] != want[0] || got[1] != want[1] || got[2] != want[2] || got[3] != shape[i+3] {
+				t.Fatalf("%s icon changed shape or tint: got %v want %v alpha %d", label, got, want, shape[i+3])
+			}
+		}
+	}
+	check("resting", false, m.palette.Foreground)
+	check("active", true, m.palette.Info)
+	m.setTheme("dark")
+	check("dark resting", false, m.palette.Foreground)
+	check("dark active", true, m.palette.Info)
+}

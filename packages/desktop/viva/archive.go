@@ -298,16 +298,15 @@ func (m *model) setTheme(value string) bool {
 			color = t.Foreground
 		case key == "tool:star.fill":
 			color = ui.RGB(244, 165, 29)
+		case strings.HasPrefix(key, "titlebar:"):
+			color = t.Foreground
+			if strings.HasSuffix(key, ":active") {
+				color = t.Info
+			}
 		case !strings.HasPrefix(key, "tool:"):
 			continue
 		}
-		for i := 0; i < len(icon.Pix); i += 4 {
-			alpha := float32(icon.Pix[i+3])
-			icon.Pix[i] = byte(color.Blue * alpha)
-			icon.Pix[i+1] = byte(color.Green * alpha)
-			icon.Pix[i+2] = byte(color.Red * alpha)
-		}
-		icon.Version++
+		tintIcon(&icon, color)
 		m.icons[key] = icon
 	}
 	return true

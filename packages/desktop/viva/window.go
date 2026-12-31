@@ -51,7 +51,7 @@ func (m *model) titlebar() {
 
 func (m *model) titlebarNavigation() {
 	button := func(icon, label string, active bool) bool {
-		b := ui.Button(tr(label)).Icon(m.symbol(icon)).IconOnly().Ghost().Size(28, 28).Tooltip(tr(label))
+		b := ui.Button(tr(label)).Icon(m.titlebarSymbol(icon, active)).IconOnly().Ghost().Size(28, 28).Tooltip(tr(label))
 		if active {
 			b.Background(ui.PageTheme().Selection).Color(ui.PageTheme().Info)
 		}

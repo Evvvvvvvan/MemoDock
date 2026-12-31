@@ -1460,7 +1460,7 @@ var englishText = map[string]string{
 	"重命名": "Rename",
 	"重命名、管理标签、导出和删除": "Rename, tag, export or delete",
 	"重建索引":       "Rebuild index",
-	"重新打开应用后生效。": "Takes effect after restart.",
+	"立即生效。": "Takes effect immediately.",
 	"重新检查":       "Check again",
 	"重置":         "Reset",
 	"重试":         "Retry",

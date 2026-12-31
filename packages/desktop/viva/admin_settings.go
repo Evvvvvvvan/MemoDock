@@ -103,8 +103,8 @@ func (m *model) settingsPage() {
 		busy := a.busy != ""
 		adminGroup(tr("外观与启动"), func() {
 			adminLine(func() {
-				adminCaption(tr("界面语言"), tr("重新打开应用后生效。"))
-				ui.Select(&m.language, []string{"", "zh", "en"}, func(key string) string {
+				adminCaption(tr("界面语言"), tr("立即生效。"))
+				selector := ui.Select(&m.language, []string{"", "zh", "en"}, func(key string) string {
 					switch key {
 					case "en":
 						return "English"
@@ -114,6 +114,9 @@ func (m *model) settingsPage() {
 						return tr("跟随系统")
 					}
 				}).Width(148).Small()
+				if _, picked := selector.Picked(); picked {
+					ui.After(m.applyLanguage)
+				}
 			})
 			divider()
 			adminLine(func() {

@@ -236,7 +236,7 @@ func (m *model) platformName(id string) string {
 	}
 	for _, p := range m.platforms {
 		if p.ID == id {
-			return p.Name
+			return tr(p.Name)
 		}
 	}
 	return id

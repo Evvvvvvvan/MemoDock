@@ -218,9 +218,9 @@ func (m *model) sourceLabel(id string) string {
 		if p.ID == id {
 			switch p.Category {
 			case "agent":
-				return tr("本地Agent") + " · " + p.Name
+				return tr("本地Agent") + " · " + tr(p.Name)
 			case "web":
-				return tr("网页AI") + " · " + p.Name
+				return tr("网页AI") + " · " + tr(p.Name)
 			}
 		}
 	}
@@ -455,7 +455,7 @@ func (m *model) sidebar() {
 				}
 				show := func(items []platform) {
 					for _, p := range items {
-						m.nav(p.ID, p.Name, m.stats.ByPlatform[p.ID], browsing && m.filter == p.ID, func() { m.choose(p.ID, false) })
+						m.nav(p.ID, tr(p.Name), m.stats.ByPlatform[p.ID], browsing && m.filter == p.ID, func() { m.choose(p.ID, false) })
 					}
 				}
 				show(active)
@@ -463,7 +463,7 @@ func (m *model) sidebar() {
 					var selected string
 					for _, p := range idle {
 						if browsing && p.ID == m.filter {
-							selected = p.Name
+							selected = tr(p.Name)
 						}
 					}
 					m.groupMore(i, group.more, len(idle), selected, func() { show(idle) })

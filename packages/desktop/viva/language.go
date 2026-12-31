@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 )
 
-// 语言在启动时确定。后台回调、系统菜单和已经打开的面板使用同一套文案。
+// 界面各处的文案和后台回调都读取同一个语言状态。
 var useEnglish atomic.Bool
 
 func englishFor(choice string, preferred []string) bool {
@@ -17,6 +17,10 @@ func englishFor(choice string, preferred []string) bool {
 	}
 	lang, _, _ := strings.Cut(strings.ToLower(preferred[0]), "-")
 	return lang != "zh"
+}
+
+func (m *model) applyLanguage() {
+	useEnglish.Store(englishFor(m.language, m.preferredLanguages))
 }
 
 func tr(label string) string {

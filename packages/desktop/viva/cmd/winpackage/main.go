@@ -157,14 +157,26 @@ func patchProgram(program, icon, version string) error {
 func installerHooks(script string) (string, error) {
 	for _, hook := range []struct{ anchor, body string }{
 		{"Function .onInit\n", `  ; Reuse a previous Inno installation's custom directory.
+  SetRegView 64
   ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\com.memodock.desktop_is1" "InstallLocation"
+  ${If} $0 == ""
+    SetRegView 32
+    ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\com.memodock.desktop_is1" "InstallLocation"
+  ${EndIf}
+  SetRegView 64
   ${If} $0 != ""
   ${AndIf} $INSTDIR == "$LOCALAPPDATA\Programs\${APP_NAME}"
     StrCpy $INSTDIR $0
   ${EndIf}
 `},
 		{"  Call EnsureClosed\n", `  ; Remove the previous installer and its registration before writing new files.
+  SetRegView 64
   ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\com.memodock.desktop_is1" "UninstallString"
+  ${If} $0 == ""
+    SetRegView 32
+    ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\com.memodock.desktop_is1" "UninstallString"
+  ${EndIf}
+  SetRegView 64
   ${If} $0 != ""
     ClearErrors
     ExecWait '$0 /VERYSILENT /SUPPRESSMSGBOXES /NORESTART' $1

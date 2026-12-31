@@ -31,7 +31,17 @@ func TestInstallerHooksPreserveVivaInstaller(t *testing.T) {
 			t.Errorf("installer missing %q", want)
 		}
 	}
+	// Inno's x64 install mode writes its uninstall data to the 64-bit registry
+	// view. Viva only selects that view after our .onInit hook, so both the
+	// directory lookup and the uninstall lookup must select it themselves.
+	init := script[strings.Index(script, "Function .onInit"):strings.Index(script, "Function un.onInit")]
+	if view, read := strings.Index(init, "SetRegView 64"), strings.Index(init, `"InstallLocation"`); view < 0 || read < 0 || view > read {
+		t.Fatal("legacy install lookup runs outside the 64-bit registry view")
+	}
 	section := script[strings.Index(script, `Section "${APP_NAME}"`):]
+	if view, read := strings.Index(section, "SetRegView 64"), strings.Index(section, `"UninstallString"`); view < 0 || read < 0 || view > read {
+		t.Fatal("legacy uninstall lookup runs outside the 64-bit registry view")
+	}
 	if strings.Index(section, "Call EnsureClosed") > strings.Index(section, "ExecWait '$0") ||
 		strings.Index(section, "ExecWait '$0") > strings.Index(section, `SetOutPath "$INSTDIR"`) {
 		t.Fatal("legacy removal must follow app shutdown and precede file installation")

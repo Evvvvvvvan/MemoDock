@@ -212,6 +212,12 @@ func TestReleaseDisplay(t *testing.T) {
 			if err := driver.Paint(); err != nil {
 				t.Fatal(err)
 			}
+			if err := driver.Scroll(gfx.ScrollEvent{X: 400, Y: 300, DeltaY: 300, Precise: true}); err != nil {
+				t.Fatal(err)
+			}
+			if err := driver.Paint(); err != nil {
+				t.Fatal(err)
+			}
 			visible(h.entries[0].items[0].label)
 			visible(tr("升级并重启"))
 			m.service.Version = h.entries[0].version

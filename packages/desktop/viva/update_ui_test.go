@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/desktop"
 )
@@ -146,6 +147,16 @@ func TestUpdateSettings(t *testing.T) {
 			driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 752, Height: 610}), nil)
 			if err != nil {
 				cancel()
+				t.Fatal(err)
+			}
+			if err := driver.Scroll(gfx.ScrollEvent{X: 400, Y: 300, DeltaY: 4000, Precise: true}); err != nil {
+				cancel()
+				driver.Close()
+				t.Fatal(err)
+			}
+			if err := driver.Paint(); err != nil {
+				cancel()
+				driver.Close()
 				t.Fatal(err)
 			}
 			found, copyEdits := false, false

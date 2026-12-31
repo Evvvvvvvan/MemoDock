@@ -130,8 +130,8 @@ func TestDataDirectoryAfterLayout(t *testing.T) {
 	if duringLayout || m.toast != tr("无法打开数据目录") {
 		t.Fatal("打开目录在绘制中执行或错误没有反馈", m.toast)
 	}
-	if runtime.GOOS == "windows" && os.Getenv("MEMODOCK_TEST_ASSETS") != "" {
-		// Windows验收机实际调用系统目录打开接口，其他测试不弹出系统窗口。
+	if runtime.GOOS == "windows" && os.Getenv("MEMODOCK_TEST_ASSETS") != "" && os.Getenv("RUNNER_ENVIRONMENT") == "github-hosted" {
+		// 仅在一次性GitHub验收机实际打开目录，本机测试不能弹出资源管理器。
 		if err := os.Mkdir(directory, 0700); err != nil {
 			t.Fatal(err)
 		}

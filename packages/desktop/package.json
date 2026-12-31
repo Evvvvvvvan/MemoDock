@@ -9,13 +9,13 @@
   "scripts": {
     "generate:icons": "node scripts/generate-icons.mjs",
     "build:renderer": "vite build --outDir dist/web",
-    "build:native": "/usr/bin/python3 -B build-mac.py build",
+    "build:native": "node scripts/native.mjs build",
     "build": "npm run build:native",
     "dev": "npm run build && npm run start",
     "dev:web": "vite",
-    "start": "./dist/MemoDock",
+    "start": "node scripts/native.mjs start",
     "package:mac": "/usr/bin/python3 -B build-mac.py package",
-    "package:windows": "npm run build:native && /usr/bin/python3 -B build-windows.py"
+    "package:windows": "node scripts/native.mjs windows"
   },
   "dependencies": {
     "@memodock/core": "1.0.0",
@@ -33,6 +33,7 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "sharp": "0.35.6",
     "vite": "^6.2.4"
   }
 }

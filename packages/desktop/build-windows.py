@@ -1,10 +1,10 @@
-"""在macOS上交叉编译Windows x64便携包，复用桌面构建生成的平台图标。"""
+"""在 Windows 本机或 macOS/Linux 上构建 Windows x64，使用 Viva 生成 NSIS 安装器。"""
 from pathlib import Path
+import argparse
 import hashlib
 import io
 import json
 import os
-import re
 import shutil
 import struct
 import subprocess
@@ -14,7 +14,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent
 VIVA = ROOT / "viva"
-VERSION = json.loads((ROOT / "package.json").read_text())["version"]
+VERSION = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
 OUTPUT = ROOT / "release/viva" / f"MemoDock-{VERSION}-windows-x64.zip"
 SQLITE = "sqlite-amalgamation-3550000"
 SQLITE_URL = f"https://www.sqlite.org/2026/{SQLITE}.zip"
@@ -69,48 +69,6 @@ def build_resources(work):
         for _, image in sorted(images.items()):
             icon.write(image)
 
-    # Windows 的固定版本字段要求四个整数，供用户查看的文字保留完整预览版本号。
-    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-preview\.(\d+))?", VERSION)
-    if not match:
-        raise SystemExit("Windows包版本格式无效")
-    numbers = ",".join(match.groups("0"))
-    (work / "MemoDock.rc").write_text(f"""1 ICON "MemoDock/Resources/icon.ico"
-1 VERSIONINFO
-FILEVERSION {numbers}
-PRODUCTVERSION {numbers}
-FILEFLAGSMASK 0x3f
-FILEFLAGS {2 if match[4] else 0}
-FILEOS 0x40004
-FILETYPE 1
-BEGIN
-    BLOCK "StringFileInfo"
-    BEGIN
-        BLOCK "040904B0"
-        BEGIN
-            VALUE "CompanyName", "MemoDock"
-            VALUE "FileDescription", "MemoDock"
-            VALUE "FileVersion", "{VERSION}"
-            VALUE "InternalName", "MemoDock"
-            VALUE "OriginalFilename", "MemoDock.exe"
-            VALUE "ProductName", "MemoDock"
-            VALUE "ProductVersion", "{VERSION}"
-        END
-    END
-    BLOCK "VarFileInfo"
-    BEGIN
-        VALUE "Translation", 0x409, 1200
-    END
-END
-""", encoding="ascii")
-    # 新版 macOS 自动检测的主机版本会让 Zig 0.15.2 的 rc 链接失败。
-    # 用随工具链提供的同一资源编译器，显式指定与 Mac 桌面端一致的部署下限。
-    compiler = Path(shutil.which("zig")).resolve().parent / "lib/compiler"
-    tool = work / "resinator"
-    subprocess.run(["zig", "build-exe", "-target", "aarch64-macos.14.0", "-O", "ReleaseFast", "-lc",
-                    "--dep", "aro", f"-Mroot={compiler}/resinator/main.zig", f"-Maro={compiler}/aro/aro.zig",
-                    f"-femit-bin={tool}"], cwd=work, check=True)
-    subprocess.run([tool, "rc", "/fo", "MemoDock.res", "MemoDock.rc"], cwd=work, check=True)
-
 
 def build_exe(work, binary):
     # 发布包与验收程序嵌入同一批资源，临时源码副本避免污染开发目录。
@@ -124,7 +82,7 @@ def build_exe(work, binary):
                CXX=f"zig c++ -target {TARGET}", CGO_CFLAGS=f'-Os "-I{work}"', CGO_LDFLAGS=f'"-L{work}"')
     # Zig 0.15.2忽略Go传给外部链接器的-mwindows，需要显式指定GUI子系统。
     flags = f"-H=windowsgui -s -w -X memodock/desktop/backend.version={VERSION} " \
-            f"'-extldflags=-Wl,--subsystem,windows \"{work}/MemoDock.res\"'"
+            "-extldflags=-Wl,--subsystem,windows"
     subprocess.run(["go", "build", "-tags=memodock_bundle", "-mod=readonly", "-trimpath", "-buildvcs=false",
                     "-ldflags=" + flags, "-o", binary, "."],
                    cwd=source, env=env, check=True)
@@ -135,10 +93,6 @@ def build_exe(work, binary):
         subprocess.run(["go", "test", "-c", "-tags=memodock_bundle", "-mod=readonly", "-trimpath", "-buildvcs=false",
                         "-o", str(directory) + os.sep, ".", "./backend", "./internal/filelock", "./internal/update", "./internal/devicelink", "./cmd/launcher"],
                        cwd=source, env=env, check=True)
-    kind = subprocess.check_output(["file", "-b", binary], text=True)
-    imports = subprocess.check_output(["objdump", "-p", binary], text=True)
-    if "PE32+" not in kind or "x86-64" not in kind or "GUI" not in kind or "sqlite3.dll" in imports.lower():
-        raise SystemExit("请检查Windows可执行文件的架构、窗口模式及SQLite链接方式")
 
 
 def copy_assets(resources):
@@ -150,7 +104,7 @@ def copy_assets(resources):
             continue
         icon = ROOT / "dist/native-assets/platforms" / (source.stem + ".bgra")
         if not icon.is_file() or icon.stat().st_size != 40 * 40 * 4:
-            raise SystemExit(f"缺少有效图标 {icon.name}，请先运行 python3 packages/desktop/build-mac.py build")
+            raise SystemExit(f"缺少有效图标 {icon.name}")
         shutil.copyfile(icon, icons / icon.name)
     shutil.copyfile(ROOT / "assets/icon.png", resources / "icon.png")
     shutil.copyfile(ROOT.parents[1] / "CHANGELOG.md", resources / "assets/CHANGELOG.md")
@@ -175,11 +129,37 @@ def copy_licenses(work, licenses):
     zig = Path(shutil.which("zig")).resolve().parent
     shutil.copyfile(zig / "LICENSE", licenses / "Zig-LICENSE")
     shutil.copyfile(zig / "lib/libc/mingw/COPYING", licenses / "MinGW-COPYING")
-    notice = (work / "sqlite3.h").read_text().split("\n***", 1)[0]
-    (licenses / "SQLite-NOTICE.txt").write_text(f"{SQLITE_URL}\n\n{notice}\n*/\n")
+    notice = (work / "sqlite3.h").read_text(encoding="utf-8").split("\n***", 1)[0]
+    (licenses / "SQLite-NOTICE.txt").write_text(f"{SQLITE_URL}\n\n{notice}\n*/\n", encoding="utf-8")
 
 
-def package():
+def build_tool(work):
+    tool = work / ("winpackage.exe" if os.name == "nt" else "winpackage")
+    # Always build this tool for the host, including when the caller cross-compiles.
+    env = {key: value for key, value in os.environ.items() if key not in {"GOOS", "GOARCH"}}
+    env["CGO_ENABLED"] = "0"
+    subprocess.run(["go", "build", "-mod=readonly", "-o", tool, "./cmd/winpackage"],
+                   cwd=VIVA, env=env, check=True)
+    return tool
+
+
+def installer(source, output):
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".nsis-", dir=output.parent) as temp:
+        work = Path(temp)
+        tool = build_tool(work)
+        staged = work / output.name
+        subprocess.run([tool, "--source", source.resolve(), "--version", VERSION, "--out", staged],
+                       cwd=VIVA, check=True)
+        staged.replace(output)
+    print(output)
+
+
+def package(setup=True):
+    for tool in ("go", "zig", "node"):
+        if not shutil.which(tool):
+            raise SystemExit(f"缺少 {tool}，请参阅 docs/windows-build.md")
+    subprocess.run(["node", ROOT / "scripts/prepare-windows-icons.mjs"], check=True)
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".windows-", dir=OUTPUT.parent) as temp:
         work = Path(temp)
@@ -194,6 +174,13 @@ def package():
                         "-o", app / "bin/memodock.exe", "./cmd/launcher"], cwd=VIVA, check=True,
                        env=dict(os.environ, GOOS="windows", GOARCH="amd64", CGO_ENABLED="0"))
         build_exe(work, binary)
+        tool = build_tool(work)
+        # Viva writes icon/version resources without a platform-specific resource compiler.
+        subprocess.run([tool, "--source", app, "--version", VERSION], cwd=VIVA, check=True)
+        if setup:
+            staged_setup = work / (OUTPUT.stem + "-setup.exe")
+            subprocess.run([tool, "--source", app, "--version", VERSION, "--out", staged_setup],
+                           cwd=VIVA, check=True)
         # 只有完整且能通过校验的压缩包才会替换上一次构建。
         archive = work / OUTPUT.name
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as files:
@@ -206,8 +193,25 @@ def package():
         # 单文件版直接使用刚写入 ZIP 的程序，安装器也从该 ZIP 提取。
         binary.replace(OUTPUT.with_suffix(".exe"))
         archive.replace(OUTPUT)
+        if setup:
+            staged_setup.replace(OUTPUT.with_name(staged_setup.name))
+    # The native npm start command can run this embedded-resource executable directly.
+    (ROOT / "dist").mkdir(exist_ok=True)
+    shutil.copy2(OUTPUT.with_suffix(".exe"), ROOT / "dist/MemoDock.exe")
     print(OUTPUT, OUTPUT.with_suffix(".exe"))
 
 
 if __name__ == "__main__":
-    package()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("build", "package", "installer"), nargs="?", default="package")
+    parser.add_argument("--source", type=Path, help="extracted MemoDock directory (installer only)")
+    parser.add_argument("--out", type=Path, help="setup output (installer only)")
+    args = parser.parse_args()
+    if args.action == "installer":
+        if not args.source or not args.out:
+            parser.error("installer requires --source and --out")
+        installer(args.source, args.out)
+    else:
+        if args.source or args.out:
+            parser.error("--source and --out are only used with installer")
+        package(setup=args.action == "package")

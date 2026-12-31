@@ -519,7 +519,7 @@ func TestNativeReaderKeyboard(t *testing.T) {
 	key(gfx.KeyUp, "")
 	foundLast := false
 	for _, h := range driver.Snapshot().Hits {
-		if h.Label == "数据与设置" && h.Bounds.Y > 0 && h.Bounds.Y+h.Bounds.Height <= 611 {
+		if h.Label == "数据与设置" && h.Bounds.Y >= titlebarHeight && h.Bounds.Y+h.Bounds.Height <= 611 {
 			foundLast = true
 		}
 	}

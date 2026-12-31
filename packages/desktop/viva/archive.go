@@ -58,9 +58,13 @@ type stats struct {
 }
 
 type model struct {
-	language string
-	location *backend.DataLocation
-	moveTo   string
+	colorScheme  string
+	themeOpen    bool
+	themePending bool
+	themeNext    string
+	language     string
+	location     *backend.DataLocation
+	moveTo       string
 	readerState
 	relayState
 	adminState
@@ -280,6 +284,11 @@ func (m *model) setTheme(value string) bool {
 		t.Info = ui.RGB(137, 188, 255)
 	}
 	t.Ring = t.Info
+	if preset, ok := findThemePreset(m.colorScheme); ok && preset.mode == value {
+		preset.apply(t)
+	} else {
+		m.colorScheme = ""
+	}
 	t.SelectionForeground = t.Foreground
 	// 工具按钮与单色平台图标使用主题色，彩色标识保留原图。位图为预乘透明度的 BGRA。
 	for key, icon := range m.icons {
@@ -289,16 +298,15 @@ func (m *model) setTheme(value string) bool {
 			color = t.Foreground
 		case key == "tool:star.fill":
 			color = ui.RGB(244, 165, 29)
+		case strings.HasPrefix(key, "titlebar:"):
+			color = t.Foreground
+			if strings.HasSuffix(key, ":active") {
+				color = t.Info
+			}
 		case !strings.HasPrefix(key, "tool:"):
 			continue
 		}
-		for i := 0; i < len(icon.Pix); i += 4 {
-			alpha := float32(icon.Pix[i+3])
-			icon.Pix[i] = byte(color.Blue * alpha)
-			icon.Pix[i+1] = byte(color.Green * alpha)
-			icon.Pix[i+2] = byte(color.Red * alpha)
-		}
-		icon.Version++
+		tintIcon(&icon, color)
 		m.icons[key] = icon
 	}
 	return true

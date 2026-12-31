@@ -1,0 +1,11 @@
+[app]
+name = "MemoDock"
+id = "com.memodock.desktop"
+executable = "MemoDock"
+package = "."
+icon = "../assets/icon.png"
+
+[windows]
+publisher = "MemoDock"
+scope = "user"
+url = "https://github.com/Evvvvvvvan/MemoDock"

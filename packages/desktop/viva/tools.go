@@ -677,11 +677,5 @@ func (m *model) runCommand(cmd string) {
 }
 
 func (m *model) changeTheme(next string) {
-	m.api("PATCH", "/api/config", map[string]string{"theme": next}, nil, func(err error) {
-		if err == nil {
-			m.setTheme(next)
-		} else {
-			m.fail(err)
-		}
-	})
+	m.chooseScheme(next)
 }

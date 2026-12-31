@@ -14,10 +14,70 @@ import (
 	"github.com/vivaui/viva/ui/desktop"
 )
 
+const titlebarHeight = 32
+
+func appColor(color gfx.Color) app.Color {
+	return app.Color{Red: float64(color.Red), Green: float64(color.Green), Blue: float64(color.Blue), Alpha: float64(color.Alpha)}
+}
+
+func (m *model) styleWindow(config app.Config) app.Config {
+	config.WindowMode = app.WindowCustomTitlebar
+	config.TitlebarHeight = titlebarHeight
+	config.WindowControls = m.windowControls
+	config.ClearColor = appColor(m.palette.Background)
+	// Viva otherwise uses its default dark clear color for the native border.
+	config.WindowBorderColor = func() app.Color { return appColor(m.palette.Border) }
+	return config
+}
+
+func (m *model) windowControls() app.WindowControlsStyle {
+	return app.WindowControlsStyle{
+		Foreground: m.palette.Foreground, Hover: m.palette.Hover, Pressed: m.palette.Selection,
+		Minimize: tr("最小化窗口"), Maximize: tr("最大化窗口"), Restore: tr("还原窗口"), CloseName: tr("关闭窗口"),
+	}
+}
+
+func (m *model) titlebar() {
+	leading, trailing := ui.TitlebarInsets()
+	ui.Row().FillWidth().Height(titlebarHeight).Shrink(0).Background(ui.PageTheme().Muted).
+		PadLeft(leading + 12).PadRight(trailing + 12).Gap(8).Items(ui.Center).MovesWindow().Children(func() {
+		m.icon("memodock", 16)
+		ui.Text("MemoDock").FontSize(12).Muted()
+		ui.Spacer()
+		m.titlebarNavigation()
+		m.themePicker()
+	})
+}
+
+func (m *model) titlebarNavigation() {
+	button := func(icon, label string, active bool) bool {
+		b := ui.Button(tr(label)).Icon(m.titlebarSymbol(icon, active)).IconOnly().Ghost().Size(28, 28).Tooltip(tr(label))
+		if active {
+			b.Background(ui.PageTheme().Selection).Color(ui.PageTheme().Info)
+		}
+		return b.Clicked()
+	}
+	sources := m.pane == "import" || m.pane == "agents" || m.pane == "webpair"
+	if button("square.and.arrow.down", "导入与同步", sources) && !sources {
+		m.openView("import", "")
+	}
+	if button("point.3.connected.trianglepath.dotted", "设备互联", m.pane != "commands" && m.relayState.device != nil) {
+		if m.relayState.device == nil {
+			m.openView("device", "")
+		} else if m.pane == "commands" {
+			m.goBack()
+		}
+	}
+	settings := m.pane == "settings" || m.pane == "mcp"
+	if button("gearshape", "数据与设置", settings) && !settings {
+		m.openView("settings", "")
+	}
+}
+
 func (m *model) open() error {
 	m.setTheme(m.service.Theme)
 	var trayReady bool
-	config := app.Config{
+	config := m.styleWindow(app.Config{
 		Title: "MemoDock", Width: max(minWindowWidth, m.layout.width), Height: max(minWindowHeight, m.layout.height), MinWidth: minWindowWidth, MinHeight: minWindowHeight,
 		OnFileDrop: func(e gfx.FileDropEvent) gfx.EventResult {
 			if m.pane != "import" || m.importing || m.doc.Text != "" {
@@ -50,7 +110,7 @@ func (m *model) open() error {
 			}
 			m.window.Hide()
 		},
-	}
+	})
 	if runtime.GOOS == "windows" {
 		config.Icon = m.windowIcon
 		config.OnActivate = m.refreshConfig
@@ -112,10 +172,22 @@ func (m *model) menu() []app.MenuItem {
 }
 
 func (m *model) page() {
-	if runtime.GOOS == "windows" && !m.changelog.open {
+	if runtime.GOOS == "windows" && !m.changelog.open && !m.themeOpen {
 		m.windowsShortcuts()
 	}
-	ui.Row().Fill().Children(func() {
+	ui.Column().Fill().Children(func() {
+		m.titlebar()
+		m.content()
+	})
+	if m.toast != "" {
+		m.toastOverlay()
+	}
+	m.releaseDialog()
+	m.rememberLayout()
+}
+
+func (m *model) content() {
+	ui.Row().FillWidth().Height(0).Grow(1).Children(func() {
 		if m.sidebarSplit.Pos == 0 {
 			m.sidebarSplit.Pos = sidebarWidth
 		}
@@ -155,23 +227,22 @@ func (m *model) page() {
 			})
 		})
 	})
-	if m.toast != "" {
-		// 提示浮在主内容上方，避开底部操作栏，只有提示本身拦截点击。
-		overlay := ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: ui.PageBounds()})
-		overlay.PadLeft(m.sidebarWidth()).PadBottom(72).Items(ui.Center).Justify(ui.End).Children(func() {
-			row := ui.Row().MaxWidth(460).PadSides(6, 8, 6, 14).Gap(10).Items(ui.Center)
-			row.Background(ui.PageTheme().Selection).Radius(10).Shadow(ui.ShadowMD)
-			row.Draw(func(c *ui.DrawContext) { c.Canvas.Block(c.Rect) })
-			row.Children(func() {
-				ui.Wrap(m.toast).FontSize(13).LineHeight(18).MaxLines(3).EllipsisTooltip(true)
-				if ui.Button(tr("关闭")).Small().Ghost().Shrink(0).Clicked() {
-					m.toast = ""
-				}
-			})
+}
+
+func (m *model) toastOverlay() {
+	// 提示浮在主内容上方，避开底部操作栏，只有提示本身拦截点击。
+	overlay := ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: ui.PageBounds()})
+	overlay.PadLeft(m.sidebarWidth()).PadBottom(72).Items(ui.Center).Justify(ui.End).Children(func() {
+		row := ui.Row().MaxWidth(460).PadSides(6, 8, 6, 14).Gap(10).Items(ui.Center)
+		row.Background(ui.PageTheme().Selection).Radius(10).Shadow(ui.ShadowMD)
+		row.Draw(func(c *ui.DrawContext) { c.Canvas.Block(c.Rect) })
+		row.Children(func() {
+			ui.Wrap(m.toast).FontSize(13).LineHeight(18).MaxLines(3).EllipsisTooltip(true)
+			if ui.Button(tr("关闭")).Small().Ghost().Shrink(0).Clicked() {
+				m.toast = ""
+			}
 		})
-	}
-	m.releaseDialog()
-	m.rememberLayout()
+	})
 }
 
 func rule()    { ui.Column().Width(1).FillHeight().Background(ui.PageTheme().Border) }
@@ -492,28 +563,6 @@ func (m *model) sidebar() {
 				m.groupMore(3, tr("其他标签"), len(rest), selected, func() { show(rest) })
 			}
 		})
-		divider()
-		// 常驻入口不随来源滚动。各页内的切换只改变当前分组的内容。
-		sources := m.pane == "import" || m.pane == "agents" || m.pane == "webpair"
-		m.nav("tool:square.and.arrow.down", tr("导入与同步"), -1, sources, func() {
-			if !sources {
-				m.openView("import", "")
-			}
-		})
-		m.nav("tool:point.3.connected.trianglepath.dotted", tr("设备互联"), -1, m.pane != "commands" && m.relayState.device != nil, func() {
-			if m.relayState.device == nil {
-				m.openView("device", "")
-			} else if m.pane == "commands" {
-				m.goBack()
-			}
-		})
-		settings := m.pane == "settings" || m.pane == "mcp"
-		m.nav("tool:gearshape", tr("数据与设置"), -1, settings, func() {
-			if !settings {
-				m.openView("settings", "")
-			}
-		})
-		ui.Row().Height(6)
 	})
 }
 

@@ -227,7 +227,7 @@ func TestWorkspaceNavigation(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(driver.Close)
-		click := func(label string, sidebar bool) {
+		click := func(label string, sidebar bool, titlebar ...bool) {
 			t.Helper()
 			end := time.Now().Add(4 * time.Second)
 			for {
@@ -238,6 +238,10 @@ func TestWorkspaceNavigation(t *testing.T) {
 				for _, h := range driver.Snapshot().Hits {
 					r := h.Bounds
 					if h.Backdrop || h.IsLabel || h.Label != tr(label) || (r.X < m.sidebarWidth()) != sidebar {
+						continue
+					}
+					wantTitlebar := len(titlebar) > 0 && titlebar[0]
+					if (r.Y < titlebarHeight) != wantTitlebar {
 						continue
 					}
 					if r.Width <= 0 || r.X < 0 || r.Right() > minWindowWidth+1 || r.Y < 0 || r.Y+r.Height > minWindowHeight+1 {
@@ -255,12 +259,12 @@ func TestWorkspaceNavigation(t *testing.T) {
 				time.Sleep(5 * time.Millisecond)
 			}
 		}
-		click("设备互联", true)
+		click("设备互联", false, true)
 		click("网盘同步", false)
 		if m.pane != "device" || !m.device.vault.loaded || m.device.vault.Enabled {
 			t.Fatal("空库不能直接配置同步，或打开页面就启动了同步")
 		}
-		click("导入与同步", true)
+		click("导入与同步", false, true)
 		click("本地同步", false)
 		click("网页扩展", false)
 		click("生成配对码", false)
@@ -278,7 +282,7 @@ func TestWorkspaceNavigation(t *testing.T) {
 		if m.adminState.settings.code.Code != "" || driver.Clipboard() != "" {
 			t.Fatal("离开扩展配对后仍保留敏感信息")
 		}
-		click("数据与设置", true)
+		click("数据与设置", false, true)
 		if m.adminState.settings.code.Code != "" {
 			t.Fatal("进入设置后仍保留配对码")
 		}
@@ -325,7 +329,7 @@ func TestWorkspaceNavigation(t *testing.T) {
 		}
 		m.openView("import", "")
 		click("切换侧栏", true)
-		click("设备互联", true)
+		click("设备互联", false, true)
 		if !m.compact || m.pane != "device" {
 			t.Fatal("紧凑侧栏无法打开设备页")
 		}
